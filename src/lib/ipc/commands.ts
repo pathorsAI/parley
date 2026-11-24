@@ -339,6 +339,9 @@ export const startVoiceTyping = (args: {
   relayUrl?: string | null;
   model?: string | null;
   maxDurationSecs?: number | null;
+  /** The id this dictation's recording is kept under, see
+   *  voice_typing/audio.rs; absent = not recorded. */
+  audioId?: string | null;
 }) => invoke<void>("start_voice_typing", args);
 export const stopVoiceTyping = (args: { tail?: boolean | null }) => invoke<void>("stop_voice_typing", args);
 export const insertText = (args: { text: string; restoreClipboard: boolean }) =>
@@ -362,6 +365,19 @@ export const accessibilityStatus = (args: { prompt: boolean }) => invoke<boolean
 export const appendVoiceHistory = (args: { line: string }) => invoke<void>("append_voice_history", args);
 export const readVoiceHistory = () => invoke<string>("read_voice_history");
 export const writeVoiceHistory = (args: { content: string }) => invoke<void>("write_voice_history", args);
+
+/** One kept dictation recording (voice_typing/audio.rs). */
+export interface VoiceAudio {
+  id: string;
+  path: string;
+  /** Epoch ms the dictation started. */
+  startedAtMs: number;
+  bytes: number;
+}
+export const voiceAudioList = () => invoke<VoiceAudio[]>("voice_audio_list");
+export const voiceAudioDelete = (args: { ids: string[] }) => invoke<void>("voice_audio_delete", args);
+/** Make a recording a crash cut off whole again; its length in ms (0 = nothing survived, deleted). */
+export const voiceAudioRepair = (args: { id: string }) => invoke<number>("voice_audio_repair", args);
 
 // ── OS permissions (permissions.rs) ─────────────────────────────────────────
 

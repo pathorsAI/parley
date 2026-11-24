@@ -14,6 +14,13 @@
 //! tokens, or never come from a suspended overlay. The overlay is told what was
 //! delivered on `done` and ends on exactly that.
 //!
+//! Every dictation is also recorded to disk (audioStore.ts), and when its
+//! live stream fails the recording is what gets transcribed: the mic stays
+//! open through the failure (the overlay says to keep talking), and on the
+//! release the file goes through the provider's batch API instead. When even
+//! that fails (offline), the dictation lands in the history with its
+//! recording, to be retried there — it is never simply gone.
+//!
 //! Esc cancels the dictation on screen until its text is sent to the field:
 //! the mic stops as on a release, the text still settles, and the host holds
 //! it instead of delivering it, for an Undo that copies it to the clipboard.
@@ -42,7 +49,12 @@ import {
   SessionTranscript,
 } from "./transcript";
 import { settleVerdict, type SettleReason } from "./settle";
-import { appendVoiceEntry, type PolishedStyle } from "./history";
+import { appendVoiceEntry, type PolishedStyle, type VoiceEntryOutcome } from "./history";
+import {
+  deleteRecordings,
+  maintainRecordings,
+  transcribeDictationAudio,
+} from "./audioStore";
 import {
   canPolish,
   polishSkipReason,
@@ -87,6 +99,7 @@ import {
   STT_CLOSED_EVENT,
   STT_CONNECTED_EVENT,
   TRANSCRIPT_SEGMENT_EVENT,
+  VOICE_TYPING_AUDIO_EVENT,
   VOICE_TYPING_ERROR_EVENT,
   VOICE_TYPING_PTT_EVENT,
   VOICE_TYPING_SESSION_EVENT,
@@ -123,12 +136,37 @@ const SUGGEST_ADDED_MS = 4000;
  *  in the rest of the time. */
 const SUGGEST_SHORTCUT = "Alt+Enter";
 
+/** How long a delivery that needs its recording waits for the file to be
+ *  closed (`voicetyping://audio`, sent just before the session's close). The
+ *  cut comes RELEASE_TAIL after the release and closing the file is
+ *  milliseconds, so this only bounds a session task that never got there. */
+const AUDIO_WAIT_MS = 5000;
+/** Shorter than this, a failed dictation's recording is not worth a batch
+ *  round trip: a press that failed before anything was said. */
+const MIN_RETRANSCRIBE_MS = 700;
+/** How often the recordings are tidied (orphans claimed, old ones pruned),
+ *  besides once shortly after launch. */
+const MAINTAIN_EVERY_MS = 6 * 60 * 60 * 1000;
+
 /** Toggle mode: a press only toggles while "armed"; each release re-arms. So a
  *  tap is a key-down that FOLLOWS a key-up, and OS key-repeat (repeated downs
  *  with no intervening release, which the combo path can emit while held) is
  *  ignored — without a timing heuristic that could swallow a deliberate quick
  *  stop. Starts armed so the very first press acts. */
 let toggleArmed = true;
+
+/** The current dictation's recording id (null when it is not recorded). */
+let currentAudioId: string | null = null;
+/** Every recording a dictation still being delivered (or held for its Undo)
+ *  may use: the housekeeping must not take them for orphans. */
+const inFlightAudio = new Set<string>();
+/** Each session generation's recording, for the paths that only know `gen`
+ *  (a cancelled dictation's line). */
+const genAudio = new Map<number, string>();
+/** Recordings whose file is complete (`voicetyping://audio`), and the
+ *  deliveries waiting for one. */
+const audioFiles = new Map<string, { path: string; durationMs: number }>();
+const audioWaiters = new Map<string, Array<(rec: { path: string; durationMs: number }) => void>>();
 
 /** The current session's transcript: a fresh instance per press, so a delivery
  *  still reading the previous one is never reset under it. */
@@ -153,8 +191,10 @@ let segmentCount = 0;
 let deliveryChain: Promise<void> = Promise.resolve();
 let down = false;
 let busy = false;
-/** The backend reported the STT session dead (voicetyping://error). */
+/** The backend reported the STT session dead (voicetyping://error), and its
+ *  code. */
 let failed = false;
+let failCode: string | null = null;
 /** Which backend session the events we act on must come from. */
 const owner = new SessionOwner();
 /** Released dictations a re-press took over before their recognizer had
@@ -315,13 +355,28 @@ export function initVoiceTyping(): () => void {
       }
       if (!busy || !owner.owns(e.payload)) return;
       failed = true;
-      log.warn("voice-typing: session failed", { code: e.payload.code });
+      failCode = e.payload.code;
+      log.warn("voice-typing: session failed", {
+        code: e.payload.code,
+        recorded: currentAudioId !== null,
+        capturing,
+      });
       // A cancelled dictation keeps its Undo on screen: the failure only means
       // the text it holds is final.
       if (!cancels.isCancelled(gen)) {
-        emitEvent(VOICE_TYPING_SESSION_EVENT, { phase: "error", message: e.payload.code }).catch(
-          (error) => log.warn("voice-typing: error event emit failed", { error: String(error) }),
-        );
+        // Recorded: nothing is lost. While the mic is still open the user is
+        // told to keep talking (the recording goes on); after the release the
+        // delivery transcribes the file and says so itself. Either way the
+        // dead stream is not the news. Unrecorded: the error, as before.
+        const recorded = currentAudioId !== null && retranscribable(e.payload.code);
+        if (!recorded || capturing) {
+          const ev = recorded
+            ? ({ phase: "offline", message: e.payload.code } as const)
+            : ({ phase: "error", message: e.payload.code } as const);
+          emitEvent(VOICE_TYPING_SESSION_EVENT, ev).catch((error) =>
+            log.warn("voice-typing: error event emit failed", { error: String(error) }),
+          );
+        }
       }
       if (releasedAt > 0) waitForSettle();
     }),
@@ -348,6 +403,18 @@ export function initVoiceTyping(): () => void {
         if (releasedAt > 0) waitForSettle();
       },
     ),
+  );
+  // A recording is complete. Every dictation's, current or not: a restarted
+  // one's delivery may be the one waiting for it.
+  track(
+    listenEvent(VOICE_TYPING_AUDIO_EVENT, (e) => {
+      const { audioId, path, durationMs } = e.payload;
+      const rec = { path, durationMs };
+      audioFiles.set(audioId, rec);
+      const waiting = audioWaiters.get(audioId);
+      audioWaiters.delete(audioId);
+      waiting?.forEach((resolve) => resolve(rec));
+    }),
   );
   track(
     listenEvent(STT_CLOSED_EVENT, (e) => {
@@ -403,7 +470,15 @@ export function initVoiceTyping(): () => void {
   prewarmOverlay().catch((error) =>
     log.warn("voice-typing: overlay prewarm failed", { error: String(error) }),
   );
+  // Claim the dictations a quit or crash left with a recording and no line,
+  // and prune old recordings: shortly after launch (out of the boot's way),
+  // then now and again for an app that stays open for weeks.
+  const maintain = () => void maintainRecordings(inFlightAudio);
+  const maintainBoot = setTimeout(maintain, 8000);
+  const maintainTimer = setInterval(maintain, MAINTAIN_EVERY_MS);
   return () => {
+    clearTimeout(maintainBoot);
+    clearInterval(maintainTimer);
     clearTimeout(capTimer);
     clearTimeout(cancelTimer);
     armCancel(false);
@@ -552,7 +627,13 @@ async function startSession() {
   dropCancel();
   busy = true;
   failed = false;
+  failCode = null;
   gen += 1;
+  // This dictation's recording (audioStore.ts). Named here, so its history
+  // line can point at it.
+  currentAudioId = crypto.randomUUID();
+  inFlightAudio.add(currentAudioId);
+  genAudio.set(gen, currentAudioId);
   cancellable = gen;
   capturing = false;
   owner.begin();
@@ -595,6 +676,7 @@ async function startSession() {
     relayUrl: request.relayUrl,
     model: request.model,
     maxDurationSecs: hosted ? HOSTED_VOICE_TYPING_MAX_SECONDS : null,
+    audioId: currentAudioId,
   });
   // Esc cancels from here on — claimed right behind the mic, never before it.
   armCancel(true);
@@ -619,6 +701,10 @@ async function startSession() {
   } catch (e) {
     log.error("voice-typing: start failed", { error: String(e) });
     busy = false;
+    // No session, so no recording to wait for (Rust may have created the
+    // file before the mic refused; it is deleted rather than recovered).
+    if (currentAudioId) releaseAudio(currentAudioId, true);
+    currentAudioId = null;
     // No dictation, nothing to cancel: an Esc already pressed for it must not
     // cover the error below with an Undo (applyCancel finds it forgotten).
     cancellable = null;
@@ -741,6 +827,10 @@ interface Delivery {
   segments: number;
   /** A restart's wait for its session's own close (see startSession). */
   drain?: Promise<void>;
+  /** Its recording, when it has one. */
+  audioId: string | null;
+  /** The stream failed, with this code (null = it did not). */
+  failCode: string | null;
 }
 
 /**
@@ -759,6 +849,8 @@ function settleNow(reason: Delivery["reason"]): Delivery | null {
     connectMs: connectedAt > 0 ? connectedAt - pressedAt : null,
     closed: closedAt > 0,
     segments: segmentCount,
+    audioId: currentAudioId,
+    failCode: failed ? (failCode ?? "unknown") : null,
   };
   busy = false;
   clearTimeout(settleTimer);
@@ -774,6 +866,114 @@ function enqueueDelivery(d: Delivery): Promise<void> {
       log.error("voice-typing: delivery failed", { reason: d.reason, error: String(error) }),
     );
   return deliveryChain;
+}
+
+/** Failure codes a second try cannot fix: the account or key is refused, or
+ *  out of credit. The recording is still kept for a retry later; it is just
+ *  not sent again right now, into the same refusal. */
+const FINAL_FAILURES = new Set(["quota", "auth", "key", "unauthorized"]);
+
+/** Whether a stream that failed with `code` is worth sending its recording
+ *  through the batch API at once. */
+function retranscribable(code: string | null): boolean {
+  return !FINAL_FAILURES.has(code ?? "");
+}
+
+/** The recording `audioId` once its file is complete, or null after
+ *  `timeoutMs` (a session task that never closed it). */
+function audioReady(
+  audioId: string,
+  timeoutMs: number,
+): Promise<{ path: string; durationMs: number } | null> {
+  const done = audioFiles.get(audioId);
+  if (done) return Promise.resolve(done);
+  return new Promise((resolve) => {
+    const onReady = (rec: { path: string; durationMs: number }) => {
+      clearTimeout(timer);
+      resolve(rec);
+    };
+    const timer = setTimeout(() => {
+      const list = audioWaiters.get(audioId)?.filter((r) => r !== onReady) ?? [];
+      if (list.length) audioWaiters.set(audioId, list);
+      else audioWaiters.delete(audioId);
+      resolve(null);
+    }, timeoutMs);
+    audioWaiters.set(audioId, [...(audioWaiters.get(audioId) ?? []), onReady]);
+  });
+}
+
+/** A dictation is done with its recording: no longer in flight, and — when
+ *  no history line points at it (`drop`) — deleted, or the housekeeping would
+ *  take it for a dictation the app never finished. */
+function releaseAudio(audioId: string, drop: boolean): void {
+  inFlightAudio.delete(audioId);
+  audioFiles.delete(audioId);
+  if (drop) void deleteRecordings([audioId]);
+}
+
+/** Write a dictation's history line, pointing at its recording, or let the
+ *  recording go when there is no line to write (empty text, nothing to
+ *  retry). Fire-and-forget, like every history append here. */
+function recordEntry(
+  text: string,
+  audioId: string | null,
+  opts: { appBundleId?: string | null; polishStyle?: PolishedStyle; outcome?: VoiceEntryOutcome } = {},
+): void {
+  const durationMs = audioId ? audioFiles.get(audioId)?.durationMs : undefined;
+  appendVoiceEntry(text, opts.appBundleId ?? null, opts.polishStyle, opts.outcome, {
+    audioId,
+    durationMs,
+  })
+    .then((id) => {
+      if (audioId) releaseAudio(audioId, id === null);
+    })
+    .catch((error) => log.warn("voice-typing: append history failed", { error: String(error) }));
+}
+
+/**
+ * The stream failed (or never answered): transcribe the dictation from its
+ * recording instead. Resolves to the text to deliver, or `null` when that
+ * could not be done — the caller then keeps the dictation in the history for
+ * a retry. `""` means the recording held no speech.
+ */
+async function recoverFromRecording(d: Delivery): Promise<string | null> {
+  if (!d.audioId) return null;
+  const rec = await audioReady(d.audioId, AUDIO_WAIT_MS);
+  if (!rec) {
+    log.warn("voice-typing: recording never completed; keeping it for a retry");
+    return null;
+  }
+  if (rec.durationMs < MIN_RETRANSCRIBE_MS) return "";
+  if (!retranscribable(d.failCode)) return null;
+  if (gen === d.myGen && !cancels.isCancelled(d.myGen)) {
+    await emitEvent(VOICE_TYPING_SESSION_EVENT, { phase: "retranscribing" });
+  }
+  const r = await transcribeDictationAudio(rec.path, useStore.getState().settings);
+  log.info("voice-typing: transcribed from the recording", {
+    ok: r.ok,
+    reason: r.ok ? null : r.reason,
+    recordingMs: rec.durationMs,
+    failCode: d.failCode,
+  });
+  return r.ok ? r.text.trim() : null;
+}
+
+/** Neither the stream nor the recording could be transcribed: nothing is
+ *  pasted, the dictation goes to the history with its recording (and
+ *  whatever the stream did hear), and the overlay says where to find it. */
+async function keepForRetry(d: Delivery, heard: string): Promise<void> {
+  log.warn("voice-typing: dictation kept for a retry", {
+    chars: heard.length,
+    failCode: d.failCode,
+  });
+  recordEntry(heard, d.audioId, { outcome: "failed" });
+  if (gen !== d.myGen) return;
+  await emitEvent(VOICE_TYPING_SESSION_EVENT, {
+    phase: "done",
+    message: "saved-for-retry",
+    text: heard,
+  });
+  scheduleHide();
 }
 
 /**
@@ -848,6 +1048,9 @@ async function deliver(d: Delivery): Promise<void> {
       cancellable = null;
       armCancel(false);
     }
+    // A cancelled one's line is written when its Undo offer ends, which still
+    // needs to know its recording.
+    if (!cancels.isCancelled(d.myGen)) genAudio.delete(d.myGen);
   }
 }
 
@@ -858,11 +1061,11 @@ async function deliverSettled(d: Delivery): Promise<void> {
   // this — but the report below reads the dictionary cache, so say so here.
   await whenDictionaryReady();
   const report = await d.t.report(normalizeTranscriptText);
-  const raw = (report?.text ?? "").trim();
+  let raw = (report?.text ?? "").trim();
   // The polish length gate measures the text before softening: dropping the
   // space after a full-width mark must not also drop it below
   // MIN_POLISH_CHARS (punctuation.ts).
-  const gateText = report?.sttText ?? raw;
+  let gateText = report?.sttText ?? raw;
   // Never the text itself (user data): how and when it settled, and how much.
   const timing = { reason: d.reason, waitMs: d.waitMs, connectMs: d.connectMs, closed: d.closed };
   if (raw) {
@@ -873,6 +1076,24 @@ async function deliverSettled(d: Delivery): Promise<void> {
   // Esc came first (while it recorded or settled, or while an earlier
   // delivery held this one up): hold the text for Undo, deliver nothing.
   if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
+  // The stream failed, or never answered at all: what it heard is at best
+  // the start of what was said. The recording has all of it.
+  const streamBroke = d.failCode !== null || (!raw && d.reason === "timeout");
+  let fromRecording = false;
+  if (streamBroke && d.audioId) {
+    const recovered = await recoverFromRecording(d);
+    if (recovered === null) {
+      if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
+      return keepForRetry(d, raw);
+    }
+    // Only an answer with words replaces what the stream heard.
+    if (recovered) {
+      raw = recovered;
+      gateText = recovered;
+      fromRecording = true;
+    }
+    if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
+  }
   let text = raw;
   /** Did the paste go out? Stays true when the insert threw, because then we
    *  don't know what reached the clipboard and must not tell the user to
@@ -945,6 +1166,7 @@ async function deliverSettled(d: Delivery): Promise<void> {
         pasted,
         appBundleId,
         polish: outcome,
+        fromRecording,
       });
       // Only a text that actually landed somewhere can be corrected in place.
       if (pasted) {
@@ -955,9 +1177,10 @@ async function deliverSettled(d: Delivery): Promise<void> {
     } catch (e) {
       log.error("voice-typing: insert failed", { error: String(e) });
     }
-    appendVoiceEntry(text, appBundleId, polishStyle).catch((error) =>
-      log.warn("voice-typing: append history failed", { error: String(error) }),
-    );
+    recordEntry(text, d.audioId, { appBundleId, polishStyle });
+  } else if (d.audioId) {
+    // Nothing was said: no line, so no recording to keep.
+    releaseAudio(d.audioId, true);
   }
   // A new press may have started a session while the delivery above was in
   // flight — its overlay is live, and this delivery's tail must not flip it
@@ -968,6 +1191,9 @@ async function deliverSettled(d: Delivery): Promise<void> {
     phase: "done",
     message: doneMessage({ text, pasted, copied, outcome }),
     text,
+    // The live stream broke and this came from the recording: the overlay
+    // says so, or the user is left wondering why it took longer.
+    ...(fromRecording ? { fromRecording: true } : {}),
   });
   scheduleHide();
 }
@@ -1097,7 +1323,7 @@ async function holdCancelled(
   } else if (verdict === "discard") {
     // Its offer was already gone when it settled (the window closed, or a new
     // press took the overlay), so this is where the text arrives.
-    keepDiscarded(text);
+    keepDiscarded(text, g);
   } else if (verdict === "hold" && gen === g) {
     // Put the Undo back on screen in case a "polishing" sent just before the
     // Esc reached the overlay after the "cancelled" that followed it — with
@@ -1166,10 +1392,11 @@ async function deliverRecovered(
     } catch (e) {
       log.error("voice-typing: recovered copy failed", { error: String(e) });
     }
-    appendVoiceEntry(out, null, polishStyle).catch((error) =>
-      log.warn("voice-typing: append history failed", { error: String(error) }),
-    );
+    recordEntry(out, genAudio.get(g) ?? null, { polishStyle });
+    genAudio.delete(g);
     log.info("voice-typing: recovered to clipboard", { chars: out.length });
+  } else {
+    dropGenAudio(g);
   }
   if (gen !== g) return;
   await emitEvent(VOICE_TYPING_SESSION_EVENT, {
@@ -1186,7 +1413,7 @@ function expireCancel(): void {
   const dropped = cancels.expire();
   if (!dropped) return;
   log.info("voice-typing: cancelled dictation discarded", { reason: "undo window closed" });
-  keepDiscarded(dropped.text);
+  if (dropped.settled) keepDiscarded(dropped.text, dropped.gen);
   if (gen === dropped.gen) {
     hideOverlay().catch((error) =>
       log.warn("voice-typing: cancel hide failed", { error: String(error) }),
@@ -1200,7 +1427,8 @@ function dropCancel(): void {
   const dropped = cancels.supersede();
   if (dropped) {
     log.info("voice-typing: cancelled dictation discarded", { reason: "new press" });
-    keepDiscarded(dropped.text);
+    // One still settling arrives through holdCancelled's "discard".
+    if (dropped.settled) keepDiscarded(dropped.text, dropped.gen);
   }
 }
 
@@ -1216,12 +1444,21 @@ function dropCancel(): void {
  * Fire-and-forget like the delivered append, and silent on empty text, so a
  * cancel that heard nothing writes nothing.
  */
-function keepDiscarded(text: string): void {
-  if (!text.trim()) return;
-  appendVoiceEntry(text, null, undefined, "cancelled").catch((error) =>
-    log.warn("voice-typing: append history failed", { error: String(error) }),
-  );
+function keepDiscarded(text: string, g: number): void {
+  if (!text.trim()) {
+    dropGenAudio(g);
+    return;
+  }
+  recordEntry(text, genAudio.get(g) ?? null, { outcome: "cancelled" });
+  genAudio.delete(g);
   log.info("voice-typing: discarded dictation kept", { chars: text.length });
+}
+
+/** Generation `g` ended with no line: its recording goes. */
+function dropGenAudio(g: number): void {
+  const audioId = genAudio.get(g);
+  genAudio.delete(g);
+  if (audioId) releaseAudio(audioId, true);
 }
 
 // ── Learn from an in-place correction ───────────────────────────────────────

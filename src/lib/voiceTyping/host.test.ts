@@ -13,9 +13,19 @@ const mocks = vi.hoisted(() => {
     emitted: [] as { name: string; payload: unknown }[],
     invoke: vi.fn(),
     hide: vi.fn(async () => {}),
-    append: vi.fn<(text: string, appBundleId: string | null, outcome?: string) => Promise<void>>(
-      async () => {},
-    ),
+    append: vi.fn<
+      (
+        text: string,
+        appBundleId: string | null,
+        outcome?: string,
+        extra?: { audioId?: string | null },
+      ) => Promise<string | null>
+    >(async () => "line-id"),
+    /** transcribeDictationAudio: the batch transcription of a recording.
+     *  Silence by default. */
+    retranscribe: vi.fn(),
+    /** Recordings the host deleted. */
+    deleted: [] as string[],
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     settings: {} as Record<string, unknown>,
     /** What `sttApiKey` returns for the configured provider. */
@@ -90,7 +100,15 @@ vi.mock("./history", () => ({
     appBundleId: string | null,
     _polishStyle?: unknown,
     outcome?: string,
-  ) => mocks.append(text, appBundleId, outcome),
+    extra?: { audioId?: string | null },
+  ) => mocks.append(text, appBundleId, outcome, extra),
+}));
+vi.mock("./audioStore", () => ({
+  transcribeDictationAudio: (path: string) => mocks.retranscribe(path),
+  deleteRecordings: async (ids: string[]) => {
+    mocks.deleted.push(...ids);
+  },
+  maintainRecordings: async () => {},
 }));
 vi.mock("./polish", () => ({
   canPolish: () => mocks.polish.on,
@@ -133,7 +151,26 @@ const backend = {
   acksFinalize: false,
   /** The on-device catalog `local_stt_models` reports. */
   localModels: [] as { id: string; installed: boolean; downloading: boolean }[],
+  /** Each session's recording id, as the host named it. */
+  audioIds: [] as (string | null)[],
+  /** How long each recording is when its file closes (on the stop). */
+  audioMs: 3000,
 };
+
+/** The history line points at the dictation's recording. */
+const withRecording = expect.objectContaining({ audioId: expect.any(String) });
+
+/** Rust closing session `session`'s recording (voice_typing/audio.rs). */
+function audioSaved(session: number): void {
+  const audioId = backend.audioIds[session];
+  if (!audioId) return;
+  fire("voicetyping://audio", {
+    session,
+    audioId,
+    path: `/audio/${audioId}.ogg`,
+    durationMs: backend.audioMs,
+  });
+}
 
 function connect(session: number): void {
   fire("stt://connected", {
@@ -153,12 +190,15 @@ function routeInvoke(): void {
         }
         if (backend.startGate) await backend.startGate;
         backend.session += 1;
+        backend.audioIds[backend.session] = (args as { audioId?: string | null }).audioId ?? null;
         // Rust announces the session before the command returns.
         fire("voicetyping://session", { phase: "start", session: backend.session });
         if (backend.connectOnStart) connect(backend.session);
         return undefined;
       case "stop_voice_typing":
         if (backend.stopGate) await backend.stopGate;
+        // The cut closes the recording a moment later.
+        setTimeout(() => audioSaved(backend.session), 300);
         return undefined;
       case "insert_text": {
         // As Rust: the text stays on the clipboard unless a restore is set up,
@@ -257,6 +297,11 @@ beforeEach(async () => {
   for (const fn of Object.values(mocks.log)) fn.mockReset();
   mocks.hide.mockClear();
   mocks.append.mockClear();
+  mocks.retranscribe.mockReset();
+  mocks.retranscribe.mockResolvedValue({ ok: true, text: "", durationMs: 3000 });
+  mocks.deleted.length = 0;
+  backend.audioIds = [];
+  backend.audioMs = 3000;
   mocks.polish.on = false;
   mocks.polish.run.mockReset();
   mocks.polish.gate = null;
@@ -543,15 +588,107 @@ describe("voice-typing host", () => {
     expect(inserted()).toEqual(["很長的一段話結束"]);
   });
 
-  it("delivers what arrived before a mid-hold failure at once on release", async () => {
+  /** The connection dropped mid-sentence: the user was told to keep talking,
+   *  and the whole dictation is transcribed from its recording — not just
+   *  what the stream heard before it died. */
+  it("transcribes a mid-hold failure from its recording and pastes all of it", async () => {
+    mocks.retranscribe.mockResolvedValue({ ok: true, text: "說到一半，然後說完了", durationMs: 3000 });
+    await key(true);
+    segment(1, "0", "說到一半", true);
+    fire("voicetyping://error", { code: "connect", session: 1 });
+    await tick();
+    // Not an error: still recording.
+    expect(phases()).toContain("offline");
+    expect(phases()).not.toContain("error");
+    await key(false);
+    await tick(300);
+    expect(phases()).not.toContain("stop");
+    expect(phases()).toContain("retranscribing");
+    expect(mocks.retranscribe).toHaveBeenCalledWith(`/audio/${backend.audioIds[1]}.ogg`);
+    expect(inserted()).toEqual(["說到一半，然後說完了"]);
+    expect(settledReasons()).toEqual(["failed"]);
+    const done = mocks.emitted.find(
+      (e) => e.name === "voicetyping://session" && (e.payload as { phase: string }).phase === "done",
+    );
+    expect(done?.payload).toMatchObject({ fromRecording: true });
+    // The line points at the recording, which stays.
+    expect(mocks.append).toHaveBeenCalledWith(
+      "說到一半，然後說完了",
+      "com.apple.Notes",
+      undefined,
+      expect.objectContaining({ audioId: backend.audioIds[1] }),
+    );
+    expect(mocks.deleted).toEqual([]);
+  });
+
+  /** Offline for good: nothing half-done is pasted, and the dictation waits
+   *  in the history with its recording. */
+  it("keeps a dictation neither the stream nor the recording could transcribe", async () => {
+    mocks.retranscribe.mockResolvedValue({ ok: false, reason: "failed" });
     await key(true);
     segment(1, "0", "說到一半", true);
     fire("voicetyping://error", { code: "connect", session: 1 });
     await key(false);
+    await tick(300);
+    expect(inserted()).toEqual([]);
+    expect(dones()).toEqual([{ message: "saved-for-retry", text: "說到一半" }]);
+    expect(mocks.append).toHaveBeenCalledWith(
+      "說到一半",
+      null,
+      "failed",
+      expect.objectContaining({ audioId: backend.audioIds[1] }),
+    );
+  });
+
+  /** Out of credit: a second try now would meet the same refusal, so the
+   *  error is shown as before — but the dictation is still kept. */
+  it("shows a refusal and keeps the recording without retrying it now", async () => {
+    await key(true);
+    fire("voicetyping://error", { code: "quota", session: 1 });
     await tick();
-    expect(phases()).not.toContain("stop");
-    expect(inserted()).toEqual(["說到一半"]);
-    expect(settledReasons()).toEqual(["failed"]);
+    expect(phases()).toContain("error");
+    await key(false);
+    await tick(300);
+    expect(mocks.retranscribe).not.toHaveBeenCalled();
+    expect(mocks.append).toHaveBeenCalledWith(
+      "",
+      null,
+      "failed",
+      expect.objectContaining({ audioId: backend.audioIds[1] }),
+    );
+  });
+
+  /** Nothing was said: no line, and so no recording left behind for the
+   *  housekeeping to mistake for an unfinished dictation. */
+  it("deletes the recording of a dictation that heard nothing", async () => {
+    await key(true);
+    await key(false);
+    finish(1, "0", "");
+    await tick(300);
+    expect(dones()).toEqual([{ message: "empty", text: "" }]);
+    expect(mocks.deleted).toEqual([backend.audioIds[1]]);
+  });
+
+  /** An unrecorded dictation (the file could not be opened) fails as before. */
+  it("without a recording, still delivers what arrived before a failure", async () => {
+    mocks.invoke.mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd === "start_voice_typing") {
+        backend.session += 1;
+        fire("voicetyping://session", { phase: "start", session: backend.session });
+        connect(backend.session);
+        return undefined;
+      }
+      if (cmd === "insert_text") return { pasted: true, copied: true, appBundleId: null };
+      void args;
+      return undefined;
+    });
+    await key(true);
+    segment(1, "0", "說到一半", true);
+    fire("voicetyping://error", { code: "connect", session: 1 });
+    await key(false);
+    // No file ever closes: the wait for it is bounded.
+    await tick(5000);
+    expect(dones()).toEqual([{ message: "saved-for-retry", text: "說到一半" }]);
   });
 
   it("delivers once when the close lands while the stop is still in flight", async () => {
@@ -584,7 +721,7 @@ describe("voice-typing host", () => {
     expect(inserted()).toEqual(["貼到哪裡了"]);
     expect(dones()).toEqual([{ message: "clipboard-only", text: "貼到哪裡了" }]);
     expect(calls("observe_pasted_field")).toEqual([]);
-    expect(mocks.append).toHaveBeenCalledWith("貼到哪裡了", "com.apple.Notes", undefined);
+    expect(mocks.append).toHaveBeenCalledWith("貼到哪裡了", "com.apple.Notes", undefined, withRecording);
   });
 
   /** A paste into Parley's own Ask box was once reported as clipboard-only,
@@ -602,7 +739,7 @@ describe("voice-typing host", () => {
     expect(inserted()).toEqual(["幫我整理待辦事項"]);
     expect(dones()).toEqual([{ message: "ok-copied", text: "幫我整理待辦事項" }]);
     expect(calls("observe_pasted_field")).toEqual([{ insertedText: "幫我整理待辦事項" }]);
-    expect(mocks.append).toHaveBeenCalledWith("幫我整理待辦事項", "com.pathors.parley", undefined);
+    expect(mocks.append).toHaveBeenCalledWith("幫我整理待辦事項", "com.pathors.parley", undefined, withRecording);
   });
 
   it("watches the field a pasted dictation landed in", async () => {
@@ -739,7 +876,7 @@ describe("voice-typing host: Esc cancels, Undo copies", () => {
     expect(mocks.hide).toHaveBeenCalledTimes(1);
     expect(copied()).toEqual([]);
     expect(inserted()).toEqual([]);
-    expect(mocks.append).toHaveBeenCalledWith("不要了", null, "cancelled");
+    expect(mocks.append).toHaveBeenCalledWith("不要了", null, "cancelled", withRecording);
     expect(mocks.log.info).toHaveBeenCalledWith("voice-typing: discarded dictation kept", {
       chars: 3,
     });
@@ -766,7 +903,7 @@ describe("voice-typing host: Esc cancels, Undo copies", () => {
     expect(copied()).toEqual(["先取消再復原"]);
     expect(inserted()).toEqual([]);
     expect(calls("observe_pasted_field")).toEqual([]);
-    expect(mocks.append).toHaveBeenCalledWith("先取消再復原", null, undefined);
+    expect(mocks.append).toHaveBeenCalledWith("先取消再復原", null, undefined, withRecording);
     expect(dones()).toEqual([{ message: "recovered", text: "先取消再復原" }]);
 
     // The offer's clock stopped at the Undo: only the done's own hide follows.
@@ -861,7 +998,7 @@ describe("voice-typing host: Esc cancels, Undo copies", () => {
       await undo();
       expect(mocks.polish.run).toHaveBeenCalledTimes(2);
       expect(copied()).toEqual(["潤飾沒有回來的一句話"]);
-      expect(mocks.append).toHaveBeenCalledWith("潤飾沒有回來的一句話", null, undefined);
+      expect(mocks.append).toHaveBeenCalledWith("潤飾沒有回來的一句話", null, undefined, withRecording);
       // Not the plain "copied": the user just sat through "polishing…".
       expect(dones()).toEqual([{ message: "recovered-unpolished", text: "潤飾沒有回來的一句話" }]);
     },
@@ -997,8 +1134,8 @@ describe("voice-typing host: Esc cancels, Undo copies", () => {
     expect(copied()).toEqual([]);
     // Two lines: the one that was delivered, and the dropped one kept as the
     // only copy of what the Esc threw away (#640).
-    expect(mocks.append).toHaveBeenCalledWith("新的", "com.apple.Notes", undefined);
-    expect(mocks.append).toHaveBeenCalledWith("舊的", null, "cancelled");
+    expect(mocks.append).toHaveBeenCalledWith("新的", "com.apple.Notes", undefined, withRecording);
+    expect(mocks.append).toHaveBeenCalledWith("舊的", null, "cancelled", withRecording);
     expect(mocks.append).toHaveBeenCalledTimes(2);
   });
 
@@ -1043,7 +1180,7 @@ describe("voice-typing host: Esc cancels, Undo copies", () => {
     // Long past the old five seconds, still on offer.
     expect(mocks.append).not.toHaveBeenCalled();
     await tick(1500);
-    expect(mocks.append).toHaveBeenCalledWith("講了很久的一段話", null, "cancelled");
+    expect(mocks.append).toHaveBeenCalledWith("講了很久的一段話", null, "cancelled", withRecording);
   });
 
   it("caps that window, and keeps its floor for a short one", async () => {
@@ -1321,6 +1458,7 @@ describe("voice-typing start gate", () => {
         relayUrl: "wss://relay.test/stt",
         model: null,
         maxDurationSecs: 600,
+        audioId: expect.any(String),
       },
     ]);
   });

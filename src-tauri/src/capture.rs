@@ -295,14 +295,40 @@ trait ChunkSink {
     fn deliver(&mut self, chunk: Vec<i16>) -> bool;
     /// The meter is done: no more chunks will come.
     fn finish(&mut self) {}
+    /// A chunk the meter recorded after this sink refused one: downstream is
+    /// gone, but the recording goes on (see [`meter_chunks`]). Only what the
+    /// sink wants to show for it, such as the live level.
+    fn recorded_only(&mut self, _chunk: &[i16]) {}
 }
 
-/// Single-shot sessions (voice typing): the adapter's own input. When the
-/// adapter is gone there is nothing left to feed, so the meter stops — and
-/// for dictation that is exactly right, the session is over.
+/// The adapter's own input, bare: when the adapter is gone there is nothing
+/// left to feed. The tests' sink, and the one-shot mic check's.
 impl ChunkSink for UnboundedSender<Vec<i16>> {
     fn deliver(&mut self, chunk: Vec<i16>) -> bool {
         self.send(chunk).is_ok()
+    }
+}
+
+/// Single-shot sessions (voice typing): the adapter's input, plus the live
+/// level once the adapter is gone. A dictation whose stream died is still
+/// being recorded (its local copy is what gets transcribed instead), so the
+/// overlay's waveform must keep moving: a flat one reads as a dead mic at
+/// exactly the moment the user should keep talking. While the adapter lives it
+/// meters the level itself (`TranscribeConfig::level_events`).
+struct SingleShotSink {
+    tx: UnboundedSender<Vec<i16>>,
+    level: Option<LevelMeter>,
+}
+
+impl ChunkSink for SingleShotSink {
+    fn deliver(&mut self, chunk: Vec<i16>) -> bool {
+        self.tx.send(chunk).is_ok()
+    }
+
+    fn recorded_only(&mut self, chunk: &[i16]) {
+        if let Some(level) = self.level.as_mut() {
+            level.push(chunk);
+        }
     }
 }
 
@@ -364,6 +390,13 @@ async fn meter_chunks<S: ChunkSink>(
     // Chunks still queued when the cutoff fired. `None` until then; `Some(n)`
     // means "forward n more, they predate the release", and `Some(0)` ends it.
     let mut backlog: Option<usize> = None;
+    // The sink refused a chunk: downstream is gone for good. Without a
+    // recording that ends the meter, as it always did. With one it only stops
+    // the forwarding: a dictation whose live stream died keeps recording up to
+    // its release, and that local copy is what gets transcribed instead
+    // (voice_typing::audio) — the user is told to keep talking, not to start
+    // over. Nothing past this point is billed: it never reached the provider.
+    let mut sink_gone = false;
     while let Some(chunk) = rx.recv().await {
         // Voice-typing release: stop forwarding (and billing) audio captured
         // after the key is let go. But the cutoff flips while chunks recorded
@@ -381,15 +414,22 @@ async fn meter_chunks<S: ChunkSink>(
         if paused.as_ref().is_some_and(|p| p.load(Ordering::SeqCst)) {
             continue;
         }
-        streamed.fetch_add(chunk.len() as u64, Ordering::SeqCst);
+        if !sink_gone {
+            streamed.fetch_add(chunk.len() as u64, Ordering::SeqCst);
+        }
         // Tee into the recording buffer (kept while the meeting is armed).
         if let Some(rec) = &recorder {
             if let Some(recording) = rec.lock().unwrap().as_mut() {
                 recording.push(&chunk);
             }
         }
-        if !sink.deliver(chunk) {
-            break;
+        if sink_gone {
+            sink.recorded_only(&chunk);
+        } else if !sink.deliver(chunk) {
+            if recorder.is_none() {
+                break;
+            }
+            sink_gone = true;
         }
         // Past the cutoff this chunk was one of the queued ones. Leaving the
         // loop finishes (and drops) the sink, which closes the STT input,
@@ -522,10 +562,17 @@ pub fn run_metered_session(
         // claimed for it (see `voice_typing::SessionEndGuard`).
         let _esc_backstop = session.map(|s| crate::voice_typing::SessionEndGuard::new(&app, s));
         let label = params.label;
+        // A dictation's recording (voice_typing::audio). A meeting's recorder
+        // is taken by its own stop instead.
+        let dictation_audio = session.and(params.recorder.clone());
         if params.reconnect {
             run_reconnecting(&app, rx, params).await;
         } else {
             run_single_shot(&app, rx, params).await;
+        }
+        // Before the close: a delivery that waits for it finds the file whole.
+        if let Some(recorder) = dictation_audio {
+            crate::voice_typing::audio::finish(&app, session, recorder).await;
         }
 
         // The session is over and every token it will ever produce has been
@@ -633,13 +680,26 @@ async fn run_single_shot(app: &AppHandle, rx: UnboundedReceiver<Vec<i16>>, param
         usage_emitter(app, params.provider, params.label),
     );
     let (count_tx, count_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
-    let counter = tauri::async_runtime::spawn(meter_chunks(
-        rx,
-        count_tx,
-        params.recorder.clone(),
-        params.cutoff.clone(),
-        params.paused.clone(),
-        streamed,
+    let sink = SingleShotSink {
+        tx: count_tx,
+        // Only a session that records outlives its stream (see meter_chunks).
+        level: params
+            .recorder
+            .as_ref()
+            .map(|_| LevelMeter::new(app.clone(), params.label, LEVEL_EVENT)),
+    };
+    // In the session's scope, so the level it meters after a dead stream is
+    // stamped with the dictation it belongs to (`session_for`).
+    let counter = tauri::async_runtime::spawn(transcription::common::SESSION.scope(
+        params.session,
+        meter_chunks(
+            rx,
+            sink,
+            params.recorder.clone(),
+            params.cutoff.clone(),
+            params.paused.clone(),
+            streamed,
+        ),
     ));
     let failure = failure_of(app, &params);
     let label = params.label;
@@ -1177,6 +1237,59 @@ mod meter_tests {
         // The capture ending closed the bridge, which ended the leg's input.
         assert_eq!(got, vec![1, 2, 3, 4, 5]);
         assert!(bridge.is_closed());
+    }
+
+    /// A dictation whose stream died mid-sentence: the user keeps talking, and
+    /// everything up to the release still reaches its recording — the copy
+    /// it is transcribed from instead. Only what reached the provider is
+    /// billed.
+    #[tokio::test]
+    async fn a_dictation_keeps_recording_after_its_stream_dies_until_the_cut() {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
+        let (out_tx, out_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
+        let recorder: RecorderBuf = Arc::new(Mutex::new(Some(Recording::default())));
+        let cutoff = Arc::new(AtomicBool::new(false));
+        let streamed = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let meter = tokio::spawn(meter_chunks(
+            rx,
+            out_tx,
+            Some(recorder.clone()),
+            Some(cutoff.clone()),
+            None,
+            streamed.clone(),
+        ));
+        tx.send(vec![1, 1]).unwrap();
+        tokio::task::yield_now().await;
+        drop(out_rx); // the stream died
+        for c in [2, 3] {
+            tx.send(vec![c, c]).unwrap();
+        }
+        tokio::task::yield_now().await;
+        assert!(!meter.is_finished(), "the recording goes on without the stream");
+        cutoff.store(true, Ordering::SeqCst); // the release
+        tx.send(vec![4, 4]).unwrap();
+        let _ = meter.await.unwrap();
+        // Billed: the chunk delivered, plus the one the dead stream refused.
+        assert_eq!(streamed.load(Ordering::SeqCst), 4);
+        assert_eq!(
+            recorder.lock().unwrap().as_ref().unwrap().pcm,
+            vec![1, 1, 2, 2, 3, 3, 4, 4]
+        );
+    }
+
+    /// Without a recording there is nothing to keep going for: a refused chunk
+    /// still ends the meter, as it always did (the mic check).
+    #[tokio::test]
+    async fn without_a_recording_a_dead_stream_still_ends_the_meter() {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
+        let (out_tx, out_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
+        drop(out_rx);
+        tx.send(vec![1]).unwrap();
+        let meter = tokio::spawn(meter_chunks(rx, out_tx, None, None, None, Arc::default()));
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), meter)
+            .await
+            .expect("the meter ends on the refused chunk");
+        drop(tx);
     }
 
     /// The crash copy gets exactly what the RAM recording gets: a paused

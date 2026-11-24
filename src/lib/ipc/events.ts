@@ -49,6 +49,9 @@ export const STT_USAGE_EVENT = "usage://stt";
 export const VOICE_TYPING_PTT_EVENT = "voicetyping://ptt";
 /** A dictation's STT session failed. */
 export const VOICE_TYPING_ERROR_EVENT = "voicetyping://error";
+/** A recorded dictation's file is complete (voice_typing/audio.rs), sent just
+ *  before its `stt://closed`. */
+export const VOICE_TYPING_AUDIO_EVENT = "voicetyping://audio";
 /** The dictation lifecycle shown by the overlay (`start` from Rust; the other
  *  phases from the host window). */
 export const VOICE_TYPING_SESSION_EVENT = "voicetyping://session";
@@ -168,6 +171,13 @@ export interface VoiceTypingErrorPayload {
   session: number | null;
 }
 
+export interface VoiceTypingAudioPayload {
+  session: number | null;
+  audioId: string;
+  path: string;
+  durationMs: number;
+}
+
 export interface PttPayload {
   down: boolean;
 }
@@ -199,6 +209,7 @@ export interface BackendEventPayloads {
   [STT_USAGE_EVENT]: SttUsagePayload;
   [VOICE_TYPING_PTT_EVENT]: PttPayload;
   [VOICE_TYPING_ERROR_EVENT]: VoiceTypingErrorPayload;
+  [VOICE_TYPING_AUDIO_EVENT]: VoiceTypingAudioPayload;
   [VOICE_TYPING_SESSION_EVENT]: SessionEvent;
   [AUTH_CALLBACK_EVENT]: AuthCallbackPayload;
   [SYSTEM_WAKE_EVENT]: SystemWakePayload;

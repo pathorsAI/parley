@@ -18,11 +18,17 @@ export interface Segment {
  *  `cancelled` is an Esc: the overlay offers Undo (see cancel.ts). */
 export type SessionEvent =
   | { phase: "start"; session: number }
-  | { phase: "done"; message?: string; text?: string }
+  /** `fromRecording`: the live stream broke and the text was transcribed
+   *  from the dictation's recording instead. */
+  | { phase: "done"; message?: string; text?: string; fromRecording?: boolean }
   /** `undoMs` is how long the host leaves the Undo on offer for THIS
    *  dictation (undoWindowMs); absent means the floor, CANCEL_UNDO_MS. */
   | { phase: "cancelled"; message?: string; undoMs?: number }
-  | { phase: "stop" | "polishing" | "error" | "limit"; message?: string };
+  | { phase: "stop" | "polishing" | "error" | "limit"; message?: string }
+  /** `offline`: the stream died while the mic is still open; the dictation is
+   *  still being recorded and is transcribed from the file once it ends.
+   *  `retranscribing`: that file is being transcribed now. */
+  | { phase: "offline" | "retranscribing"; message?: string };
 
 /** One dictation's text as `report()` renders it: what the overlay shows while
  *  it runs and what the host delivers once it settles — the two windows fold

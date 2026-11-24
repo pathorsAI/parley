@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, Loader2, Mic, Sparkles, X } from "lucide-react";
+import { AudioLines, Check, Loader2, Mic, Sparkles, WifiOff, X } from "lucide-react";
 import { preloadZhConverter } from "../lib/zhConvert";
 import { normalizeTranscriptText } from "../lib/textNormalize";
 import { useI18n } from "../i18n";
@@ -62,7 +62,7 @@ const FADE_MS = 450;
  *  its own phase rather than reusing `finalizing` because it is the only part
  *  of the pipeline the user waits a noticeable beat for, and a spinner that
  *  does not say why reads as a hang. */
-type Phase = "listening" | "finalizing" | "polishing" | "cancelled" | "done";
+type Phase = "listening" | "finalizing" | "polishing" | "retranscribing" | "cancelled" | "done";
 
 /** Report a bubble button back to the host, which owns every decision. */
 function suggestAct(action: SuggestActionPayload["action"]): void {
@@ -148,6 +148,12 @@ export const VoiceTypingApp = () => {
   // Set when the hosted single-dictation cap ended the session: a note shown
   // alongside the (still delivered) transcript so the abrupt stop is explained.
   const [limited, setLimited] = useState(false);
+  // The live stream died while the mic stayed open: still recording, and the
+  // recording is what gets transcribed. A note, not an error — the user
+  // should keep talking.
+  const [offline, setOffline] = useState(false);
+  // Set on a `done` whose text came from the recording instead of the stream.
+  const [fromRecording, setFromRecording] = useState(false);
   // Drives the graceful fade-out of the whole overlay after the closing
   // confirmation has dwelled — reset whenever a new session starts.
   const [fading, setFading] = useState(false);
@@ -252,6 +258,8 @@ export const VoiceTypingApp = () => {
     setText("");
     setError(null);
     setLimited(false);
+    setOffline(false);
+    setFromRecording(false);
     setFading(false);
     setVerdict(null);
     setSuggest(null);
@@ -321,6 +329,7 @@ export const VoiceTypingApp = () => {
           frozen.current = true;
           if (typeof ev.text === "string") setText(ev.text);
           setVerdict(ev.message ?? null);
+          setFromRecording(ev.fromRecording === true);
           // Every done comes with a fresh hide on the host's side, so it is
           // shown in full again.
           setFading(false);
@@ -346,6 +355,13 @@ export const VoiceTypingApp = () => {
           enterPhase("finalizing");
         } else if (p === "polishing") {
           enterPhase("polishing");
+        } else if (p === "offline") {
+          // Still listening: the waveform keeps moving (Rust meters the mic
+          // after the stream is gone), only the note says what changed.
+          setOffline(true);
+        } else if (p === "retranscribing") {
+          setOffline(false);
+          enterPhase("retranscribing");
         } else if (p === "limit") {
           // Cap hit while the key was held: the transcript still flushes and
           // pastes; flag the note and fall through the normal settle path.
@@ -436,6 +452,8 @@ export const VoiceTypingApp = () => {
     phaseIcon = <Sparkles className="size-2.5 animate-pulse" />;
   } else if (phase === "finalizing") {
     phaseIcon = <Loader2 className="size-2.5 animate-spin" />;
+  } else if (phase === "retranscribing") {
+    phaseIcon = <AudioLines className="size-2.5 animate-pulse" />;
   } else if (phase === "cancelled") {
     phaseIcon = <X className="size-2.5" strokeWidth={3} />;
   } else if (phase === "done") {
@@ -485,6 +503,30 @@ export const VoiceTypingApp = () => {
               long dictation scrolls older lines off the top, so the preview
               never outgrows the fixed overlay window. */}
           <span>{bubble}</span>
+        </div>
+      )}
+
+      {/* The live stream died mid-dictation. Warning tone, and no error
+          bubble: nothing is lost, the recording goes on, and what to do is
+          exactly what the user was doing — keep talking. */}
+      {offline && phase === "listening" && !error && (
+        <div
+          data-overlay-hit
+          className="flex max-w-[420px] items-center gap-1.5 rounded-full border border-warning-border bg-warning px-3 py-1 text-center text-[11px] font-medium text-warning-foreground shadow-md"
+        >
+          <WifiOff className="size-3 shrink-0" />
+          {t("voiceTyping.offline")}
+        </div>
+      )}
+
+      {/* The recording is being transcribed instead of the stream. */}
+      {phase === "retranscribing" && !error && (
+        <div
+          data-overlay-hit
+          className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-medium text-primary-foreground shadow-md"
+        >
+          <Loader2 className="size-2.5 animate-spin" />
+          {t("voiceTyping.retranscribing")}
         </div>
       )}
 
@@ -554,7 +596,12 @@ export const VoiceTypingApp = () => {
           } ${fading ? "pointer-events-none" : ""}`}
         >
           {pill.tone === "success" && <Check className="size-2.5" strokeWidth={3} />}
-          {t(pill.note, { paste: modChordCap("V") })}
+          {/* Inserted from the recording after the stream broke: the one
+              confirmation says so, rather than a second note stacked on it
+              (the window has room for one). */}
+          {fromRecording && pill.tone === "success"
+            ? t("voiceTyping.fromRecording")
+            : t(pill.note, { paste: modChordCap("V") })}
         </div>
       )}
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Mic, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Copy, Loader2, Mic, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { log } from "../lib/log";
 import { useStore } from "../lib/store";
@@ -8,7 +8,9 @@ import { useCommandShortcut } from "../lib/commands/bind";
 import { shortcutCaps } from "../lib/voiceTyping/caps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { keptRecordings, retryVoiceEntry } from "../lib/voiceTyping/audioStore";
 import {
+  awaitsRetry,
   clearVoiceEntries,
   deleteVoiceEntry,
   listenForVoiceHistoryChanged,
@@ -46,6 +48,11 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
   const [draft, setDraft] = useState("");
   /** The correction an edit just revealed, offered on the row that produced it. */
   const [learn, setLearn] = useState<{ entryId: string; from: string; to: string } | null>(null);
+  /** The recordings still on disk (audioStore.ts prunes old ones): only a
+   *  line whose recording is here can be transcribed again. */
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  /** The lines being transcribed again right now. */
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
 
   // Re-reads can overlap (a broadcast and this component's own post-edit
   // refresh both fire for one change), so only the newest read may land: an
@@ -61,10 +68,11 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
   // diffs against the stored text. No "pause while editing" flag is needed.
   const refresh = useCallback(() => {
     const seq = ++listSeq.current;
-    listVoiceEntries()
-      .then((list) => {
+    Promise.all([listVoiceEntries(), keptRecordings()])
+      .then(([list, recordings]) => {
         if (seq !== listSeq.current) return;
         setEntries(list);
+        setKept(new Set(recordings.keys()));
         // The row being edited (or offering "learn") is gone — deleted, or
         // cleared — so drop the state that would otherwise dangle.
         setEditingId((id) => (id && !list.some((e) => e.id === id) ? null : id));
@@ -127,10 +135,13 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
     return q ? entries.filter((e) => e.text.toLowerCase().includes(q)) : entries;
   }, [entries, query]);
 
-  async function copy(text: string) {
+  async function copy(
+    text: string,
+    note: "history.voiceTyping.copied" | "history.voiceTyping.retried" = "history.voiceTyping.copied",
+  ) {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(t("history.voiceTyping.copied"));
+      toast.success(t(note));
     } catch {
       /* ignore */
     }
@@ -164,6 +175,32 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
       recognitionTerms(useStore.getState().settings),
     );
     if (hit && !isIgnoredTwice(hit.from, hit.to)) setLearn({ entryId: e.id, ...hit });
+  }
+
+  /** Transcribe a line again from its recording (Typeless's "Retry"): the
+   *  result replaces the line and goes on the clipboard, since the field it
+   *  was dictated into is long gone. */
+  async function retry(e: VoiceEntry) {
+    setRetrying((s) => new Set(s).add(e.id));
+    try {
+      const r = await retryVoiceEntry(e, useStore.getState().settings);
+      if (r.kind === "done") {
+        await copy(r.text, "history.voiceTyping.retried");
+      } else if (r.kind === "silent") {
+        toast(t("history.voiceTyping.retrySilent"));
+      } else if (r.kind === "missing") {
+        toast.error(t("history.voiceTyping.retryMissing"));
+      } else {
+        toast.error(t(`history.voiceTyping.retryFailed.${r.reason}`));
+      }
+    } finally {
+      setRetrying((s) => {
+        const next = new Set(s);
+        next.delete(e.id);
+        return next;
+      });
+      refresh();
+    }
   }
 
   async function remove(id: string) {
@@ -230,9 +267,18 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
                   className="h-8 text-sm"
                 />
               ) : (
-                <p className="select-text whitespace-pre-wrap break-words text-sm leading-snug">
-                  {e.text}
-                </p>
+                e.text ? (
+                  <p className="select-text whitespace-pre-wrap break-words text-sm leading-snug">
+                    {e.text}
+                  </p>
+                ) : (
+                  // A recording nothing was transcribed from yet.
+                  <p className="text-sm italic leading-snug text-muted-foreground">
+                    {t("history.voiceTyping.untranscribed", {
+                      seconds: Math.max(1, Math.round((e.durationMs ?? 0) / 1000)),
+                    })}
+                  </p>
+                )
               )}
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] tabular-nums text-muted-foreground">{stamp(e.ts)}</span>
@@ -254,6 +300,39 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
                   <span className="rounded bg-warning px-1.5 py-px text-[10px] text-warning-foreground">
                     {t("history.voiceTyping.cancelled")}
                   </span>
+                )}
+                {/* Neither the stream nor its recording came back, or the app
+                    quit mid-dictation: the recording is the dictation. */}
+                {e.outcome === "failed" && (
+                  <span className="rounded bg-warning px-1.5 py-px text-[10px] text-warning-foreground">
+                    {t("history.voiceTyping.failed")}
+                  </span>
+                )}
+                {e.outcome === "unsent" && (
+                  <span className="rounded bg-warning px-1.5 py-px text-[10px] text-warning-foreground">
+                    {t("history.voiceTyping.unsent")}
+                  </span>
+                )}
+                {/* Waiting on a retry: the way back is on the row itself, not
+                    behind a hover. */}
+                {awaitsRetry(e) && e.audioId && kept.has(e.audioId) && (
+                  <button
+                    type="button"
+                    disabled={retrying.has(e.id)}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
+                    onClick={() => {
+                      retry(e).catch((error) =>
+                        log.warn("voice typing history: retry failed", { error: String(error) }),
+                      );
+                    }}
+                  >
+                    {retrying.has(e.id) ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <RotateCcw className="size-3" />
+                    )}
+                    {t(retrying.has(e.id) ? "history.voiceTyping.retrying" : "history.voiceTyping.retry")}
+                  </button>
                 )}
                 {e.appBundleId && (
                   <span className="rounded bg-muted px-1.5 py-px text-[10px] text-muted-foreground">
@@ -294,6 +373,29 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/row:opacity-100">
+              {/* Any line whose recording is still kept can be transcribed
+                  again — a misheard one too, not only a failed one. */}
+              {!awaitsRetry(e) && e.audioId && kept.has(e.audioId) && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7"
+                  disabled={retrying.has(e.id)}
+                  aria-label={t("history.voiceTyping.retry")}
+                  title={t("history.voiceTyping.retry")}
+                  onClick={() => {
+                    retry(e).catch((error) =>
+                      log.warn("voice typing history: retry failed", { error: String(error) }),
+                    );
+                  }}
+                >
+                  {retrying.has(e.id) ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="size-3.5" />
+                  )}
+                </Button>
+              )}
               <Button
                 size="icon"
                 variant="ghost"

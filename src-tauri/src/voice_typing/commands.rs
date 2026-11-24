@@ -61,7 +61,14 @@ pub async fn start_voice_typing(
     // provider (see `TranscribeConfig::vocabulary`). Optional so a caller that
     // predates the dictionary still works — absent = no biasing.
     vocabulary: Option<Vec<String>>,
+    // The id this dictation's recording is kept under (`audio`), chosen by the
+    // host so it can match the file to its history line. Absent = not
+    // recorded, as before.
+    audio_id: Option<String>,
 ) -> Result<(), String> {
+    // The press, as near as Rust sees it: the start cue was asked for in the
+    // same breath (cue_guard).
+    let pressed = Instant::now();
     let provider = SttProvider::from_id(&provider).map_err(|e| e.to_string())?;
     let relay_endpoint = relay_url.filter(|u| !u.trim().is_empty());
     // The same checks as start_meeting: a key unless on-device, the relay for
@@ -93,6 +100,8 @@ pub async fn start_voice_typing(
         // begin. Kept for safety.
         return Ok(());
     };
+    // The start cue's chime is still sounding as the mic opens: silence it.
+    let rx = super::cue_guard::guard(rx, pressed);
     // Everything said between the press and this point is lost (the capture
     // is not running yet), so it is worth knowing how long it takes: a
     // Bluetooth headset can need a second or more.
@@ -131,7 +140,9 @@ pub async fn start_voice_typing(
             provider,
             config,
             label: VOICE_TYPING_SOURCE,
-            recorder: None,
+            // Kept on disk from the press to the cut, whatever happens to the
+            // stream: the copy a failed stream is transcribed from (`audio`).
+            recorder: audio_id.and_then(|id| super::audio::start(&app, &id)),
             error_event: "voicetyping://error",
             error_mute: None,
             cutoff: Some(cutoff.clone()),

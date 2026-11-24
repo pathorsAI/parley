@@ -112,13 +112,31 @@ describe("appendVoiceEntry", () => {
   it("logs and broadcasts nothing when the write fails", async () => {
     routeInvoke(["append_voice_history"]);
 
-    await expect(appendVoiceEntry("hello", null)).resolves.toBeUndefined();
+    await expect(appendVoiceEntry("hello", null)).resolves.toBeNull();
 
     expect(mocks.emit).not.toHaveBeenCalled();
     expect(mocks.log.warn).toHaveBeenCalledWith(
       "voice typing history: append failed",
       expect.objectContaining({ error: expect.stringContaining("append_voice_history failed") }),
     );
+  });
+
+  it("keeps an empty dictation that waits on a retry from its recording", async () => {
+    await appendVoiceEntry("", null, undefined, "failed", { audioId: "rec-1", durationMs: 4200.4 });
+    const line = JSON.parse((calls("append_voice_history")[0][1] as { line: string }).line);
+    expect(line).toMatchObject({ text: "", outcome: "failed", audioId: "rec-1", durationMs: 4200 });
+  });
+
+  it("drops an empty one with nothing to retry, recording or not", async () => {
+    await appendVoiceEntry("", null, undefined, undefined, { audioId: "rec-1" });
+    await appendVoiceEntry("", null, undefined, "failed");
+    expect(calls("append_voice_history")).toHaveLength(0);
+  });
+
+  it("dates a recovered dictation when it was said", async () => {
+    await appendVoiceEntry("", null, undefined, "unsent", { audioId: "rec-2", ts: 1234 });
+    const line = JSON.parse((calls("append_voice_history")[0][1] as { line: string }).line);
+    expect(line.ts).toBe(1234);
   });
 
   it("ignores whitespace-only text", async () => {
@@ -131,7 +149,7 @@ describe("appendVoiceEntry", () => {
   it("still resolves when the broadcast itself fails", async () => {
     mocks.emit.mockRejectedValueOnce(new Error("bus down"));
 
-    await expect(appendVoiceEntry("hello")).resolves.toBeUndefined();
+    await expect(appendVoiceEntry("hello")).resolves.toEqual(expect.any(String));
 
     expect(calls("append_voice_history")).toHaveLength(1);
     expect(mocks.log.warn).toHaveBeenCalledWith(

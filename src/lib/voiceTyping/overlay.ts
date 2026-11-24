@@ -249,6 +249,13 @@ export async function hideOverlay(): Promise<void> {
  * - `recovered-unpolished`: the same, but as dictated, because the polish the
  *   Undo ran first timed out or failed.
  * - `nothing`: that cancelled dictation had no text to bring back.
+ *
+ * And one is the host's when a dictation could not be transcribed at all
+ * (host.ts, keepForRetry):
+ *
+ * - `saved-for-retry`: neither the live stream nor its recording came back
+ *   (offline, the service refused); nothing was pasted, and the dictation is
+ *   in the history with its recording, to be retried there.
  */
 export type DoneMessage =
   | "empty"
@@ -259,7 +266,8 @@ export type DoneMessage =
   | "ok-copied"
   | "recovered"
   | "recovered-unpolished"
-  | "nothing";
+  | "nothing"
+  | "saved-for-retry";
 
 /**
  * Pick the {@link DoneMessage} for one finalized dictation.
@@ -336,6 +344,8 @@ export function donePill(verdict: string | null): DonePill | null {
       return { note: "voiceTyping.copied", tone: "success" };
     case "recovered-unpolished":
       return { note: "voiceTyping.copiedUnpolished", tone: "success" };
+    case "saved-for-retry":
+      return { note: "voiceTyping.savedForRetry", tone: "warning" };
     default:
       return null;
   }
