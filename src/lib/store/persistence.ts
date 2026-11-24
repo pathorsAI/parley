@@ -26,6 +26,7 @@ import {
   DEFAULT_VOICE_TYPING_SHORTCUT,
   tFor,
 } from "./defaults";
+import { sanitizeAppStyleRules } from "../voiceTyping/appStyle";
 import type { ParleyState } from "./types";
 import type { MeetingDraft } from "./prep";
 import { normalizePlaybook, withLegacyQuestions } from "../meeting/playbook";
@@ -277,6 +278,8 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
         voiceTypingPolishStyle: p.voiceTypingPolishStyle,
         voiceTypingPolish: legacyPolish,
       }),
+      // Hand-edited or older files: malformed rules are dropped.
+      voiceTypingAppStyles: sanitizeAppStyleRules(p.voiceTypingAppStyles),
       llmProviders,
       // Cloud or Local: a saved choice stands; a state from before the setting
       // existed derives it once from its transcription provider (hosted →

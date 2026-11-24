@@ -439,6 +439,10 @@ export interface Settings {
    *  to the style's prompt within its rules (see `CUSTOM_INSTRUCTIONS_LINE`).
    *  Empty = the built-in prompt alone. Default "". */
   voiceTypingCustomInstructions: string;
+  /** Voice typing: per-app polish style overrides, most specific wins (see
+   *  `voiceTyping/appStyle.ts`). Empty = the global style everywhere. Default
+   *  []. */
+  voiceTypingAppStyles: import("./voiceTyping/appStyle").AppStyleRule[];
   /** Voice typing: after the paste, put back whatever was on the clipboard
    *  before the dictation. Off by default — the dictation stays on the
    *  clipboard, ready to paste again elsewhere (there is no Copy button on the

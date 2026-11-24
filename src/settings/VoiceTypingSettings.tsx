@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import * as ipc from "../lib/ipc/commands";
+import { AppStyleRules } from "./AppStyleRules";
 
 /** The polish styles in the order the picker shows them, with their name and
  *  the one line saying what each does to the words. */
@@ -483,6 +484,11 @@ export const VoiceTypingSettings = () => {
             {t("settings.voiceTyping.polishNoProvider")}
           </p>
         )}
+        <AppStyleRules
+          rules={settings.voiceTypingAppStyles ?? []}
+          globalStyle={polishStyle}
+          onChange={(voiceTypingAppStyles) => updateSettings({ voiceTypingAppStyles })}
+        />
       </div>
 
       {polishStyle !== "off" && (

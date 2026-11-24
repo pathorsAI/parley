@@ -111,7 +111,8 @@ vi.mock("./audioStore", () => ({
   maintainRecordings: async () => {},
 }));
 vi.mock("./polish", () => ({
-  canPolish: () => mocks.polish.on,
+  canPolish: (settings: { voiceTypingPolishStyle?: string }) =>
+    mocks.polish.on && settings.voiceTypingPolishStyle !== "off",
   polishSkipReason: (text: string, gateText?: string) =>
     mocks.polish.gate ? mocks.polish.gate(text, gateText) : null,
   polishTranscriptOutcome: (opts: { raw: string }) => mocks.polish.run(opts),
@@ -1518,6 +1519,37 @@ describe("voice-typing start gate", () => {
     finish(1, "0", "幫我回信說明天可以");
     await tick(300);
     expect(mocks.polish.run).toHaveBeenCalledWith(expect.objectContaining({ appContext: "email" }));
+  });
+
+  it("lets a per-app rule turn polish off for that app", async () => {
+    backend.targetApp = "com.googlecode.iterm2";
+    mocks.settings.voiceTypingPolishStyle = "tidy";
+    mocks.settings.voiceTypingAppStyles = [{ app: "category:code", style: "off" }];
+    mocks.polish.on = true;
+    await key(true);
+    await key(false);
+    finish(1, "0", "git status 然後看一下");
+    await tick(300);
+    expect(mocks.polish.run).not.toHaveBeenCalled();
+    expect(inserted()).toEqual(["git status 然後看一下"]);
+  });
+
+  it("lets a per-app rule switch the style for that app", async () => {
+    backend.targetApp = "com.apple.mail";
+    mocks.settings.voiceTypingPolishStyle = "off";
+    mocks.settings.voiceTypingAppStyles = [{ app: "com.apple.mail", style: "faithful" }];
+    mocks.polish.on = true;
+    mocks.polish.run.mockResolvedValue({ text: "好的，明天見。", outcome: "polished" });
+    await key(true);
+    await key(false);
+    finish(1, "0", "好的明天見喔");
+    await tick(300);
+    expect(mocks.polish.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settings: expect.objectContaining({ voiceTypingPolishStyle: "faithful" }),
+      }),
+    );
+    expect(inserted()).toEqual(["好的，明天見。"]);
   });
 
   it("gives the polish no app hint when the app is unknown", async () => {

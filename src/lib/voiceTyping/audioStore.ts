@@ -26,6 +26,7 @@ import {
 } from "./history";
 import { polishTranscriptOutcome } from "./polish";
 import { appCategory } from "./appContext";
+import { resolvePolishStyle } from "./appStyle";
 import { applySpokenPunctuation } from "./spokenPunctuation";
 
 /** Ordinary dictations keep their recording this long… */
@@ -282,6 +283,15 @@ export async function retryVoiceEntry(
   const rec = (await keptRecordings()).get(entry.audioId);
   if (!rec) return { kind: "missing" };
   const r = await transcribeDictationAudio(rec.path, settings, { fresh: true });
+  // The app's own polish rule, as the live delivery would have used.
+  settings = {
+    ...settings,
+    voiceTypingPolishStyle: resolvePolishStyle(
+      settings.voiceTypingPolishStyle,
+      settings.voiceTypingAppStyles,
+      entry.appBundleId,
+    ).style,
+  };
   if (!r.ok) return { kind: "failed", reason: r.reason };
   const raw = r.text.trim();
   if (!raw) return { kind: "silent" };

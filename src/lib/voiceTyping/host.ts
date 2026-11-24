@@ -50,6 +50,7 @@ import {
 } from "./transcript";
 import { settleVerdict, type SettleReason } from "./settle";
 import { appCategory } from "./appContext";
+import { resolvePolishStyle } from "./appStyle";
 import { appendVoiceEntry, type PolishedStyle, type VoiceEntryOutcome } from "./history";
 import {
   deleteRecordings,
@@ -1038,7 +1039,18 @@ async function polishForPaste(
   } = {},
 ): Promise<{ text: string; outcome: PolishOutcome; polishStyle?: PolishedStyle }> {
   const { signal, recovering = false, gateText = raw, targetApp = null } = opts;
-  const settings = useStore.getState().settings;
+  const stored = useStore.getState().settings;
+  // A per-app rule may turn polish off, on, or to another style for the app
+  // this is going into (appStyle.ts); everything below reads the result.
+  const resolved = resolvePolishStyle(
+    stored.voiceTypingPolishStyle,
+    stored.voiceTypingAppStyles,
+    targetApp,
+  );
+  if (resolved.source !== "global") {
+    log.info("voice-typing: app polish style", { style: resolved.style, source: resolved.source });
+  }
+  const settings = { ...stored, voiceTypingPolishStyle: resolved.style };
   // Checked here as well as in polish.ts so the overlay is never told
   // "polishing" for a pass that is not going to run.
   if (!canPolish(settings)) return { text: raw, outcome: "off" };
