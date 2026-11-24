@@ -99,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceTypingPolishStyle: "tidy",
   voiceTypingCustomInstructions: "",
   voiceTypingAppStyles: [],
+  voiceTypingPasteLastShortcut: "",
   // The dictation stays on the clipboard. See Settings.voiceTypingRestoreClipboard.
   voiceTypingRestoreClipboard: false,
   evaluations: defaultEvalDefs(tDefault),

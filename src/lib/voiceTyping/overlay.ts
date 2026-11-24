@@ -253,6 +253,8 @@ export async function hideOverlay(): Promise<void> {
  * And one is the host's when a dictation could not be transcribed at all
  * (host.ts, keepForRetry):
  *
+ * - `pasted-last`: the "paste last dictation" shortcut typed the newest
+ *   delivered dictation again (host.ts, onPasteLast).
  * - `saved-for-retry`: neither the live stream nor its recording came back
  *   (offline, the service refused); nothing was pasted, and the dictation is
  *   in the history with its recording, to be retried there.
@@ -267,7 +269,8 @@ export type DoneMessage =
   | "recovered"
   | "recovered-unpolished"
   | "nothing"
-  | "saved-for-retry";
+  | "saved-for-retry"
+  | "pasted-last";
 
 /**
  * Pick the {@link DoneMessage} for one finalized dictation.
@@ -346,6 +349,8 @@ export function donePill(verdict: string | null): DonePill | null {
       return { note: "voiceTyping.copiedUnpolished", tone: "success" };
     case "saved-for-retry":
       return { note: "voiceTyping.savedForRetry", tone: "warning" };
+    case "pasted-last":
+      return { note: "voiceTyping.pastedLast", tone: "success" };
     default:
       return null;
   }

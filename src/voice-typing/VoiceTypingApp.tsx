@@ -342,6 +342,15 @@ export const VoiceTypingApp = () => {
           enterPhase("done");
           return;
         }
+        if (ev.phase === "pasted") {
+          // Not a dictation: a clean confirmation of what was typed again.
+          resetPresentation();
+          frozen.current = true;
+          setText(ev.text);
+          setVerdict(ev.message);
+          enterPhase("done");
+          return;
+        }
         if (ev.phase === "cancelled") {
           // The host re-sends it in case a "polishing" overtook it; a repeat
           // must not restart the Undo pill's fade clock.

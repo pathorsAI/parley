@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => {
     retranscribe: vi.fn(),
     /** Recordings the host deleted. */
     deleted: [] as string[],
+    /** What listVoiceEntries reads. */
+    history: [] as { id: string; text: string; ts: number; outcome?: string }[],
     log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     settings: {} as Record<string, unknown>,
     /** What `sttApiKey` returns for the configured provider. */
@@ -102,6 +104,7 @@ vi.mock("./history", () => ({
     outcome?: string,
     extra?: { audioId?: string | null },
   ) => mocks.append(text, appBundleId, outcome, extra),
+  listVoiceEntries: async () => mocks.history,
 }));
 vi.mock("./audioStore", () => ({
   transcribeDictationAudio: (path: string) => mocks.retranscribe(path),
@@ -312,6 +315,7 @@ beforeEach(async () => {
   mocks.retranscribe.mockReset();
   mocks.retranscribe.mockResolvedValue({ ok: true, text: "", durationMs: 3000 });
   mocks.deleted.length = 0;
+  mocks.history = [];
   backend.audioIds = [];
   backend.audioMs = 3000;
   backend.targetApp = null;
@@ -860,6 +864,56 @@ function slowPolish(ms: number) {
       });
     });
 }
+
+describe("voice-typing host: paste last dictation", () => {
+  async function bootWith(shortcut: string) {
+    cleanup();
+    mocks.settings.voiceTypingPasteLastShortcut = shortcut;
+    const gs = await import("@tauri-apps/plugin-global-shortcut");
+    vi.mocked(gs.register).mockClear();
+    vi.resetModules();
+    const host = await import("./host");
+    cleanup = host.initVoiceTyping();
+    await tick();
+    return vi.mocked((await import("@tauri-apps/plugin-global-shortcut")).register);
+  }
+
+  it("registers nothing until a key is picked", async () => {
+    const register = await bootWith("");
+    expect(register.mock.calls.map((c) => c[0])).not.toContain("super+shift+KeyV");
+  });
+
+  it("types the newest delivered dictation and confirms it", async () => {
+    mocks.history = [
+      { id: "a", text: "舊的那段", ts: 1 },
+      { id: "b", text: "最新送出的", ts: 3 },
+      { id: "c", text: "取消的", ts: 4, outcome: "cancelled" },
+    ];
+    const register = await bootWith("combo:super+shift+KeyV");
+    const call = register.mock.calls.find((c) => c[0] === "super+shift+KeyV");
+    expect(call).toBeDefined();
+    const handler = call![1] as (e: { state: string }) => void;
+    handler({ state: "Pressed" });
+    await tick();
+    expect(inserted()).toEqual(["最新送出的"]);
+    const pasted = mocks.emitted.find(
+      (e) => e.name === "voicetyping://session" && (e.payload as { phase: string }).phase === "pasted",
+    );
+    expect(pasted?.payload).toEqual({ phase: "pasted", text: "最新送出的", message: "pasted-last" });
+  });
+
+  it("does nothing while a dictation is recording", async () => {
+    mocks.history = [{ id: "a", text: "上一段", ts: 1 }];
+    const register = await bootWith("combo:super+shift+KeyV");
+    const handler = register.mock.calls.find((c) => c[0] === "super+shift+KeyV")![1] as (e: {
+      state: string;
+    }) => void;
+    await key(true);
+    handler({ state: "Pressed" });
+    await tick();
+    expect(inserted()).toEqual([]);
+  });
+});
 
 describe("voice-typing host: learning a correction", () => {
   /** Dictate, paste, then have Rust report the user's in-place fix. */

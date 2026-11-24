@@ -51,7 +51,8 @@ import {
 import { settleVerdict, type SettleReason } from "./settle";
 import { appCategory } from "./appContext";
 import { resolvePolishStyle } from "./appStyle";
-import { appendVoiceEntry, type PolishedStyle, type VoiceEntryOutcome } from "./history";
+import { lastDeliveredEntry, pasteLastAccelerator } from "./pasteLast";
+import { appendVoiceEntry, listVoiceEntries, type PolishedStyle, type VoiceEntryOutcome } from "./history";
 import {
   deleteRecordings,
   maintainRecordings,
@@ -486,12 +487,20 @@ export function initVoiceTyping(): () => void {
   // Claim the dictations a quit or crash left with a recording and no line,
   // and prune old recordings: shortly after launch (out of the boot's way),
   // then now and again for an app that stays open for weeks.
+  // "Paste last dictation": registered only once the user has picked a key,
+  // and re-registered whenever they change it (Settings writes the store).
+  applyPasteLastShortcut(useStore.getState().settings.voiceTypingPasteLastShortcut);
+  const unsubscribePasteLast = useStore.subscribe?.((s) =>
+    applyPasteLastShortcut(s.settings.voiceTypingPasteLastShortcut),
+  );
   const maintain = () => void maintainRecordings(inFlightAudio);
   const maintainBoot = setTimeout(maintain, 8000);
   const maintainTimer = setInterval(maintain, MAINTAIN_EVERY_MS);
   return () => {
     clearTimeout(maintainBoot);
     clearInterval(maintainTimer);
+    unsubscribePasteLast?.();
+    applyPasteLastShortcut("");
     clearTimeout(capTimer);
     clearTimeout(capWarnTimer);
     clearTimeout(cancelTimer);
@@ -500,6 +509,66 @@ export function initVoiceTyping(): () => void {
     stopObserving();
     listeners.dispose();
   };
+}
+
+/** The accelerator "paste last" is registered under now (null = none). */
+let pasteLastAccel: string | null = null;
+
+/** Register `shortcut` for "paste last dictation", dropping the previous one.
+ *  A no-op when it did not change. */
+function applyPasteLastShortcut(shortcut: string | undefined): void {
+  const accel = pasteLastAccelerator(shortcut);
+  if (accel === pasteLastAccel) return;
+  const previous = pasteLastAccel;
+  pasteLastAccel = accel;
+  if (previous) {
+    unregister(previous).catch((error) =>
+      log.warn("voice-typing: paste-last unregister failed", { error: String(error) }),
+    );
+  }
+  if (!accel) return;
+  register(accel, (event) => {
+    if (event.state === "Pressed") onPttChain("paste last", onPasteLast);
+  }).catch((error) => {
+    // Another app owns it: Settings shows the key, it just does nothing.
+    log.warn("voice-typing: paste-last register failed", { error: String(error) });
+    if (pasteLastAccel === accel) pasteLastAccel = null;
+  });
+}
+
+/**
+ * Type the newest delivered dictation again into the field in front, through
+ * the same paste path a dictation uses (clipboard + paste chord; left on the
+ * clipboard when the paste is refused). Ignored while a dictation is
+ * recording or settling: that one is about to be pasted itself.
+ */
+async function onPasteLast(): Promise<void> {
+  if (busy) {
+    log.info("voice-typing: paste last ignored while dictating");
+    return;
+  }
+  const entry = lastDeliveredEntry(await listVoiceEntries());
+  if (!entry) {
+    log.info("voice-typing: paste last found nothing to paste");
+    return;
+  }
+  const r = await ipc.insertText({
+    text: entry.text,
+    restoreClipboard: useStore.getState().settings.voiceTypingRestoreClipboard,
+  });
+  log.info("voice-typing: pasted last dictation", {
+    chars: entry.text.length,
+    pasted: r.pasted,
+    appBundleId: r.appBundleId,
+  });
+  clearTimeout(hideTimer);
+  await emitEvent(VOICE_TYPING_SESSION_EVENT, {
+    phase: "pasted",
+    text: entry.text,
+    message: r.pasted ? "pasted-last" : "clipboard-only",
+  });
+  await showOverlay();
+  scheduleHide();
 }
 
 /** Run `task` behind every press, release and cancel queued before it (see

@@ -280,6 +280,8 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
       }),
       // Hand-edited or older files: malformed rules are dropped.
       voiceTypingAppStyles: sanitizeAppStyleRules(p.voiceTypingAppStyles),
+      voiceTypingPasteLastShortcut:
+        typeof p.voiceTypingPasteLastShortcut === "string" ? p.voiceTypingPasteLastShortcut : "",
       llmProviders,
       // Cloud or Local: a saved choice stands; a state from before the setting
       // existed derives it once from its transcription provider (hosted →

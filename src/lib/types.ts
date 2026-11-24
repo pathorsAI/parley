@@ -443,6 +443,10 @@ export interface Settings {
    *  `voiceTyping/appStyle.ts`). Empty = the global style everywhere. Default
    *  []. */
   voiceTypingAppStyles: import("./voiceTyping/appStyle").AppStyleRule[];
+  /** Voice typing: the global shortcut that pastes the last dictation again
+   *  ("combo:super+shift+KeyV", see `voiceTyping/pasteLast.ts`). "" = none,
+   *  the default: it must never take another app's shortcut unasked. */
+  voiceTypingPasteLastShortcut: string;
   /** Voice typing: after the paste, put back whatever was on the clipboard
    *  before the dictation. Off by default — the dictation stays on the
    *  clipboard, ready to paste again elsewhere (there is no Copy button on the

@@ -67,6 +67,95 @@ function comboFromEvent(e: KeyboardEvent): VoiceTypingShortcut | null {
 }
 
 /**
+ * The "paste last dictation" key: one combo, recorded the same way as the
+ * trigger's (a modifier, or an F-key, so ordinary typing is never taken),
+ * or nothing. Unset by default, and it never takes the trigger's own key.
+ */
+function PasteLastShortcut({
+  value,
+  trigger,
+  onChange,
+}: Readonly<{ value: string; trigger: string; onChange: (shortcut: string) => void }>) {
+  const { t } = useI18n();
+  const [recording, setRecording] = useState(false);
+  const [hint, setHint] = useState<TranslationKey | null>(null);
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape") {
+        setRecording(false);
+        setHint(null);
+        return;
+      }
+      if (MODIFIER_CODES.has(e.code)) return;
+      const combo = comboFromEvent(e);
+      if (!combo) {
+        setHint(
+          isMac()
+            ? "settings.voiceTyping.recorder.needModifier"
+            : "settings.voiceTyping.recorder.needModifierWindows",
+        );
+        return;
+      }
+      if (combo === trigger) {
+        setHint("settings.voiceTyping.pasteLast.sameAsTrigger");
+        return;
+      }
+      setRecording(false);
+      setHint(null);
+      onChange(combo);
+    };
+    const cancel = () => setRecording(false);
+    globalThis.addEventListener("keydown", onKey, true);
+    globalThis.addEventListener("blur", cancel);
+    return () => {
+      globalThis.removeEventListener("keydown", onKey, true);
+      globalThis.removeEventListener("blur", cancel);
+    };
+  }, [recording, trigger, onChange]);
+
+  let label = t("settings.voiceTyping.pasteLast.none");
+  if (recording) label = t("settings.voiceTyping.pasteLast.recording");
+  else if (value) label = shortcutCaps(value, t);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+          {t("settings.voiceTyping.pasteLast")}
+          <InfoTip label={t("settings.info")}>{t("settings.voiceTyping.pasteLast.hint")}</InfoTip>
+        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant={recording ? "secondary" : "outline"}
+            size="sm"
+            className="h-7 px-2.5 text-[11px]"
+            onClick={() => {
+              setHint(null);
+              setRecording((r) => !r);
+            }}
+          >
+            {label}
+          </Button>
+          {value && !recording && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-[11px] text-muted-foreground"
+              onClick={() => onChange("")}
+            >
+              {t("settings.voiceTyping.pasteLast.clear")}
+            </Button>
+          )}
+        </div>
+      </div>
+      {hint && <p className="text-[11px] text-warning-foreground">{t(hint)}</p>}
+    </div>
+  );
+}
+
+/**
  * Register `shortcut` with the backend and return the resulting status (null
  * when the apply itself failed). A single-key trigger needs Input Monitoring —
  * request it right when the user picks one (the permission follows the
@@ -514,6 +603,12 @@ export const VoiceTypingSettings = () => {
           </p>
         </div>
       )}
+
+      <PasteLastShortcut
+        value={settings.voiceTypingPasteLastShortcut ?? ""}
+        trigger={settings.voiceTypingShortcut}
+        onChange={(voiceTypingPasteLastShortcut) => updateSettings({ voiceTypingPasteLastShortcut })}
+      />
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">

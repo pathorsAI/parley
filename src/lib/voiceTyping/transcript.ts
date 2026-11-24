@@ -30,6 +30,9 @@ export type SessionEvent =
    *  still being recorded and is transcribed from the file once it ends.
    *  `retranscribing`: that file is being transcribed now. */
   | { phase: "offline" | "retranscribing"; message?: string }
+  /** "Paste last dictation" typed `text` again (pasteLast.ts); `message` is
+   *  its DoneMessage. Not a dictation: the overlay just confirms it. */
+  | { phase: "pasted"; text: string; message: string }
   /** The hosted per-dictation cap ends this dictation in `capInMs`. */
   | { phase: "capSoon"; capInMs: number; message?: string };
 
