@@ -741,6 +741,7 @@ export const zhTW = {
   "dict.suggest.add": "加入",
   "dict.suggest.ignore": "忽略",
   "dict.suggest.added": "已加入",
+  "dict.suggest.learned": "已自動加入詞庫：{from} → {to}",
   "dict.suggest.undo": "復原",
   "settings.voiceTyping.title": "語音輸入",
   "settings.voiceTyping.hint": "長按觸發鍵說話，放開後直接輸入到游標所在處；剪貼簿內容不會被覆蓋。",
@@ -2562,6 +2563,7 @@ export const en = {
   "dict.suggest.add": "Add",
   "dict.suggest.ignore": "Ignore",
   "dict.suggest.added": "Added",
+  "dict.suggest.learned": "Added to the dictionary: {from} → {to}",
   "dict.suggest.undo": "Undo",
   "settings.voiceTyping.title": "Voice typing",
   "settings.voiceTyping.hint":

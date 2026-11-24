@@ -75,6 +75,7 @@ import {
   addEntry,
   applyReplacements,
   isIgnoredTwice,
+  noteCorrection,
   profileTerms,
   recognitionTerms,
   recordIgnore,
@@ -92,6 +93,7 @@ import {
   SUGGEST_STATE_EVENT,
   type CorrectionCandidatePayload,
   type SuggestActionPayload,
+  type SuggestPayload,
 } from "./suggestEvents";
 import * as ipc from "../ipc/commands";
 import { playVoiceTypingCue } from "../meeting/cue";
@@ -1584,8 +1586,35 @@ async function onCorrectionCandidate(p: CorrectionCandidatePayload): Promise<voi
     log.info("voice-typing: correction candidate suppressed (ignored twice)");
     return;
   }
+  // The same fix a second time, never declined: learn it without asking.
+  if (noteCorrection(hit.from, hit.to) === "learn") {
+    await learnSilently(hit);
+    return;
+  }
   log.info("voice-typing: correction candidate", { chars: hit.from.length });
   await showSuggestion(hit);
+}
+
+/** Add a correction the user has now made twice, and say so quietly: the
+ *  overlay comes back with the "added" confirmation and its undo, never the
+ *  question. */
+async function learnSilently(hit: { from: string; to: string }): Promise<void> {
+  cancelSuggestion();
+  clearTimeout(hideTimer);
+  const added = addEntry({ phrase: hit.to, variants: [hit.from], source: "correction" });
+  if (!added) return;
+  lastAdd = added;
+  log.info("voice-typing: correction learned without asking", { chars: hit.from.length });
+  suggestActionUnlisten = await listenEvent<SuggestActionPayload>(SUGGEST_ACTION_EVENT, (e) =>
+    onSuggestAction(e.payload.action),
+  );
+  await showOverlay();
+  await emitEvent(SUGGEST_EVENT, { ...hit, learned: true } satisfies SuggestPayload);
+  suggestTimer = setTimeout(() => {
+    hideSuggestion().catch((error) =>
+      log.warn("voice-typing: learned dwell hide failed", { error: String(error) }),
+    );
+  }, SUGGEST_ADDED_MS);
 }
 
 /** Bring the overlay back with the question bubble, and give the user 8 s. */

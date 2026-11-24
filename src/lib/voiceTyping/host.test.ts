@@ -116,19 +116,28 @@ vi.mock("./polish", () => ({
     mocks.polish.gate ? mocks.polish.gate(text, gateText) : null,
   polishTranscriptOutcome: (opts: { raw: string }) => mocks.polish.run(opts),
 }));
+const dict = vi.hoisted(() => ({
+  /** What detectCorrection finds in the next candidate (null = nothing). */
+  hit: null as { from: string; to: string } | null,
+  /** noteCorrection's verdict. */
+  verdict: "ask" as "ask" | "learn",
+  addEntry: vi.fn(() => ({ kind: "entry", entryId: "e1" })),
+  removeEntry: vi.fn(),
+}));
 vi.mock("../dictionary", () => ({
-  addEntry: vi.fn(),
+  addEntry: dict.addEntry,
+  noteCorrection: () => dict.verdict,
   applyReplacements: (s: string) => s,
   isIgnoredTwice: () => false,
   profileTerms: () => [],
   recognitionTerms: () => [],
   recordIgnore: vi.fn(),
-  removeEntry: vi.fn(),
+  removeEntry: dict.removeEntry,
   removeVariant: vi.fn(),
   vocabularyTerms: () => [],
   whenDictionaryReady: async () => {},
 }));
-vi.mock("../dictionary/diffCorrection", () => ({ detectCorrection: () => null }));
+vi.mock("../dictionary/diffCorrection", () => ({ detectCorrection: () => dict.hit }));
 
 /** The scripted backend: what each command does, and the session ids. */
 const backend = {
@@ -847,6 +856,57 @@ function slowPolish(ms: number) {
       });
     });
 }
+
+describe("voice-typing host: learning a correction", () => {
+  /** Dictate, paste, then have Rust report the user's in-place fix. */
+  async function correctAfterPaste(): Promise<void> {
+    const route = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation(async (cmd: string, args?: unknown) =>
+      cmd === "observe_pasted_field" ? true : route(cmd, args),
+    );
+    await key(true);
+    await key(false);
+    finish(1, "0", "我用拍里開會");
+    await tick(300);
+    fire("voicetyping://correction-candidate", {
+      baseline: "我用拍里開會",
+      current: "我用Parley開會",
+      insertedText: "我用拍里開會",
+    });
+    await tick();
+  }
+
+  function suggestions(): unknown[] {
+    return mocks.emitted.filter((e) => e.name === "voicetyping://suggest").map((e) => e.payload);
+  }
+
+  beforeEach(() => {
+    dict.hit = { from: "拍里", to: "Parley" };
+    dict.verdict = "ask";
+    dict.addEntry.mockClear();
+    dict.removeEntry.mockClear();
+  });
+
+  it("asks the first time", async () => {
+    await correctAfterPaste();
+    expect(suggestions()).toEqual([{ from: "拍里", to: "Parley" }]);
+    expect(dict.addEntry).not.toHaveBeenCalled();
+  });
+
+  it("learns a repeated correction without asking, and keeps an undo", async () => {
+    dict.verdict = "learn";
+    await correctAfterPaste();
+    expect(dict.addEntry).toHaveBeenCalledWith({
+      phrase: "Parley",
+      variants: ["拍里"],
+      source: "correction",
+    });
+    expect(suggestions()).toEqual([{ from: "拍里", to: "Parley", learned: true }]);
+    fire("voicetyping://suggest-action", { action: "undo" });
+    await tick();
+    expect(dict.removeEntry).toHaveBeenCalledWith("e1");
+  });
+});
 
 describe("voice-typing host: Esc cancels, Undo copies", () => {
   it("cancels a held dictation: the mic stops at once, nothing is delivered, the key-up is a no-op", async () => {

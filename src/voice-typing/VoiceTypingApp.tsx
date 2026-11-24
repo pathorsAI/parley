@@ -391,6 +391,7 @@ export const VoiceTypingApp = () => {
       listenEvent<SuggestPayload>(SUGGEST_EVENT, (e) => {
         resetPresentation();
         setSuggest(e.payload);
+        setSuggestAdded(e.payload.learned === true);
         enterPhase("done");
       }),
     );
@@ -686,7 +687,9 @@ export const VoiceTypingApp = () => {
           className="flex items-center gap-1.5 rounded-full border border-success-border bg-success px-2.5 py-0.5 text-[11px] font-medium text-success-foreground shadow-md"
         >
           <Check className="size-2.5" strokeWidth={3} />
-          {t("dict.suggest.added")}
+          {suggest.learned
+            ? t("dict.suggest.learned", { from: suggest.from, to: suggest.to })
+            : t("dict.suggest.added")}
           <span className="opacity-60">·</span>
           <button
             type="button"

@@ -79,10 +79,29 @@ export interface IgnoredCorrection {
   count: number;
 }
 
+/** A correction the user made by hand that has not been learned yet: how
+ *  many times they made it. The second time it is learned without asking
+ *  (see {@link noteCorrection}). */
+export interface SeenCorrection {
+  variant: string;
+  phrase: string;
+  count: number;
+  /** Epoch ms of the last time — the oldest are dropped past
+   *  {@link MAX_SEEN_CORRECTIONS}. */
+  lastAt: number;
+}
+
 export interface DictionaryFile {
   entries: DictionaryEntry[];
   ignored: IgnoredCorrection[];
+  /** Absent in files written before silent learning existed. */
+  seen?: SeenCorrection[];
 }
+
+/** The same hand correction this many times is learned without asking. */
+export const AUTO_LEARN_AFTER = 2;
+/** How many not-yet-learned corrections are remembered. */
+export const MAX_SEEN_CORRECTIONS = 200;
 
 /** What {@link addEntry} actually changed, so an undo can reverse exactly that
  *  — a brand new entry is removed wholesale, a variant merged into an existing
@@ -118,6 +137,7 @@ function parseDictionary(raw: string | null): DictionaryFile | null {
     return {
       entries: Array.isArray(v.entries) ? v.entries.filter(isEntry).map(normalizeEntry) : [],
       ignored: Array.isArray(v.ignored) ? v.ignored.filter(isIgnored) : [],
+      ...(Array.isArray(v.seen) ? { seen: v.seen.filter(isSeen) } : {}),
     };
   } catch {
     return null;
@@ -127,6 +147,13 @@ function parseDictionary(raw: string | null): DictionaryFile | null {
 function isEntry(e: unknown): e is DictionaryEntry {
   const v = e as DictionaryEntry | null;
   return !!v && typeof v.id === "string" && typeof v.phrase === "string";
+}
+
+function isSeen(e: unknown): e is SeenCorrection {
+  const v = e as SeenCorrection | null;
+  return (
+    !!v && typeof v.variant === "string" && typeof v.phrase === "string" && typeof v.count === "number"
+  );
 }
 
 function isIgnored(e: unknown): e is IgnoredCorrection {
@@ -420,6 +447,40 @@ export function recordIgnore(variant: string, phrase: string): void {
     ? file.ignored.map((i) => (i === hit ? { ...i, count: i.count + 1 } : i))
     : [...file.ignored, { variant, phrase, count: 1 }];
   persist({ ...file, ignored });
+}
+
+/**
+ * The user corrected `variant` to `phrase` by hand once more. Returns what to
+ * do about it:
+ *
+ * - `"learn"`: the {@link AUTO_LEARN_AFTER}th time, and never declined — the
+ *   answer to "add it?" is plain by now, so the caller adds it without asking
+ *   (and shows a quiet confirmation with undo). The count is dropped.
+ * - `"ask"`: the first time, or a pair the user has declined before (a
+ *   decline means they want to be asked, or not at all).
+ *
+ * Pure bookkeeping; the caller still checks {@link isIgnoredTwice} first.
+ */
+export function noteCorrection(
+  variant: string,
+  phrase: string,
+  now: number = Date.now(),
+): "learn" | "ask" {
+  const file = read();
+  const seen = file.seen ?? [];
+  const hit = seen.find((c) => c.variant === variant && c.phrase === phrase);
+  const count = (hit?.count ?? 0) + 1;
+  const declined = file.ignored.some((i) => i.variant === variant && i.phrase === phrase);
+  const rest = seen.filter((c) => c !== hit);
+  if (count >= AUTO_LEARN_AFTER && !declined) {
+    persist({ ...file, seen: rest });
+    return "learn";
+  }
+  const next = [...rest, { variant, phrase, count, lastAt: now }]
+    .sort((a, b) => b.lastAt - a.lastAt)
+    .slice(0, MAX_SEEN_CORRECTIONS);
+  persist({ ...file, seen: next });
+  return "ask";
 }
 
 /** Declined twice → stop offering this correction. Once is an accident; twice

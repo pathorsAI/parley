@@ -27,6 +27,9 @@ import { detectCorrection } from "../lib/dictionary/diffCorrection";
 import {
   addEntry,
   isIgnoredTwice,
+  noteCorrection,
+  removeEntry,
+  removeVariant,
   recognitionTerms,
   whenDictionaryReady,
 } from "../lib/dictionary";
@@ -179,7 +182,24 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
       e.text,
       recognitionTerms(useStore.getState().settings),
     );
-    if (hit && !isIgnoredTwice(hit.from, hit.to)) setLearn({ entryId: e.id, ...hit });
+    if (!hit || isIgnoredTwice(hit.from, hit.to)) return;
+    // The same fix a second time: learn it, and offer an undo instead of a
+    // question (the overlay does the same for in-place corrections).
+    if (noteCorrection(hit.from, hit.to) === "learn") {
+      const added = addEntry({ phrase: hit.to, variants: [hit.from], source: "correction" });
+      if (!added) return;
+      toast.success(t("dict.suggest.learned", { from: hit.from, to: hit.to }), {
+        action: {
+          label: t("dict.suggest.undo"),
+          onClick: () => {
+            if (added.kind === "entry") removeEntry(added.entryId);
+            else removeVariant(added.entryId, added.variant);
+          },
+        },
+      });
+      return;
+    }
+    setLearn({ entryId: e.id, ...hit });
   }
 
   /** Transcribe a line again from its recording (Typeless's "Retry"): the
