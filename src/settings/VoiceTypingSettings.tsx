@@ -33,6 +33,11 @@ const POLISH_STYLE_OPTIONS: readonly {
     hint: "settings.voiceTyping.polishStyle.offHint",
   },
   {
+    style: "faithful",
+    label: "settings.voiceTyping.polishStyle.faithful",
+    hint: "settings.voiceTyping.polishStyle.faithfulHint",
+  },
+  {
     style: "tidy",
     label: "settings.voiceTyping.polishStyle.tidy",
     hint: "settings.voiceTyping.polishStyle.tidyHint",

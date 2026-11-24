@@ -340,7 +340,9 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
                     {t(
                       e.polishStyle === "concise"
                         ? "history.voiceTyping.polishedConcise"
-                        : "history.voiceTyping.polished",
+                        : e.polishStyle === "faithful"
+                          ? "history.voiceTyping.polishedFaithful"
+                          : "history.voiceTyping.polished",
                     )}
                   </span>
                 )}

@@ -314,7 +314,7 @@ export type VoiceTypingMode = "hold" | "toggle";
  *    down to the shortest wording that keeps every fact
  *    (`CONCISE_SYSTEM_PROMPT`).
  *  The same three strings iOS stores (`PolishStyle`). */
-export type VoiceTypingPolishStyle = "off" | "tidy" | "concise";
+export type VoiceTypingPolishStyle = "off" | "faithful" | "tidy" | "concise";
 
 /** Model ids for one provider: a low-latency realtime model, a stronger deep one. */
 export interface ProviderModels {

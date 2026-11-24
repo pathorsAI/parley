@@ -246,6 +246,27 @@ describe("acceptPolish", () => {
 
 /** The same guard as acceptPolish, but saying which test failed — the reason
  *  the "polish rejected" log line carries. */
+describe("the faithful style", () => {
+  it("has its own prompt and leaves the iOS-parity prompts alone", async () => {
+    const { FAITHFUL_SYSTEM_PROMPT } = await import("./polish");
+    expect(polishSystemPrompt([], "faithful")).toBe(FAITHFUL_SYSTEM_PROMPT);
+    expect(FAITHFUL_SYSTEM_PROMPT).toMatch(/Never:\n- paraphrase/);
+    expect(polishSystemPrompt([], "tidy")).toBe(POLISH_SYSTEM_PROMPT);
+  });
+
+  it("refuses an answer that trimmed half the transcript or grew it", async () => {
+    const { polishVerdict } = await import("./polish");
+    const raw = "嗯我們明天早上九點開會討論那個新的專案的進度";
+    expect(polishVerdict(raw, "我們明天早上九點開會，討論新專案的進度。", "faithful")).toBe("polished");
+    // Fine for concise, a rewrite for faithful.
+    expect(polishVerdict(raw, "明早九點開會。", "concise")).toBe("polished");
+    expect(polishVerdict(raw, "明早九點開會。", "faithful")).toBe("rejectedLength");
+    expect(polishVerdict(raw, `${raw}，另外還要準備簡報和預算表給大家看`, "faithful")).toBe(
+      "rejectedLength",
+    );
+  });
+});
+
 describe("polishVerdict", () => {
   const raw = "所以我覺得這個東西呢就是那個我們應該要先做完再說";
 

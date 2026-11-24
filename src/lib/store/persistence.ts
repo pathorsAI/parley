@@ -108,7 +108,7 @@ export function migrateVoiceTypingShortcut(
   return MAC_ONLY_SHORTCUTS.has(saved) ? DEFAULT_VOICE_TYPING_SHORTCUT : saved;
 }
 
-const POLISH_STYLES: readonly VoiceTypingPolishStyle[] = ["off", "tidy", "concise"];
+const POLISH_STYLES: readonly VoiceTypingPolishStyle[] = ["off", "faithful", "tidy", "concise"];
 
 /**
  * The polish style a persisted settings blob amounts to.
