@@ -25,6 +25,7 @@ import {
   type VoiceEntry,
 } from "./history";
 import { polishTranscriptOutcome } from "./polish";
+import { applySpokenPunctuation } from "./spokenPunctuation";
 
 /** Ordinary dictations keep their recording this long… */
 export const KEEP_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
@@ -92,7 +93,8 @@ export async function transcribeDictationAudio(
         .sort((a, b) => a.startMs - b.startMs)
         .map((s) => normalizeTranscriptText(s.text)),
     );
-    const text = joinSegments(parts);
+    // The same spoken-punctuation pass the live path runs (transcript.ts).
+    const text = applySpokenPunctuation(joinSegments(parts));
     log.info("voice-typing: recording transcribed", {
       ms: Math.round(performance.now() - startedAt),
       segments: result.segments.length,

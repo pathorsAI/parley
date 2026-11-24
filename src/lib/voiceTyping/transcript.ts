@@ -1,4 +1,5 @@
 import { softenPausePeriods } from "./punctuation";
+import { applySpokenPunctuation } from "./spokenPunctuation";
 
 /** A `transcript://segment` payload as the host and the overlay see it. */
 export interface Segment {
@@ -134,7 +135,9 @@ export class SessionTranscript {
     // meetings and replay, which keep the STT's punctuation as it came. The
     // host and the overlay both report through here, so what the overlay shows
     // and what the host copies, polishes, pastes and saves stay the same text.
-    const joined = (finals + interim).trim();
+    // Spoken punctuation first ("逗號" → "，", spokenPunctuation.ts): its marks
+    // are real clause breaks, which the softening must see as such.
+    const joined = applySpokenPunctuation((finals + interim).trim());
     return { text: softenPausePeriods(joined), session, sttText: joined };
   }
 }

@@ -17,6 +17,14 @@ function tail(text: string, session: number): Segment {
 }
 
 describe("SessionTranscript", () => {
+  it("turns spoken punctuation across a seam into marks before softening", async () => {
+    const t = new SessionTranscript();
+    t.reset(1);
+    t.accept(final("voice-typing-0", "今天天氣很好逗號。", 1));
+    t.accept(tail(" 我們出去走走句號", 1));
+    expect(await text(t)).toBe("今天天氣很好，我們出去走走。");
+  });
+
   it("drops a previous session's late final after the next session's reset", async () => {
     const t = new SessionTranscript();
     t.reset(1);
