@@ -49,6 +49,7 @@ import {
   SessionTranscript,
 } from "./transcript";
 import { settleVerdict, type SettleReason } from "./settle";
+import { appCategory } from "./appContext";
 import { appendVoiceEntry, type PolishedStyle, type VoiceEntryOutcome } from "./history";
 import {
   deleteRecordings,
@@ -160,6 +161,9 @@ export const CAP_WARN_MS = 60_000;
  *  stop. Starts armed so the very first press acts. */
 let toggleArmed = true;
 
+/** The app the current dictation is going into, as Rust read it at the press
+ *  (a bundle id or an .exe name; null until the start returns, or unknown). */
+let currentTargetApp: string | null = null;
 /** The current dictation's recording id (null when it is not recorded). */
 let currentAudioId: string | null = null;
 /** Every recording a dictation still being delivered (or held for its Undo)
@@ -641,6 +645,7 @@ async function startSession() {
   // This dictation's recording (audioStore.ts). Named here, so its history
   // line can point at it.
   currentAudioId = crypto.randomUUID();
+  currentTargetApp = null;
   inFlightAudio.add(currentAudioId);
   genAudio.set(gen, currentAudioId);
   cancellable = gen;
@@ -674,6 +679,7 @@ async function startSession() {
   // meeting does, so it isn't kept out of the audio — its strike lands before
   // the mic is open, and a chime is no speech to the recognizer anyway.
   void playVoiceTypingCue("start");
+  const myStartGen = gen;
   const starting = ipc.startVoiceTyping({
     provider,
     apiKey: request.apiKey,
@@ -696,7 +702,8 @@ async function startSession() {
     log.warn("voice-typing: overlay show failed", { error: String(error) }),
   );
   try {
-    await starting;
+    const started = await starting;
+    if (gen === myStartGen) currentTargetApp = started?.targetApp ?? null;
     // Even when an Esc already landed: its cancel is queued behind this, and
     // cuts the capture once this returns.
     capturing = true;
@@ -854,6 +861,8 @@ interface Delivery {
   audioId: string | null;
   /** The stream failed, with this code (null = it did not). */
   failCode: string | null;
+  /** The app it is going into (see `currentTargetApp`). */
+  targetApp: string | null;
 }
 
 /**
@@ -874,6 +883,7 @@ function settleNow(reason: Delivery["reason"]): Delivery | null {
     segments: segmentCount,
     audioId: currentAudioId,
     failCode: failed ? (failCode ?? "unknown") : null,
+    targetApp: currentTargetApp,
   };
   busy = false;
   clearTimeout(settleTimer);
@@ -1019,9 +1029,15 @@ async function keepForRetry(d: Delivery, heard: string): Promise<void> {
 async function polishForPaste(
   raw: string,
   myGen: number,
-  opts: { signal?: AbortSignal; recovering?: boolean; gateText?: string } = {},
+  opts: {
+    signal?: AbortSignal;
+    recovering?: boolean;
+    gateText?: string;
+    /** The app the text is going into (`Delivery.targetApp`). */
+    targetApp?: string | null;
+  } = {},
 ): Promise<{ text: string; outcome: PolishOutcome; polishStyle?: PolishedStyle }> {
-  const { signal, recovering = false, gateText = raw } = opts;
+  const { signal, recovering = false, gateText = raw, targetApp = null } = opts;
   const settings = useStore.getState().settings;
   // Checked here as well as in polish.ts so the overlay is never told
   // "polishing" for a pass that is not going to run.
@@ -1043,6 +1059,7 @@ async function polishForPaste(
     settings,
     protectedTerms: vocabularyTerms(),
     speakerTerms: profileTerms(settings),
+    appContext: appCategory(targetApp),
     signal,
     gateText,
   });
@@ -1139,6 +1156,7 @@ async function deliverSettled(d: Delivery): Promise<void> {
       ({ text, outcome, polishStyle } = await polishForPaste(raw, d.myGen, {
         signal: ctl.signal,
         gateText,
+        targetApp: d.targetApp,
       }));
     } finally {
       if (polishing?.ctl === ctl) polishing = null;

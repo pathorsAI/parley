@@ -1,6 +1,9 @@
 # Desktop voice typing: closing the gap with Typeless
 
-Status: phase 1 implemented on `feature/dictation-never-lost` (Nov 2026). The rest is a plan.
+Status (Nov 2026, branch `feature/dictation-never-lost`):
+
+- Implemented: all of phase 1; History *Download audio*; phase 2.2 (app-aware polish), 2.3 (spoken punctuation) and 2.4 (silent auto-learn); phase 3.5 (the cap countdown).
+- Still a plan: everything else below.
 
 ## Why Typeless feels better
 
@@ -73,9 +76,9 @@ UX rule kept: the happy path is unchanged. No new setting and no new button in t
 ## Phase 2 — accuracy
 
 1. **Batch second opinion for short, low-confidence openings.** If the opening log shows mis-heard first words even with a clean opening, re-run the first ~3 s through batch on the saved file and splice the result. Measure before building this.
-2. **App-aware context for recognition and polish.** Send the target app's bundle id, and where Accessibility allows, the field's surrounding text (bounded, never logged) as context for polish. Bias recognition with on-screen proper nouns. This is how Typeless adapts tone per app (Gmail formal, chat casual).
-3. **Spoken punctuation names** (逗號 → ，, 句號 → 。, 引號 → 「」, 破折號 → ——, 換行) as a deterministic pass before polish. Typeless does this, and zh-TW users expect full-width marks.
-4. **Dictionary auto-learn without the prompt** when the same correction is accepted twice. Typeless adds words silently after a correction.
+2. **App-aware context for recognition and polish** *(polish part implemented: `appContext.ts`; recognition bias from on-screen text is still open)*. Send the target app's bundle id, and where Accessibility allows, the field's surrounding text (bounded, never logged) as context for polish. Bias recognition with on-screen proper nouns. This is how Typeless adapts tone per app (Gmail formal, chat casual).
+3. *(Implemented: `spokenPunctuation.ts`.)* **Spoken punctuation names** (逗號 → ，, 句號 → 。, 引號 → 「」, 破折號 → ——, 換行) as a deterministic pass before polish. Typeless does this, and zh-TW users expect full-width marks.
+4. *(Implemented: `noteCorrection`.)* **Dictionary auto-learn without the prompt** when the same correction is accepted twice. Typeless adds words silently after a correction.
 
 ## Phase 3 — formatting and commands
 
@@ -83,7 +86,7 @@ UX rule kept: the happy path is unchanged. No new setting and no new button in t
 2. **Speak to edit**: with text selected, a second trigger turns the dictation into an instruction applied to the selection. Same polish guards, but the user's words are the instruction.
 3. **Translate mode**: dictate in one language, insert in another.
 4. **Paste last dictation** shortcut. Wispr Flow has one and Typeless does not.
-5. **Countdown before the hosted cap**, as Typeless shows at 8:00.
+5. *(Implemented.)* **Countdown before the hosted cap**, as Typeless shows at 8:00.
 6. **A faithful polish style** for people who find tidy too free. It answers the top Typeless complaint.
 
 ## Acceptance checks

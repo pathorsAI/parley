@@ -25,6 +25,7 @@ import {
   type VoiceEntry,
 } from "./history";
 import { polishTranscriptOutcome } from "./polish";
+import { appCategory } from "./appContext";
 import { applySpokenPunctuation } from "./spokenPunctuation";
 
 /** Ordinary dictations keep their recording this long… */
@@ -289,6 +290,8 @@ export async function retryVoiceEntry(
     settings,
     protectedTerms: vocabularyTerms(),
     speakerTerms: profileTerms(settings),
+    // The app it was pasted into, when the line knows it.
+    appContext: appCategory(entry.appBundleId),
   });
   const style = settings.voiceTypingPolishStyle;
   const text = polished.text && style !== "off" ? applyReplacements(polished.text) : raw;

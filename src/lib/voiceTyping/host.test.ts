@@ -164,6 +164,8 @@ const backend = {
   audioIds: [] as (string | null)[],
   /** How long each recording is when its file closes (on the stop). */
   audioMs: 3000,
+  /** The frontmost app Rust reports at the start. */
+  targetApp: null as string | null,
 };
 
 /** The history line points at the dictation's recording. */
@@ -203,7 +205,7 @@ function routeInvoke(): void {
         // Rust announces the session before the command returns.
         fire("voicetyping://session", { phase: "start", session: backend.session });
         if (backend.connectOnStart) connect(backend.session);
-        return undefined;
+        return { targetApp: backend.targetApp };
       case "stop_voice_typing":
         if (backend.stopGate) await backend.stopGate;
         // The cut closes the recording a moment later.
@@ -311,6 +313,7 @@ beforeEach(async () => {
   mocks.deleted.length = 0;
   backend.audioIds = [];
   backend.audioMs = 3000;
+  backend.targetApp = null;
   mocks.polish.on = false;
   mocks.polish.run.mockReset();
   mocks.polish.gate = null;
@@ -1504,6 +1507,28 @@ describe("voice-typing start gate", () => {
     expect(calls("start_voice_typing")).toEqual([
       expect.objectContaining({ provider: "local", maxDurationSecs: null }),
     ]);
+  });
+
+  it("tells the polish what kind of app the text is going into", async () => {
+    backend.targetApp = "com.apple.mail";
+    mocks.polish.on = true;
+    mocks.polish.run.mockResolvedValue({ text: "整理好的信", outcome: "polished" });
+    await key(true);
+    await key(false);
+    finish(1, "0", "幫我回信說明天可以");
+    await tick(300);
+    expect(mocks.polish.run).toHaveBeenCalledWith(expect.objectContaining({ appContext: "email" }));
+  });
+
+  it("gives the polish no app hint when the app is unknown", async () => {
+    backend.targetApp = "com.google.Chrome";
+    mocks.polish.on = true;
+    mocks.polish.run.mockResolvedValue({ text: "好", outcome: "polished" });
+    await key(true);
+    await key(false);
+    finish(1, "0", "隨便說一句話");
+    await tick(300);
+    expect(mocks.polish.run).toHaveBeenCalledWith(expect.objectContaining({ appContext: null }));
   });
 
   it("warns a minute before the hosted cap, and not on a short dictation", async () => {

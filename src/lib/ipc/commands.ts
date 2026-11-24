@@ -342,7 +342,7 @@ export const startVoiceTyping = (args: {
   /** The id this dictation's recording is kept under, see
    *  voice_typing/audio.rs; absent = not recorded. */
   audioId?: string | null;
-}) => invoke<void>("start_voice_typing", args);
+}) => invoke<{ targetApp?: string | null } | null>("start_voice_typing", args);
 export const stopVoiceTyping = (args: { tail?: boolean | null }) => invoke<void>("stop_voice_typing", args);
 export const insertText = (args: { text: string; restoreClipboard: boolean }) =>
   invoke<PasteResult>("insert_text", args);

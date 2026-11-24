@@ -81,6 +81,17 @@ describe("polishSkipReason", () => {
 });
 
 describe("polishSystemPrompt", () => {
+  it("names where the text is going, before the user's own instructions", async () => {
+    const { APP_CONTEXT_LINES } = await import("./appContext");
+    const prompt = polishSystemPrompt([], "tidy", [], "寫得正式一點", "email");
+    expect(prompt.startsWith(POLISH_SYSTEM_PROMPT)).toBe(true);
+    const at = prompt.indexOf(APP_CONTEXT_LINES.email);
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(prompt.indexOf("寫得正式一點"));
+    // No app, no line: the prompt is exactly what it was.
+    expect(polishSystemPrompt([], "tidy", [], "", null)).toBe(POLISH_SYSTEM_PROMPT);
+  });
+
   it("is unchanged for a user with no dictionary", () => {
     expect(polishSystemPrompt([])).toBe(POLISH_SYSTEM_PROMPT);
     expect(polishSystemPrompt(["   "])).toBe(POLISH_SYSTEM_PROMPT);

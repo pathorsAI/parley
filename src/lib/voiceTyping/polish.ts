@@ -5,6 +5,7 @@ import { logAiError } from "../ai/errors";
 import { log } from "../log";
 import type { Settings, VoiceTypingPolishStyle } from "../types";
 import { isSingleClause } from "./punctuation";
+import { APP_CONTEXT_LINES, type AppCategory } from "./appContext";
 
 /**
  * The rewrite pass that runs after a dictation settles and before the text is
@@ -294,6 +295,7 @@ export function polishSystemPrompt(
   style: VoiceTypingPolishStyle = "tidy",
   speakerTerms: string[] = [],
   customInstructions: string = "",
+  appContext: AppCategory | null = null,
 ): string {
   let prompt = style === "concise" ? CONCISE_SYSTEM_PROMPT : POLISH_SYSTEM_PROMPT;
   const speaker = [...new Set(speakerTerms.map((t) => t.trim()).filter(Boolean))];
@@ -304,6 +306,9 @@ export function polishSystemPrompt(
     prompt += `\nPreserve these user-dictionary terms exactly as written: ${kept.join("、")}`;
   }
   if (speaker.length) prompt += `\n${SPEAKER_TERMS_LINE}${speaker.join("、")}`;
+  // Where the text is going (appContext.ts): before the user's own
+  // instructions, so theirs still have the last word on register.
+  if (appContext) prompt += `\n\n${APP_CONTEXT_LINES[appContext]}`;
   const own = customInstructions.trim().slice(0, MAX_CUSTOM_INSTRUCTIONS_CHARS);
   if (own) prompt += `\n\n${CUSTOM_INSTRUCTIONS_LINE}${own}`;
   return prompt;
@@ -417,6 +422,8 @@ export async function polishTranscriptOutcome(opts: {
   protectedTerms?: string[];
   /** The speaker's own name and company (`profileTerms`). */
   speakerTerms?: string[];
+  /** The kind of app the text is going into (appContext.ts), if known. */
+  appContext?: AppCategory | null;
   signal?: AbortSignal;
   /** What {@link polishSkipReason}'s length gate measures when it is not
    *  `raw`: the dictation before softenPausePeriods (`TranscriptText.sttText`),
@@ -424,7 +431,15 @@ export async function polishTranscriptOutcome(opts: {
    *  polished. */
   gateText?: string;
 }): Promise<{ text: string | null; outcome: PolishOutcome }> {
-  const { raw, settings, protectedTerms = [], speakerTerms = [], signal, gateText = raw } = opts;
+  const {
+    raw,
+    settings,
+    protectedTerms = [],
+    speakerTerms = [],
+    appContext = null,
+    signal,
+    gateText = raw,
+  } = opts;
   if (!canPolish(settings)) return { text: null, outcome: "off" };
   const skip = polishSkipReason(raw, gateText);
   if (skip) return { text: null, outcome: skip };
@@ -465,6 +480,7 @@ export async function polishTranscriptOutcome(opts: {
             style,
             speakerTerms,
             typeof settings.voiceTypingCustomInstructions === "string" ? settings.voiceTypingCustomInstructions : "",
+            appContext,
           ),
           prompt: raw,
           temperature: 0.2,
@@ -513,6 +529,8 @@ export async function polishTranscriptOutcome(opts: {
       rawChars,
       chars: polished.length,
       style,
+      // The category only, never which app.
+      app: appContext,
       ...answer,
     });
     return { text: polished, outcome: "polished" };
