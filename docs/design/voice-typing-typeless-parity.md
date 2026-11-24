@@ -1,9 +1,22 @@
 # Desktop voice typing: closing the gap with Typeless
 
-Status (Nov 2026, branch `feature/dictation-never-lost`):
+Status (Nov 2026, branch `feature/dictation-never-lost`, not yet field-tested):
 
-- Implemented: all of phase 1; History *Download audio*; phase 2.2 (app-aware polish), 2.3 (spoken punctuation) and 2.4 (silent auto-learn); phase 3.5 (the cap countdown).
-- Still a plan: everything else below.
+| | Item | Where |
+|---|---|---|
+| Done | Phase 1: recordings, transcribing the recording when the stream fails, history retry, crash recovery, start-cue guard | `voice_typing/audio.rs`, `cue_guard.rs`, `audioStore.ts`, `host.ts` |
+| Done | History *Download audio* | `VoiceTypingHistory.tsx` |
+| Done | 2.2 App-aware polish (polish half) | `appContext.ts` |
+| Done | 2.3 Spoken punctuation | `spokenPunctuation.ts` |
+| Done | 2.4 Silent auto-learn on the second identical correction | `dictionary/index.ts` (`noteCorrection`) |
+| Done | 3.1 Per-app polish style overrides | `appStyle.ts`, `AppStyleRules.tsx` |
+| Done | 3.4 Paste last dictation shortcut | `pasteLast.ts`, `host.ts` |
+| Done | 3.5 Hosted cap countdown | `VoiceTypingApp.tsx` |
+| Done | 3.6 Faithful polish style | `polish.ts` (`FAITHFUL_SYSTEM_PROMPT`) |
+| Open | 2.1 Batch second opinion for the opening — waits on field data from the `opening` log lines | — |
+| Open | 2.2 Recognition bias from on-screen text | — |
+| Open | 3.2 Speak to edit | — |
+| Open | 3.3 Translate mode | — |
 
 ## Why Typeless feels better
 
@@ -82,12 +95,12 @@ UX rule kept: the happy path is unchanged. No new setting and no new button in t
 
 ## Phase 3 — formatting and commands
 
-1. **Per-app tone presets**: a small table of bundle id → style override, editable in Settings › Voice typing.
+1. *(Implemented: `appStyle.ts`.)* **Per-app polish style overrides**: a rule names one app (bundle id or .exe) or a category, with any style, "off" included. The most specific rule wins. It sits in a collapsed "Polish per app" disclosure in Settings › Voice typing.
 2. **Speak to edit**: with text selected, a second trigger turns the dictation into an instruction applied to the selection. Same polish guards, but the user's words are the instruction.
 3. **Translate mode**: dictate in one language, insert in another.
-4. **Paste last dictation** shortcut. Wispr Flow has one and Typeless does not.
+4. *(Implemented: `pasteLast.ts`.)* **Paste last dictation** shortcut. Wispr Flow has one and Typeless does not. It is unset by default.
 5. *(Implemented.)* **Countdown before the hosted cap**, as Typeless shows at 8:00.
-6. **A faithful polish style** for people who find tidy too free. It answers the top Typeless complaint.
+6. *(Implemented: `FAITHFUL_SYSTEM_PROMPT`; length ratio must stay between 0.5 and 1.3.)* **A faithful polish style** for people who find tidy too free. It answers the top Typeless complaint.
 
 ## Acceptance checks
 
