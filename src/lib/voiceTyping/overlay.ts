@@ -351,3 +351,10 @@ export function donePill(verdict: string | null): DonePill | null {
   }
 }
 
+
+/** "0:42": the hosted cap's countdown label, rounded up so it never reads
+ *  0:00 while the dictation is still recording. */
+export function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}

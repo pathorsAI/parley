@@ -12,6 +12,7 @@ vi.mock("../dictionary", () => ({
 }));
 
 import {
+  dictationAudioFileName,
   KEEP_PENDING_MS,
   KEEP_RECENT_COUNT,
   KEEP_RECENT_MS,
@@ -78,5 +79,12 @@ describe("findOrphans", () => {
     ];
     const ids = findOrphans(audio, [line("referenced")], new Set(["flying"]), NOW).map((a) => a.id);
     expect(ids).toEqual(["orphan"]);
+  });
+});
+
+describe("dictationAudioFileName", () => {
+  it("names the file after when it was said, in local time", () => {
+    const ts = new Date(2026, 10, 5, 9, 7).getTime();
+    expect(dictationAudioFileName(ts)).toBe("dictation-2026-11-05-0907.ogg");
   });
 });

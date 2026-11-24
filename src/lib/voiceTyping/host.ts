@@ -147,6 +147,9 @@ const MIN_RETRANSCRIBE_MS = 700;
 /** How often the recordings are tidied (orphans claimed, old ones pruned),
  *  besides once shortly after launch. */
 const MAINTAIN_EVERY_MS = 6 * 60 * 60 * 1000;
+/** How long before the hosted per-dictation cap the overlay starts counting
+ *  down (Typeless shows the same minute). Short dictations never see it. */
+export const CAP_WARN_MS = 60_000;
 
 /** Toggle mode: a press only toggles while "armed"; each release re-arms. So a
  *  tap is a key-down that FOLLOWS a key-up, and OS key-repeat (repeated downs
@@ -210,6 +213,9 @@ let hideTimer: ReturnType<typeof setTimeout> | undefined;
  *  starts to auto-finalize it (the free plan caps a single dictation). Cleared
  *  whenever the session ends by any other path. */
 let capTimer: ReturnType<typeof setTimeout> | undefined;
+/** Hosted-only: fires CAP_WARN_MS before `capTimer`, so the overlay can count
+ *  the last minute down instead of the dictation ending without warning. */
+let capWarnTimer: ReturnType<typeof setTimeout> | undefined;
 /** Serialize press/release handling: a quick tap used to run endSession's
  *  `stop_voice_typing` while startSession's invoke was still in flight, so
  *  the stop reached Rust FIRST and no-op'd — leaving a live, ownerless
@@ -480,6 +486,7 @@ export function initVoiceTyping(): () => void {
     clearTimeout(maintainBoot);
     clearInterval(maintainTimer);
     clearTimeout(capTimer);
+    clearTimeout(capWarnTimer);
     clearTimeout(cancelTimer);
     armCancel(false);
     cancelSuggestion();
@@ -648,6 +655,7 @@ async function startSession() {
   clearTimeout(settleTimer);
   clearTimeout(hideTimer);
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   // The hosted "parley" plan caps a single dictation; BYOK is uncapped. Pass
   // the cap to the backend as a safety net (a hung webview can't stream the
   // paid relay forever) and mirror it with a frontend timer that ends the
@@ -697,6 +705,17 @@ async function startSession() {
           log.error("voice-typing: cap handler failed", { error: String(error) }),
         );
       }, HOSTED_VOICE_TYPING_MAX_SECONDS * 1000);
+      const warnGen = gen;
+      capWarnTimer = setTimeout(
+        () => {
+          // Still this dictation, still recording, and not cancelled.
+          if (gen !== warnGen || !capturing || cancels.isCancelled(warnGen)) return;
+          emitEvent(VOICE_TYPING_SESSION_EVENT, { phase: "capSoon", capInMs: CAP_WARN_MS }).catch(
+            (error) => log.warn("voice-typing: cap warning emit failed", { error: String(error) }),
+          );
+        },
+        Math.max(0, HOSTED_VOICE_TYPING_MAX_SECONDS * 1000 - CAP_WARN_MS),
+      );
     }
   } catch (e) {
     log.error("voice-typing: start failed", { error: String(e) });
@@ -727,6 +746,7 @@ async function endSession() {
   if (!busy || releasedAt > 0 || cancels.isCancelled(gen)) return;
   const myGen = gen;
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   releasedAt = Date.now();
   log.info("voice-typing: released", { heldMs: releasedAt - pressedAt });
   // Rust keeps a short tail of audio, then cuts the capture, which tells the
@@ -752,6 +772,7 @@ async function onCapReached() {
   if (!busy || releasedAt > 0 || cancels.isCancelled(gen)) return;
   const myGen = gen;
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   log.info("voice-typing: hosted single-session cap reached; finalizing");
   down = false;
   releasedAt = Date.now();
@@ -855,6 +876,7 @@ function settleNow(reason: Delivery["reason"]): Delivery | null {
   busy = false;
   clearTimeout(settleTimer);
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   return d;
 }
 
@@ -1299,6 +1321,7 @@ async function applyCancel(g: number): Promise<void> {
     // meanwhile (a server close can do that with the mic still open). The
     // recognizer still answers what it heard: that is what Undo brings back.
     clearTimeout(capTimer);
+    clearTimeout(capWarnTimer);
     releasedAt = Date.now();
     await stopCapture({ tail: false });
   }

@@ -28,7 +28,9 @@ export type SessionEvent =
   /** `offline`: the stream died while the mic is still open; the dictation is
    *  still being recorded and is transcribed from the file once it ends.
    *  `retranscribing`: that file is being transcribed now. */
-  | { phase: "offline" | "retranscribing"; message?: string };
+  | { phase: "offline" | "retranscribing"; message?: string }
+  /** The hosted per-dictation cap ends this dictation in `capInMs`. */
+  | { phase: "capSoon"; capInMs: number; message?: string };
 
 /** One dictation's text as `report()` renders it: what the overlay shows while
  *  it runs and what the host delivers once it settles — the two windows fold

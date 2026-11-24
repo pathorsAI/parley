@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Loader2, Mic, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Copy, Download, Loader2, Mic, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { log } from "../lib/log";
 import { useStore } from "../lib/store";
@@ -8,7 +8,12 @@ import { useCommandShortcut } from "../lib/commands/bind";
 import { shortcutCaps } from "../lib/voiceTyping/caps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { keptRecordings, retryVoiceEntry } from "../lib/voiceTyping/audioStore";
+import {
+  dictationAudioFileName,
+  keptRecordings,
+  retryVoiceEntry,
+} from "../lib/voiceTyping/audioStore";
+import * as ipc from "../lib/ipc/commands";
 import {
   awaitsRetry,
   clearVoiceEntries,
@@ -50,7 +55,7 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
   const [learn, setLearn] = useState<{ entryId: string; from: string; to: string } | null>(null);
   /** The recordings still on disk (audioStore.ts prunes old ones): only a
    *  line whose recording is here can be transcribed again. */
-  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  const [kept, setKept] = useState<ReadonlyMap<string, string>>(() => new Map());
   /** The lines being transcribed again right now. */
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -72,7 +77,7 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
       .then(([list, recordings]) => {
         if (seq !== listSeq.current) return;
         setEntries(list);
-        setKept(new Set(recordings.keys()));
+        setKept(new Map([...recordings].map(([id, a]) => [id, a.path])));
         // The row being edited (or offering "learn") is gone — deleted, or
         // cleared — so drop the state that would otherwise dangle.
         setEditingId((id) => (id && !list.some((e) => e.id === id) ? null : id));
@@ -200,6 +205,31 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
         return next;
       });
       refresh();
+    }
+  }
+
+  /** Save a line's recording where the user picks (Typeless's "Download
+   *  audio"), then show it in Finder / Explorer — the same path the replay
+   *  screen's export takes. */
+  async function downloadAudio(e: VoiceEntry) {
+    const src = e.audioId ? kept.get(e.audioId) : undefined;
+    if (!src) {
+      toast.error(t("history.voiceTyping.retryMissing"));
+      return;
+    }
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const dst = await save({
+        defaultPath: dictationAudioFileName(e.ts),
+        filters: [{ name: "Audio", extensions: ["ogg"] }],
+      });
+      if (!dst) return;
+      await ipc.exportRecording({ src, dst });
+      const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+      await revealItemInDir(dst);
+    } catch (error) {
+      log.warn("voice typing history: audio download failed", { error: String(error) });
+      toast.error(t("history.voiceTyping.downloadFailed"));
     }
   }
 
@@ -375,6 +405,22 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
             <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/row:opacity-100">
               {/* Any line whose recording is still kept can be transcribed
                   again — a misheard one too, not only a failed one. */}
+              {e.audioId && kept.has(e.audioId) && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-7"
+                  aria-label={t("history.voiceTyping.downloadAudio")}
+                  title={t("history.voiceTyping.downloadAudio")}
+                  onClick={() => {
+                    downloadAudio(e).catch((error) =>
+                      log.warn("voice typing history: audio download failed", { error: String(error) }),
+                    );
+                  }}
+                >
+                  <Download className="size-3.5" />
+                </Button>
+              )}
               {!awaitsRetry(e) && e.audioId && kept.has(e.audioId) && (
                 <Button
                   size="icon"

@@ -1446,6 +1446,31 @@ describe("voice-typing start gate", () => {
     ]);
   });
 
+  it("warns a minute before the hosted cap, and not on a short dictation", async () => {
+    await key(true);
+    await tick(10_000);
+    await key(false);
+    finish(1, "0", "短的");
+    await tick(600_000);
+    expect(phases()).not.toContain("capSoon");
+
+    await key(true);
+    await tick(539_000);
+    expect(phases()).not.toContain("capSoon");
+    await tick(1_000);
+    const warn = mocks.emitted.find(
+      (e) => e.name === "voicetyping://session" && (e.payload as { phase: string }).phase === "capSoon",
+    );
+    expect(warn?.payload).toEqual({ phase: "capSoon", capInMs: 60_000 });
+  });
+
+  it("does not count down for BYOK, which has no cap", async () => {
+    mocks.settings.transcriptionProvider = "soniox";
+    await key(true);
+    await tick(700_000);
+    expect(phases()).not.toContain("capSoon");
+  });
+
   it("sends the full start payload, capped for hosted Parley", async () => {
     await key(true);
     expect(calls("start_voice_typing")).toEqual([

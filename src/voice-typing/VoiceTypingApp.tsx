@@ -10,7 +10,7 @@ import { log } from "../lib/log";
 import { isTauri } from "../lib/platform";
 import { sameHitRects, toHitRects, type HitRect } from "../lib/voiceTyping/hitRegions";
 import { SessionTranscript } from "../lib/voiceTyping/transcript";
-import { donePill } from "../lib/voiceTyping/overlay";
+import { donePill, formatCountdown } from "../lib/voiceTyping/overlay";
 import {
   CANCEL_ACTION_EVENT,
   CANCEL_UNDO_MS,
@@ -154,6 +154,11 @@ export const VoiceTypingApp = () => {
   const [offline, setOffline] = useState(false);
   // Set on a `done` whose text came from the recording instead of the stream.
   const [fromRecording, setFromRecording] = useState(false);
+  // When the hosted per-dictation cap will end this dictation (epoch ms), once
+  // the host says it is within its last minute; null otherwise. Drives the
+  // small countdown in the waveform pill.
+  const [capEndsAt, setCapEndsAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   // Drives the graceful fade-out of the whole overlay after the closing
   // confirmation has dwelled — reset whenever a new session starts.
   const [fading, setFading] = useState(false);
@@ -260,6 +265,7 @@ export const VoiceTypingApp = () => {
     setLimited(false);
     setOffline(false);
     setFromRecording(false);
+    setCapEndsAt(null);
     setFading(false);
     setVerdict(null);
     setSuggest(null);
@@ -355,6 +361,8 @@ export const VoiceTypingApp = () => {
           enterPhase("finalizing");
         } else if (p === "polishing") {
           enterPhase("polishing");
+        } else if (ev.phase === "capSoon") {
+          setCapEndsAt(Date.now() + ev.capInMs);
         } else if (p === "offline") {
           // Still listening: the waveform keeps moving (Rust meters the mic
           // after the stream is gone), only the note says what changed.
@@ -400,6 +408,14 @@ export const VoiceTypingApp = () => {
 
     return listeners.dispose;
   }, []);
+
+  // The countdown's clock: only while one is showing.
+  useEffect(() => {
+    if (capEndsAt === null || phase !== "listening") return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [capEndsAt, phase]);
 
   // Let the waveform settle back to the floor when not actively listening.
   useEffect(() => {
@@ -694,6 +710,17 @@ export const VoiceTypingApp = () => {
         >
           {phaseIcon}
         </div>
+        {/* The hosted cap's last minute, counted down quietly beside the
+            waveform: nothing is in the way of a normal dictation, and a long
+            one is not cut off without warning. */}
+        {capEndsAt !== null && phase === "listening" && (
+          <span
+            className="text-[11px] font-medium tabular-nums text-background/80"
+            title={t("voiceTyping.capCountdown", { time: formatCountdown(capEndsAt - now) })}
+          >
+            {formatCountdown(capEndsAt - now)}
+          </span>
+        )}
         <div className="flex h-6 items-center gap-[2px]">
           {bars.map((b, i) => (
             <span
