@@ -39,6 +39,8 @@ const mocks = vi.hoisted(() => {
        *  installs the real one (most tests dictate a few characters, as one
        *  clause, with polish on). */
       gate: null as ((text: string, gateText?: string) => string | null) | null,
+      /** polishBlocked: Parley Cloud refused the session moments ago. */
+      blocked: false,
     },
   };
 });
@@ -116,6 +118,7 @@ vi.mock("./audioStore", () => ({
 vi.mock("./polish", () => ({
   canPolish: (settings: { voiceTypingPolishStyle?: string }) =>
     mocks.polish.on && settings.voiceTypingPolishStyle !== "off",
+  polishBlocked: () => mocks.polish.blocked,
   polishSkipReason: (text: string, gateText?: string) =>
     mocks.polish.gate ? mocks.polish.gate(text, gateText) : null,
   polishTranscriptOutcome: (opts: { raw: string }) => mocks.polish.run(opts),
@@ -322,6 +325,7 @@ beforeEach(async () => {
   mocks.polish.on = false;
   mocks.polish.run.mockReset();
   mocks.polish.gate = null;
+  mocks.polish.blocked = false;
   mocks.settings = {
     voiceTypingEnabled: true,
     voiceTypingMode: "hold",
@@ -1562,6 +1566,19 @@ describe("voice-typing start gate", () => {
     expect(calls("start_voice_typing")).toEqual([
       expect.objectContaining({ provider: "local", maxDurationSecs: null }),
     ]);
+  });
+
+  it("skips a polish Parley Cloud just refused, and says it went out as dictated", async () => {
+    mocks.polish.on = true;
+    mocks.polish.blocked = true;
+    await key(true);
+    await key(false);
+    finish(1, "0", "這段話不會送去潤飾");
+    await tick(300);
+    expect(mocks.polish.run).not.toHaveBeenCalled();
+    expect(phases()).not.toContain("polishing");
+    expect(inserted()).toEqual(["這段話不會送去潤飾"]);
+    expect(dones()).toEqual([{ message: "ok-copied-unpolished", text: "這段話不會送去潤飾" }]);
   });
 
   it("tells the polish what kind of app the text is going into", async () => {

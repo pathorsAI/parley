@@ -6,6 +6,8 @@ import { log } from "../log";
 import type { Settings, VoiceTypingPolishStyle } from "../types";
 import { isSingleClause } from "./punctuation";
 import { APP_CONTEXT_LINES, type AppCategory } from "./appContext";
+import { cloudToken, refreshSession } from "../cloud/client";
+import { clearRefusal, hostedChatBlocked, noteHostedChatRejected } from "../ai/hostedAuth";
 
 /**
  * The rewrite pass that runs after a dictation settles and before the text is
@@ -45,6 +47,9 @@ import { APP_CONTEXT_LINES, type AppCategory } from "./appContext";
  *   {@link polishVerdict} refused it.
  * - `failed`: the request itself failed (transport, HTTP status, sign-in).
  * - `cancelled`: the caller's own signal aborted it; not a failure.
+ * - `authRejected`: Parley Cloud's chat route refused the session (401), or
+ *   refused it recently enough that the request was not sent at all
+ *   (ai/hostedAuth.ts). The desktop's own.
  */
 export type PolishOutcome =
   | "polished"
@@ -55,7 +60,8 @@ export type PolishOutcome =
   | "rejectedLength"
   | "rejectedScript"
   | "failed"
-  | "cancelled";
+  | "cancelled"
+  | "authRejected";
 
 /** Below this the round trip costs more — in latency, and in the risk of the
  *  model "helping" — than the tidy-up is worth. A single short phrase has no
@@ -432,6 +438,16 @@ const SIMPLIFIED_ONLY = new Set(
  *  other than off, and the realtime lane has a usable provider. Checked before
  *  the overlay is told anything, so a user without a key never sees a
  *  "polishing" state that cannot happen. */
+/**
+ * Whether a polish that {@link canPolish} would run is known to be refused
+ * right now: the realtime lane is Parley Cloud and its chat route refused this
+ * session moments ago (ai/hostedAuth.ts). The caller skips the round trip and
+ * says the text went out as dictated.
+ */
+export function polishBlocked(settings: Settings): boolean {
+  return settings.llmProviders.realtime === "parley" && hostedChatBlocked(cloudToken());
+}
+
 export function canPolish(settings: Settings): boolean {
   return settings.voiceTypingPolishStyle !== "off" && hasProviderKey(settings, "realtime");
 }
@@ -489,6 +505,9 @@ export async function polishTranscriptOutcome(opts: {
   const skip = polishSkipReason(raw, gateText);
   if (skip) return { text: null, outcome: skip };
   if (signal?.aborted) return { text: null, outcome: "cancelled" };
+  if (polishBlocked(settings)) return { text: null, outcome: "authRejected" };
+  // The token this request goes out with, so a refusal is recorded against it.
+  const sentToken = settings.llmProviders.realtime === "parley" ? cloudToken() : null;
 
   const rawChars = raw.trim().length;
   const startedAt = performance.now();
@@ -553,6 +572,8 @@ export async function polishTranscriptOutcome(opts: {
     }
     const polished = result.text.trim();
     const ms = Math.round(performance.now() - startedAt);
+    // The cloud answered: whatever refusal was on record is over.
+    if (sentToken) clearRefusal();
     const answer = { ...answerMeta(result), effort: effort ?? null };
     const verdict = polishVerdict(raw, polished, style);
     if (verdict !== "polished") {
@@ -590,13 +611,25 @@ export async function polishTranscriptOutcome(opts: {
     // so it is logged for us and swallowed for them. `ms` is what tells an
     // instant transport refusal from the budget running out; the provider and
     // model name the lane it ran on (neither is personal data).
-    const outcome: PolishOutcome = timedOut ? "timedOut" : "failed";
     const provider = settings.llmProviders.realtime;
+    const refused =
+      provider === "parley" && APICallError.isInstance(error) && error.statusCode === 401;
+    const outcome: PolishOutcome = timedOut ? "timedOut" : refused ? "authRejected" : "failed";
     logAiError(
       "voice-typing.polish",
       { rawChars, ms, provider, model: settings.models[provider]?.realtime, outcome },
       error,
     );
+    if (refused && sentToken) {
+      // Once, not on every dictation: re-validate the session, and pause
+      // hosted chat calls if the cloud still has it (ai/hostedAuth.ts).
+      await noteHostedChatRejected(sentToken, authErrorCode(error), {
+        refreshSession,
+        token: cloudToken,
+        now: Date.now,
+        store: globalThis.localStorage ?? null,
+      });
+    }
     return { text: null, outcome };
   } finally {
     clearTimeout(timer);
@@ -649,6 +682,18 @@ function withReasoningEffort(
   return { ...options, parley: { ...own, reasoningEffort: effort } } as ReturnType<
     typeof getProviderOptions
   >;
+}
+
+/** The server's own code for an auth refusal, if its body names one. */
+function authErrorCode(error: unknown): string | null {
+  if (!APICallError.isInstance(error) || typeof error.responseBody !== "string") return null;
+  try {
+    const body = JSON.parse(error.responseBody) as { code?: unknown; error?: { code?: unknown } };
+    const code = body.error?.code ?? body.code;
+    return typeof code === "string" ? code : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A 400 whose body names the reasoning effort: the backend will not take

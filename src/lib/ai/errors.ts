@@ -171,8 +171,23 @@ function aiErrorMeta(err: unknown): Record<string, unknown> {
   if (APICallError.isInstance(inner)) {
     out.status = inner.statusCode;
     out.retryable = inner.isRetryable;
-    const perr = parseJson(inner.responseBody)?.error as Record<string, unknown> | undefined;
+    const body = parseJson(inner.responseBody);
+    const perr = body?.error as Record<string, unknown> | undefined;
     if (perr?.code) out.code = perr.code;
+    // An auth refusal says why in its own body — an OpenAI-shaped
+    // `{ error: { code, message } }` or better-auth's top-level `{ code,
+    // message }`. That is the server's wording, never the user's text, and
+    // without it a 401 is undiagnosable from the field log.
+    if (inner.statusCode === 401 || inner.statusCode === 403) {
+      const code = perr?.code ?? body?.code;
+      if (code && !out.code) out.code = code;
+      const message = (typeof perr?.message === "string" && perr.message) ||
+        (typeof body?.message === "string" && body.message) ||
+        (typeof perr === "string" && perr) ||
+        (!body && inner.responseBody) ||
+        "";
+      if (message) out.serverMessage = String(message).slice(0, 200);
+    }
     if (typeof perr?.failed_generation === "string") out.failedGenLen = perr.failed_generation.length;
   }
   if (NoObjectGeneratedError.isInstance(inner)) {

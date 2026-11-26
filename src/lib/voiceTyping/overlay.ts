@@ -312,7 +312,7 @@ export function recoveredMessage(d: { text: string; outcome: PolishOutcome }): D
  *  "polishing…" for it, so the confirmation says the text went out as
  *  dictated. */
 function polishBroke(outcome: PolishOutcome): boolean {
-  return outcome === "timedOut" || outcome === "failed";
+  return outcome === "timedOut" || outcome === "failed" || outcome === "authRejected";
 }
 
 /** The overlay's closing confirmation for a {@link DoneMessage}. */

@@ -20,6 +20,8 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import * as ipc from "../lib/ipc/commands";
 import { AppStyleRules } from "./AppStyleRules";
+import { hostedChatRefused } from "../lib/ai/hostedAuth";
+import { cloudToken } from "../lib/cloud/client";
 
 /** The polish styles in the order the picker shows them, with their name and
  *  the one line saying what each does to the words. */
@@ -571,6 +573,13 @@ export const VoiceTypingSettings = () => {
         {polishStyle !== "off" && !polishHasProvider && (
           <p className="text-[11px] text-warning-foreground">
             {t("settings.voiceTyping.polishNoProvider")}
+          </p>
+        )}
+        {/* Parley Cloud refused the session for polish (ai/hostedAuth.ts):
+            otherwise every dictation just goes out unpolished, silently. */}
+        {settings.llmProviders.realtime === "parley" && hostedChatRefused(cloudToken()) && (
+          <p className="text-[11px] text-warning-foreground">
+            {t("settings.voiceTyping.polishAuthRefused")}
           </p>
         )}
         <AppStyleRules

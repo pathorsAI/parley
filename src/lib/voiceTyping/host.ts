@@ -60,6 +60,7 @@ import {
 } from "./audioStore";
 import {
   canPolish,
+  polishBlocked,
   polishSkipReason,
   polishTranscriptOutcome,
   type PolishOutcome,
@@ -1125,6 +1126,10 @@ async function polishForPaste(
   if (!canPolish(settings)) return { text: raw, outcome: "off" };
   const skip = polishSkipReason(raw, gateText);
   if (skip) return { text: raw, outcome: skip };
+  // Parley Cloud refused this session moments ago: no "polishing" beat for a
+  // request that is not going out (ai/hostedAuth.ts). The note still says
+  // the text went out as dictated.
+  if (polishBlocked(settings)) return { text: raw, outcome: "authRejected" };
   // Read once, before the round trip: the history records the style that
   // produced the text even if the setting changes while the request is out.
   const style = settings.voiceTypingPolishStyle;
