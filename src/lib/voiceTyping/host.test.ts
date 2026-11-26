@@ -662,6 +662,24 @@ describe("voice-typing host", () => {
     );
   });
 
+  /** Regression (111 s dictation stall): the stream delivered the first half,
+   *  then stalled silently until release timed out (`closed=false`). Even with
+   *  partial text already on screen, the tail may be missing — transcribe the
+   *  full recording instead of pasting the truncated half. */
+  it("transcribes a timed-out partial dictation from its recording and pastes all of it", async () => {
+    mocks.retranscribe.mockResolvedValue({ ok: true, text: "前半段加上完整後半段" });
+    await key(true);
+    segment(1, "0", "前半段", true);
+    segment(1, "1", "說到", false);
+    await key(false);
+    // No `stt://closed`: settle times out after 6 s with partial text.
+    await tick(6_000);
+    expect(settledReasons()).toEqual(["timeout"]);
+    expect(mocks.retranscribe).toHaveBeenCalledWith(`/audio/${backend.audioIds[1]}.ogg`);
+    expect(inserted()).toEqual(["前半段加上完整後半段"]);
+    expect(dones()).toEqual([{ message: "ok-copied", text: "前半段加上完整後半段" }]);
+  });
+
   /** Out of credit: a second try now would meet the same refusal, so the
    *  error is shown as before — but the dictation is still kept. */
   it("shows a refusal and keeps the recording without retrying it now", async () => {

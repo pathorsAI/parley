@@ -1238,9 +1238,10 @@ async function deliverSettled(d: Delivery): Promise<void> {
   // Esc came first (while it recorded or settled, or while an earlier
   // delivery held this one up): hold the text for Undo, deliver nothing.
   if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
-  // The stream failed, or never answered at all: what it heard is at best
-  // the start of what was said. The recording has all of it.
-  const streamBroke = d.failCode !== null || (!raw && d.reason === "timeout");
+  // The stream failed, or timed out without closing cleanly: even when it
+  // delivered the start, a stalled stream may have dropped the tail. The
+  // recording has all of it.
+  const streamBroke = d.failCode !== null || d.reason === "timeout";
   let fromRecording = false;
   if (streamBroke && d.audioId) {
     const recovered = await recoverFromRecording(d);

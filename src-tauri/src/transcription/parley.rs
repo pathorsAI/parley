@@ -143,6 +143,118 @@ fn start_frame(config: &TranscribeConfig) -> StartFrame {
 }
 
 const KEEPALIVE_FRAME: &str = "{\"type\":\"keepalive\"}";
+const FINALIZE_FRAME: &str = "{\"type\":\"finalize\"}";
+
+// --- Dictation liveness ----------------------------------------------------------
+//
+// A dictation streams without endpointing (`common::wants_endpointing`), so
+// nothing asks the recognizer to settle until the release. A 111 s dictation
+// stalled at about the 70 s mark: no new tokens, no `error`, no close, and the
+// socket kept accepting audio. The client could not tell a silent speaker from
+// a stream that had stopped answering. So a dictation sends `finalize` itself
+// at a natural pause (and at the latest every MAX_UNFINALIZED), which the
+// protocol answers with `finalized`. That keeps the un-finalized audio bounded,
+// and the answer is a heartbeat: one that does not come within
+// FINALIZE_ACK_TIMEOUT fails the stream. The dictation then carries on as a
+// recording, and is transcribed from the file on release (voice_typing::audio).
+
+/// A peak below this (about -35 dBFS) counts as a pause, not speech.
+const PAUSE_PEAK: i32 = 600;
+/// How long a pause must last before a finalize goes out at it.
+const PAUSE_FOR: Duration = Duration::from_millis(600);
+/// No finalize sooner than this after the last one: a pause every couple of
+/// seconds must not turn into a finalize every couple of seconds.
+const MIN_UNFINALIZED: Duration = Duration::from_secs(4);
+/// The longest audio runs without a finalize, pause or not.
+const MAX_UNFINALIZED: Duration = Duration::from_secs(20);
+/// A finalize the server has not answered by then means the stream is dead.
+pub(crate) const FINALIZE_ACK_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// When a paced finalize went out that the server has not answered yet.
+#[derive(Default)]
+pub(crate) struct Liveness {
+    pending_since: std::sync::Mutex<Option<std::time::Instant>>,
+}
+
+impl Liveness {
+    fn sent(&self, at: std::time::Instant) {
+        self.pending_since.lock().unwrap().get_or_insert(at);
+    }
+    fn answered(&self) {
+        *self.pending_since.lock().unwrap() = None;
+    }
+    fn pending(&self) -> bool {
+        self.pending_since.lock().unwrap().is_some()
+    }
+    /// A finalize has gone unanswered for longer than `limit`.
+    fn overdue(&self, now: std::time::Instant, limit: Duration) -> bool {
+        self.pending_since
+            .lock()
+            .unwrap()
+            .is_some_and(|at| now.duration_since(at) > limit)
+    }
+}
+
+/// Decides, chunk by chunk, when a dictation sends `finalize` (see above).
+/// Timed by the audio itself (samples), so a burst of buffered opening audio
+/// is paced as the speech it is, not as the instant it was sent in.
+pub(crate) struct FinalizePacer {
+    since_finalize: Duration,
+    pause: Duration,
+    liveness: Arc<Liveness>,
+}
+
+impl FinalizePacer {
+    pub(crate) fn new(liveness: Arc<Liveness>) -> Self {
+        Self {
+            since_finalize: Duration::ZERO,
+            pause: Duration::ZERO,
+            liveness,
+        }
+    }
+
+    /// Whether to send `finalize` after `chunk`, sent at `now`.
+    pub(crate) fn on_chunk(&mut self, chunk: &[i16], now: std::time::Instant) -> bool {
+        let dur = Duration::from_micros(chunk.len() as u64 * 1_000_000 / TARGET_SAMPLE_RATE as u64);
+        self.since_finalize += dur;
+        let peak = chunk.iter().map(|s| (*s as i32).abs()).max().unwrap_or(0);
+        if peak < PAUSE_PEAK {
+            self.pause += dur;
+        } else {
+            self.pause = Duration::ZERO;
+        }
+        // One at a time: the answer to the last is what proves the stream lives.
+        if self.liveness.pending() {
+            return false;
+        }
+        let at_pause = self.pause >= PAUSE_FOR && self.since_finalize >= MIN_UNFINALIZED;
+        if !(at_pause || self.since_finalize >= MAX_UNFINALIZED) {
+            return false;
+        }
+        self.since_finalize = Duration::ZERO;
+        self.liveness.sent(now);
+        true
+    }
+}
+
+/// Resolves once a paced finalize has gone unanswered for
+/// FINALIZE_ACK_TIMEOUT while the dictation is still streaming. Never resolves
+/// after `end` went out: the closing flush has its own bound
+/// (`common::drive_session`).
+async fn stalled(liveness: Arc<Liveness>, ended: Arc<AtomicBool>) -> anyhow::Error {
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if ended.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        if liveness.overdue(std::time::Instant::now(), FINALIZE_ACK_TIMEOUT) {
+            return anyhow!(
+                "hosted stream stopped answering: finalize unacknowledged for {}s",
+                FINALIZE_ACK_TIMEOUT.as_secs()
+            );
+        }
+    }
+}
 const END_FRAME: &str = "{\"type\":\"end\"}";
 
 // --- Server → client -----------------------------------------------------------
@@ -364,6 +476,7 @@ async fn forward_audio(
     pcm_rx: UnboundedReceiver<Vec<i16>>,
     source: &'static str,
     ended: Arc<AtomicBool>,
+    mut pacer: Option<FinalizePacer>,
 ) -> bool {
     let pump = Pump {
         keepalive: Some((KEEPALIVE_EVERY, KEEPALIVE_FRAME)),
@@ -372,17 +485,29 @@ async fn forward_audio(
     };
     let mut total: u64 = 0;
     let mut next_log: u64 = TARGET_SAMPLE_RATE as u64;
-    let drained = ws::forward_audio(write, meter, pcm_rx, pump, move |chunk| {
-        total += chunk.len() as u64;
-        if total >= next_log {
-            eprintln!(
-                "[{NAME}:{source}] TX {}s audio sent",
-                total / TARGET_SAMPLE_RATE as u64
-            );
-            next_log += TARGET_SAMPLE_RATE as u64;
-        }
-        Message::Binary(pcm_to_le_bytes(chunk))
-    })
+    let drained = ws::forward_audio_with_control(
+        write,
+        meter,
+        pcm_rx,
+        pump,
+        move |chunk| {
+            total += chunk.len() as u64;
+            if total >= next_log {
+                eprintln!(
+                    "[{NAME}:{source}] TX {}s audio sent",
+                    total / TARGET_SAMPLE_RATE as u64
+                );
+                next_log += TARGET_SAMPLE_RATE as u64;
+            }
+            Message::Binary(pcm_to_le_bytes(chunk))
+        },
+        move |chunk| {
+            let pacer = pacer.as_mut()?;
+            pacer
+                .on_chunk(chunk, std::time::Instant::now())
+                .then(|| Message::Text(FINALIZE_FRAME.to_string()))
+        },
+    )
     .await;
     // A drained pump has sent `end` (a failed one sent nothing more).
     ended.store(drained, Ordering::SeqCst);
@@ -398,10 +523,18 @@ async fn read_transcripts(
     timeline: Timeline,
     read: WsRead,
     ended: Arc<AtomicBool>,
+    liveness: Option<Arc<Liveness>>,
 ) -> Result<()> {
     let mut builder = SegmentBuilder::to_frontend(app, source, timeline);
     let result = ws::read_frames(NAME, source, read, OnClose::FailIfAbnormal, |payload| {
-        on_payload(&mut builder, source, payload, ended.load(Ordering::SeqCst))
+        let next = on_payload(&mut builder, source, payload, ended.load(Ordering::SeqCst));
+        // The heartbeat's answer (see Liveness): the stream is alive.
+        if let Some(l) = &liveness {
+            if is_finalized(payload) {
+                l.answered();
+            }
+        }
+        next
     })
     .await;
     // `read_frames` reports an abnormal close as "closed by server: <code>
@@ -423,6 +556,11 @@ async fn read_transcripts(
 
 /// Fold one server payload into `builder`. `ended`: whether `end` was already
 /// sent (see [`step_for`]). An unparseable payload is skipped.
+/// Whether `payload` is the server's `finalized` (the answer to `finalize`).
+fn is_finalized(payload: &str) -> bool {
+    matches!(parse_frame(payload), Ok(ServerFrame::Finalized))
+}
+
 fn on_payload(
     builder: &mut SegmentBuilder,
     source: &str,
@@ -752,10 +890,37 @@ pub async fn run_session(
 
     let meter = LevelMeter::new(app.clone(), source, LEVEL_EVENT).enabled(config.level_events);
     let ended = Arc::new(AtomicBool::new(false));
+    // A dictation (no endpointing) paces its own finalizes and fails a stream
+    // that stops answering them (see Liveness). A meeting keeps endpointing
+    // and its reconnecting legs.
+    let liveness = (!crate::transcription::common::wants_endpointing())
+        .then(|| Arc::new(Liveness::default()));
+    let pacer = liveness.clone().map(FinalizePacer::new);
+    let transcripts = read_transcripts(
+        app,
+        source,
+        config.timeline(),
+        read,
+        ended.clone(),
+        liveness.clone(),
+    );
+    let watch_ended = ended.clone();
+    let read_half = async move {
+        match liveness {
+            Some(l) => tokio::select! {
+                r = transcripts => r,
+                e = stalled(l, watch_ended) => {
+                    log::warn!("[{NAME}:{source}] {e}");
+                    Err(e)
+                }
+            },
+            None => transcripts.await,
+        }
+    };
     drive_session(
         NAME,
-        forward_audio(write, meter, pcm_rx, source, ended.clone()),
-        read_transcripts(app, source, config.timeline(), read, ended),
+        forward_audio(write, meter, pcm_rx, source, ended, pacer),
+        read_half,
     )
     .await
 }
@@ -776,6 +941,86 @@ mod tests {
             time_offset_ms: 0,
             level_events: true,
         }
+    }
+
+    /// 100 ms of audio at `peak`.
+    fn chunk(peak: i16) -> Vec<i16> {
+        vec![peak; TARGET_SAMPLE_RATE as usize / 10]
+    }
+
+    #[test]
+    fn the_pacer_finalizes_at_a_pause_after_some_speech() {
+        let l = Arc::new(Liveness::default());
+        let mut p = FinalizePacer::new(l.clone());
+        let now = std::time::Instant::now();
+        // 3 s of speech, then a pause: too soon (MIN_UNFINALIZED is 4 s).
+        for _ in 0..30 {
+            assert!(!p.on_chunk(&chunk(5000), now));
+        }
+        for _ in 0..7 {
+            assert!(!p.on_chunk(&chunk(10), now));
+        }
+        // More speech, then a 600 ms pause: one finalize.
+        for _ in 0..10 {
+            assert!(!p.on_chunk(&chunk(5000), now));
+        }
+        let sent: usize = (0..7).filter(|_| p.on_chunk(&chunk(10), now)).count();
+        assert_eq!(sent, 1);
+        assert!(l.pending());
+    }
+
+    #[test]
+    fn the_pacer_finalizes_unbroken_speech_at_the_latest_every_max() {
+        let l = Arc::new(Liveness::default());
+        let mut p = FinalizePacer::new(l.clone());
+        let now = std::time::Instant::now();
+        let first = (1..=250).find(|_| p.on_chunk(&chunk(5000), now));
+        assert_eq!(first, Some(200), "20 s of 100 ms chunks");
+    }
+
+    #[test]
+    fn the_pacer_waits_for_the_last_answer_before_the_next_finalize() {
+        let l = Arc::new(Liveness::default());
+        let mut p = FinalizePacer::new(l.clone());
+        let now = std::time::Instant::now();
+        assert!((0..200).any(|_| p.on_chunk(&chunk(5000), now)));
+        // Unanswered: never a second one, however long it runs.
+        assert!(!(0..400).any(|_| p.on_chunk(&chunk(5000), now)));
+        l.answered();
+        assert!((0..200).any(|_| p.on_chunk(&chunk(5000), now)));
+    }
+
+    #[test]
+    fn an_unanswered_finalize_becomes_overdue() {
+        let l = Liveness::default();
+        let t0 = std::time::Instant::now();
+        l.sent(t0);
+        assert!(!l.overdue(t0 + FINALIZE_ACK_TIMEOUT, FINALIZE_ACK_TIMEOUT));
+        assert!(l.overdue(t0 + FINALIZE_ACK_TIMEOUT + Duration::from_millis(1), FINALIZE_ACK_TIMEOUT));
+        l.answered();
+        assert!(!l.overdue(t0 + Duration::from_secs(60), FINALIZE_ACK_TIMEOUT));
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_stops_answering_is_reported_stalled() {
+        let l = Arc::new(Liveness::default());
+        let ended = Arc::new(AtomicBool::new(false));
+        l.sent(std::time::Instant::now() - FINALIZE_ACK_TIMEOUT - Duration::from_secs(1));
+        let err = tokio::time::timeout(Duration::from_secs(2), stalled(l.clone(), ended.clone()))
+            .await
+            .expect("overdue finalize should resolve promptly");
+        assert!(err.to_string().contains("stopped answering"));
+        ended.store(true, Ordering::SeqCst);
+        let after_end =
+            tokio::time::timeout(Duration::from_millis(650), stalled(l, ended)).await;
+        assert!(after_end.is_err(), "no stall is reported once `end` went out");
+    }
+
+    #[test]
+    fn recognises_finalized_and_nothing_else() {
+        assert!(is_finalized(r#"{"type":"finalized"}"#));
+        assert!(!is_finalized(r#"{"type":"endpoint"}"#));
+        assert!(!is_finalized("not json"));
     }
 
     #[test]

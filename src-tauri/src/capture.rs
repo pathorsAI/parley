@@ -723,16 +723,32 @@ async fn run_single_shot(app: &AppHandle, rx: UnboundedReceiver<Vec<i16>>, param
     };
     // In the session's scope, so the level it meters after a dead stream is
     // stamped with the dictation it belongs to (`session_for`).
+    // Finalize the dictation's recording as soon as the mic closes — never wait
+    // on a stalled STT WebSocket to close first, so timeout-triggered recovery
+    // finds the `.ogg` complete on disk immediately.
+    let dictation_audio = params.session.and(params.recorder.clone());
+    let meter_recorder = params.recorder.clone();
+    let meter_cutoff = params.cutoff.clone();
+    let meter_paused = params.paused.clone();
+    let app_for_meter = app.clone();
+    let session = params.session;
     let counter = tauri::async_runtime::spawn(transcription::common::SESSION.scope(
         params.session,
-        meter_chunks(
-            rx,
-            sink,
-            params.recorder.clone(),
-            params.cutoff.clone(),
-            params.paused.clone(),
-            streamed,
-        ),
+        async move {
+            let samples = meter_chunks(
+                rx,
+                sink,
+                meter_recorder,
+                meter_cutoff,
+                meter_paused,
+                streamed,
+            )
+            .await;
+            if let Some(recorder) = dictation_audio {
+                crate::voice_typing::audio::finish(&app_for_meter, session, recorder).await;
+            }
+            samples
+        },
     ));
     let failure = failure_of(app, &params);
     let label = params.label;
