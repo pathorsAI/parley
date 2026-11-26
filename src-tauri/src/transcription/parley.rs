@@ -132,7 +132,8 @@ fn start_frame(config: &TranscribeConfig) -> StartFrame {
         },
         languages: config.language_hints.clone(),
         diarization: config.diarization,
-        endpointing: true,
+        // Off for a dictation (see `wants_endpointing`).
+        endpointing: crate::transcription::common::wants_endpointing(),
         hints: if terms.is_empty() {
             None
         } else {
@@ -811,6 +812,21 @@ mod tests {
                 "endpointing": true,
                 "hints": {"terms": ["Parley", "派斯"]},
             })
+        );
+    }
+
+    /// A dictation asks for no endpointing: its thinking pauses must not
+    /// close utterances (and end them with 。).
+    #[tokio::test]
+    async fn a_dictation_asks_for_no_endpointing() {
+        let json = crate::transcription::common::SESSION
+            .scope(Some(7), async { serde_json::to_value(start_frame(&config())).unwrap() })
+            .await;
+        assert_eq!(json["endpointing"], serde_json::json!(false));
+        // A meeting (no session scope) keeps it.
+        assert_eq!(
+            serde_json::to_value(start_frame(&config())).unwrap()["endpointing"],
+            serde_json::json!(true)
         );
     }
 

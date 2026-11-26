@@ -309,12 +309,15 @@ impl ChunkSink for UnboundedSender<Vec<i16>> {
     }
 }
 
-/// Single-shot sessions (voice typing): the adapter's input, plus the live
-/// level once the adapter is gone. A dictation whose stream died is still
-/// being recorded (its local copy is what gets transcribed instead), so the
-/// overlay's waveform must keep moving: a flat one reads as a dead mic at
-/// exactly the moment the user should keep talking. While the adapter lives it
-/// meters the level itself (`TranscribeConfig::level_events`).
+/// Single-shot sessions (voice typing): the adapter's input, metered here as
+/// each chunk is captured. The adapter only sees audio once its socket is open
+/// — the hosted relay takes 2–3 s — so metering there left the overlay's
+/// waveform flat for the opening of every dictation, which reads as "not
+/// listening" exactly when the user starts to talk. A dictation's adapter
+/// therefore runs with `level_events` off (voice_typing/commands.rs). Metered
+/// on after the adapter is gone too: a dictation whose stream died is still
+/// being recorded (its local copy is transcribed instead), and the user should
+/// keep talking.
 struct SingleShotSink {
     tx: UnboundedSender<Vec<i16>>,
     level: Option<LevelMeter>,
@@ -322,6 +325,9 @@ struct SingleShotSink {
 
 impl ChunkSink for SingleShotSink {
     fn deliver(&mut self, chunk: Vec<i16>) -> bool {
+        if let Some(level) = self.level.as_mut() {
+            level.push(&chunk);
+        }
         self.tx.send(chunk).is_ok()
     }
 
@@ -682,10 +688,10 @@ async fn run_single_shot(app: &AppHandle, rx: UnboundedReceiver<Vec<i16>>, param
     let (count_tx, count_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
     let sink = SingleShotSink {
         tx: count_tx,
-        // Only a session that records outlives its stream (see meter_chunks).
+        // A dictation meters its level here, from the first chunk (see
+        // SingleShotSink); other single-shot sessions leave it to the adapter.
         level: params
-            .recorder
-            .as_ref()
+            .session
             .map(|_| LevelMeter::new(app.clone(), params.label, LEVEL_EVENT)),
     };
     // In the session's scope, so the level it meters after a dead stream is

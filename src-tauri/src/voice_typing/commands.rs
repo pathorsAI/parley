@@ -135,7 +135,9 @@ pub async fn start_voice_typing(
         // Dictation is one session, never a chain of reconnected legs.
         leg: 0,
         time_offset_ms: 0,
-        level_events: true,
+        // The level is metered at capture instead, so the waveform moves while
+        // the socket is still connecting (capture::SingleShotSink).
+        level_events: false,
     };
     // Per-session cutoff: `stop_voice_typing` flips it to end the stream
     // RELEASE_TAIL after the key is released, before the mic thread even
