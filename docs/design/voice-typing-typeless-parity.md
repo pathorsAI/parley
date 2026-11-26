@@ -13,6 +13,10 @@ Status (Nov 2026, branch `feature/dictation-never-lost`, not yet field-tested):
 | Done | 3.4 Paste last dictation shortcut | `pasteLast.ts`, `host.ts` |
 | Done | 3.5 Hosted cap countdown | `VoiceTypingApp.tsx` |
 | Done | 3.6 Faithful polish style | `polish.ts` (`FAITHFUL_SYSTEM_PROMPT`) |
+| Done | Sprint 3: hosted 401 polish handling (re-validate once, pause, Settings hint) | `ai/hostedAuth.ts` |
+| Done | Sprint 3: no endpointing for dictation; waveform metered at capture | `common::wants_endpointing`, `capture::SingleShotSink` |
+| Done | Sprint 3: Taiwan usage and thinking-pause marks via the polish prompt (not `twp`) | `polish.ts` |
+| Open | Server: `/v1/chat/completions` answers 401 to sessions `/me` and the STT relay accept (since desktop 0.33.0) | Parley Cloud |
 | Open | 2.1 Batch second opinion for the opening — waits on field data from the `opening` log lines | — |
 | Open | 2.2 Recognition bias from on-screen text | — |
 | Open | 3.2 Speak to edit | — |
@@ -101,6 +105,18 @@ UX rule kept: the happy path is unchanged. No new setting and no new button in t
 4. *(Implemented: `pasteLast.ts`.)* **Paste last dictation** shortcut. Wispr Flow has one and Typeless does not. It is unset by default.
 5. *(Implemented.)* **Countdown before the hosted cap**, as Typeless shows at 8:00.
 6. *(Implemented: `FAITHFUL_SYSTEM_PROMPT`; length ratio must stay between 0.5 and 1.3.)* **A faithful polish style** for people who find tidy too free. It answers the top Typeless complaint.
+
+## Field findings (Sprint 3, 2026-11-26)
+
+- **Polish never ran.** Every voice-typing polish since desktop 0.33.0 (2026-10-09) got 401 from `/v1/chat/completions`: 568 in a row.
+  - The same session token kept working for `/me` and the STT relay.
+  - The client sends it identically to all three, so the chat route is refusing a session the rest of the cloud accepts. That needs a server-side look.
+  - The client now logs the server's reason and stops paying for the refusal on every dictation (`ai/hostedAuth.ts`).
+- **Thinking-pause marks.** Dictation streamed with endpointing on, like a meeting. Every pause closed an utterance the recognizer ended with 。/？. Dictation now asks for no endpointing; meetings are unchanged.
+- **Opening audio.** The opening audio is buffered intact while the hosted socket connects (~2.5 s) and flushed once `ready` arrives.
+  - The waveform used to stay flat during that wait, because the level was metered in the adapter. It is now metered at capture.
+  - The start cue's chime is muted out of the recording (`cue_guard.rs`).
+- **Taiwan phrasing.** OpenCC `twp` changed 28% of 1,041 real dictations, many wrongly (文件→檔案, 權限→許可權, 支持→支援). Vocabulary is left to the polish, which sees the sentence.
 
 ## Acceptance checks
 
