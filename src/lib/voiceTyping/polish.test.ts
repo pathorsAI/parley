@@ -246,7 +246,25 @@ describe("acceptPolish", () => {
 
 /** The same guard as acceptPolish, but saying which test failed — the reason
  *  the "polish rejected" log line carries. */
+describe("Taiwan usage", () => {
+  it("is asked for only when the transcript has Chinese in it", async () => {
+    const { TAIWAN_USAGE_LINE } = await import("./polish");
+    expect(polishSystemPrompt([], "tidy", [], "", null, true)).toBe(
+      `${POLISH_SYSTEM_PROMPT}\n${TAIWAN_USAGE_LINE}`,
+    );
+    expect(polishSystemPrompt([], "tidy", [], "", null, false)).toBe(POLISH_SYSTEM_PROMPT);
+    // Context, not a word list: it must leave same-meaning Taiwan words alone.
+    expect(TAIWAN_USAGE_LINE).toMatch(/only when the meaning is the same/);
+  });
+});
+
 describe("the faithful style", () => {
+  it("removes thinking-pause marks inside a phrase and repairs meaning-breaking homophones", async () => {
+    const { FAITHFUL_SYSTEM_PROMPT } = await import("./polish");
+    expect(FAITHFUL_SYSTEM_PROMPT).toMatch(/paused to think/);
+    expect(FAITHFUL_SYSTEM_PROMPT).toMatch(/near-same-sounding word that breaks the meaning/);
+  });
+
   it("has its own prompt and leaves the iOS-parity prompts alone", async () => {
     const { FAITHFUL_SYSTEM_PROMPT } = await import("./polish");
     expect(polishSystemPrompt([], "faithful")).toBe(FAITHFUL_SYSTEM_PROMPT);

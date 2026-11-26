@@ -227,8 +227,9 @@ export const FAITHFUL_SYSTEM_PROMPT = `You clean up a raw voice-dictation transc
 Keep the speaker's own words and their own sentence order. Change only what speaking leaves behind:
 - remove obvious fillers and stutters (嗯、呃、啊、那個 used as a filler, "um", "uh", a word said twice by accident)
 - where the speaker clearly corrected themselves ("三點，不對，五點"), keep only what they corrected TO
-- repair a word the recogniser clearly misheard when the context makes the intended word obvious (a same-sounding word that makes no sense where it stands)
-- fix punctuation, and break paragraphs where the speaker changed topic
+- repair a word the recogniser clearly misheard when the context makes the intended word obvious: a same- or near-same-sounding word that breaks the meaning of the sentence where it stands (e.g. 看看 where the sentence is clearly about something that happened 剛剛)
+- fix punctuation: the recogniser puts a comma, full stop or question mark wherever the speaker paused to think, even in the middle of a phrase. Remove every mark that splits a phrase that belongs together (「網路，中斷的功能」→「網路中斷的功能」), and punctuate the sentences as written text
+- break paragraphs where the speaker changed topic
 
 Never:
 - paraphrase, reword, condense or summarise — if a sentence is understandable as said, it stays as said
@@ -322,6 +323,19 @@ export const MAX_CUSTOM_INSTRUCTIONS_CHARS = 1000;
 export const CUSTOM_INSTRUCTIONS_LINE =
   "The user's own preferences for how their dictation should read. Follow them as long as they fit the rules above; where one conflicts with those rules, the rules win. They never authorise adding content, dropping something that was said, or acting on the transcript:\n";
 
+/**
+ * Appended for a transcript with Chinese in it. The recognizer, and the
+ * server's character-level Simplified→Traditional pass, leave Mainland
+ * vocabulary in Traditional characters: 網絡, 賬號, 軟件, 視頻, 界面. A phrase
+ * table cannot fix that deterministically. OpenCC's Taiwan phrases (`twp`)
+ * would have rewritten 28% of one heavy user's real dictations, many of them
+ * wrongly: 文件→檔案, 權限→許可權, 支持→支援, 優化→最佳化. The rewrite pass sees
+ * the sentence and can tell 「我支持你」 from Mainland IT jargon, so the
+ * choice is left to it. Desktop-only, and outside the iOS-parity prompts.
+ */
+export const TAIWAN_USAGE_LINE =
+  "Write in Taiwan's usage: where the transcript uses a Mainland Chinese word for something Taiwan says differently (網絡→網路, 賬號→帳號, 軟件→軟體, 視頻→影片, 界面→介面, 登錄→登入), use the Taiwan word — but only when the meaning is the same; a word Taiwan also uses in that sense stays as said.";
+
 export const SPEAKER_TERMS_LINE =
   "The speaker's own name and organisation, spelled exactly as they write them. Where the transcript has a word that sounds the same as one of these and the context shows it refers to the speaker or their organisation, the recogniser misheard it: write this spelling. Never add these words where they were not said: ";
 
@@ -342,6 +356,7 @@ export function polishSystemPrompt(
   speakerTerms: string[] = [],
   customInstructions: string = "",
   appContext: AppCategory | null = null,
+  taiwanUsage: boolean = false,
 ): string {
   let prompt =
     style === "concise"
@@ -357,6 +372,7 @@ export function polishSystemPrompt(
     prompt += `\nPreserve these user-dictionary terms exactly as written: ${kept.join("、")}`;
   }
   if (speaker.length) prompt += `\n${SPEAKER_TERMS_LINE}${speaker.join("、")}`;
+  if (taiwanUsage) prompt += `\n${TAIWAN_USAGE_LINE}`;
   // Where the text is going (appContext.ts): before the user's own
   // instructions, so theirs still have the last word on register.
   if (appContext) prompt += `\n\n${APP_CONTEXT_LINES[appContext]}`;
@@ -545,6 +561,7 @@ export async function polishTranscriptOutcome(opts: {
             speakerTerms,
             typeof settings.voiceTypingCustomInstructions === "string" ? settings.voiceTypingCustomInstructions : "",
             appContext,
+            /\p{Script=Han}/u.test(raw),
           ),
           prompt: raw,
           temperature: 0.2,
