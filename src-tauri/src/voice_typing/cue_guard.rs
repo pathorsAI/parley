@@ -81,6 +81,84 @@ fn peak_db(chunk: &[i16]) -> i32 {
     (20.0 * (peak as f32 / 32767.0).log10()).round().max(-90.0) as i32
 }
 
+/// The opening's bookkeeping: what the first half second sounded like, and
+/// how much of it the cue cost. `done` once the window is over and logged.
+struct Opening {
+    pressed: Instant,
+    first: Option<Instant>,
+    cue: Option<Instant>,
+    muted_ms: u64,
+    profile: Vec<i32>,
+    window_peak: i32,
+    window_end: Option<Instant>,
+    done: bool,
+}
+
+impl Opening {
+    fn new(pressed: Instant) -> Self {
+        Self {
+            pressed,
+            first: None,
+            cue: None,
+            muted_ms: 0,
+            profile: Vec::new(),
+            window_peak: -90,
+            window_end: None,
+            done: false,
+        }
+    }
+
+    /// One chunk inside the opening: measure it, then mute it if the cue is
+    /// still sounding. Ends the opening (and logs) once the window is over.
+    fn observe(&mut self, chunk: &mut [i16], now: Instant, cue: Option<Instant>) {
+        let first = *self.first.get_or_insert(now);
+        self.cue = cue;
+        if now.duration_since(first) >= PROFILE_SPAN + CUE_AUDIBLE {
+            self.log_once();
+            return;
+        }
+        // Measured before muting: the log shows what the mic heard.
+        let end = *self.window_end.get_or_insert(first + PROFILE_WINDOW);
+        if now >= end {
+            self.profile.push(self.window_peak);
+            self.window_peak = -90;
+            self.window_end = Some(end + PROFILE_WINDOW);
+        }
+        self.window_peak = self.window_peak.max(peak_db(chunk));
+        if verdict(self.pressed, cue, now) == Verdict::Mute {
+            self.muted_ms += chunk.len() as u64 * 1000 / crate::audio::TARGET_SAMPLE_RATE as u64;
+            chunk.iter_mut().for_each(|s| *s = 0);
+        }
+    }
+
+    fn log_once(&mut self) {
+        if self.done {
+            return;
+        }
+        self.done = true;
+        let Some(first) = self.first else {
+            return;
+        };
+        if self.window_peak > -90 {
+            self.profile.push(self.window_peak);
+        }
+        let ms = |a: Instant, b: Instant| -> i64 {
+            if a >= b {
+                a.duration_since(b).as_millis() as i64
+            } else {
+                -(b.duration_since(a).as_millis() as i64)
+            }
+        };
+        log::info!(
+            "voice-typing: opening micMs={} cueVsMicMs={:?} mutedMs={} peaksDb50ms={:?}",
+            first.duration_since(self.pressed).as_millis(),
+            self.cue.map(|c| ms(c, first)),
+            self.muted_ms,
+            self.profile.iter().take(10).collect::<Vec<_>>(),
+        );
+    }
+}
+
 /// Interpose the guard between a dictation's capture and its session. Returns
 /// the receiver the session should read. `pressed` is when the start command
 /// arrived. The guard is a pass-through once the opening is over.
@@ -90,50 +168,19 @@ pub(crate) fn guard(
 ) -> UnboundedReceiver<Vec<i16>> {
     let (tx, out) = unbounded_channel();
     tauri::async_runtime::spawn(async move {
-        let mut first_at: Option<Instant> = None;
-        let mut muted_ms: u64 = 0;
-        let mut profile: Vec<i32> = Vec::new();
-        let mut window_peak = -90;
-        let mut window_end: Option<Instant> = None;
-        let mut logged = false;
+        let mut opening = Opening::new(pressed);
         while let Some(mut chunk) = rx.recv().await {
-            let now = Instant::now();
-            let first = *first_at.get_or_insert(now);
-            let cue = start_cue_at();
-            if now.duration_since(first) < PROFILE_SPAN + CUE_AUDIBLE {
-                // Measured before muting: the log shows what the mic heard.
-                let end = *window_end.get_or_insert(first + PROFILE_WINDOW);
-                if now >= end {
-                    profile.push(window_peak);
-                    window_peak = -90;
-                    window_end = Some(end + PROFILE_WINDOW);
-                }
-                window_peak = window_peak.max(peak_db(&chunk));
-                if verdict(pressed, cue, now) == Verdict::Mute {
-                    muted_ms += chunk.len() as u64 * 1000 / crate::audio::TARGET_SAMPLE_RATE as u64;
-                    chunk.iter_mut().for_each(|s| *s = 0);
-                }
-            } else if !logged {
-                logged = true;
-                let ms = |a: Instant, b: Instant| -> i64 {
-                    if a >= b {
-                        a.duration_since(b).as_millis() as i64
-                    } else {
-                        -(b.duration_since(a).as_millis() as i64)
-                    }
-                };
-                let cue_vs_mic = cue.map(|c| ms(c, first));
-                log::info!(
-                    "voice-typing: opening micMs={} cueVsMicMs={:?} mutedMs={muted_ms} peaksDb50ms={:?}",
-                    first.duration_since(pressed).as_millis(),
-                    cue_vs_mic,
-                    profile.iter().take(10).collect::<Vec<_>>(),
-                );
+            // Past the opening this is a plain pass-through: no lock, no clock.
+            if !opening.done {
+                opening.observe(&mut chunk, Instant::now(), start_cue_at());
             }
             if tx.send(chunk).is_err() {
                 break;
             }
         }
+        // A tap shorter than the opening window still gets its line: those
+        // are the dictations the cue affects most.
+        opening.log_once();
     });
     out
 }
@@ -177,6 +224,29 @@ mod tests {
         let pressed = old + ms(5_000);
         assert_eq!(verdict(pressed, Some(old), pressed + ms(100)), Verdict::Keep);
         assert_eq!(verdict(pressed, None, pressed + ms(100)), Verdict::Keep);
+    }
+
+    #[test]
+    fn the_opening_ends_after_its_window_and_stops_muting() {
+        let pressed = Instant::now();
+        let cue = Some(pressed + ms(10));
+        let mut o = Opening::new(pressed);
+        let mut chunk = vec![1000i16; 160];
+        o.observe(&mut chunk, pressed + ms(100), cue);
+        assert!(chunk.iter().all(|s| *s == 0), "muted while the cue sounds");
+        assert!(!o.done);
+        o.observe(&mut [0i16; 160], pressed + ms(100) + PROFILE_SPAN + CUE_AUDIBLE, cue);
+        assert!(o.done, "past the window the guard is a pass-through");
+    }
+
+    #[test]
+    fn a_short_tap_is_still_logged_once() {
+        let pressed = Instant::now();
+        let mut o = Opening::new(pressed);
+        o.observe(&mut [5i16; 160], pressed + ms(120), None);
+        o.log_once();
+        assert!(o.done);
+        o.log_once(); // idempotent
     }
 
     #[test]

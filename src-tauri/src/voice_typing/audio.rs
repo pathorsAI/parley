@@ -52,6 +52,27 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Owner-only access on Unix: the directory `0700`, each file `0600`. The
+/// recordings are private speech. `~/Library` is already `0700` on macOS,
+/// so this is defense in depth (a moved data dir, a shared home). Windows
+/// relies on the per-user ACL of `%APPDATA%`.
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)) {
+        log::warn!("voice-typing audio: could not restrict permissions: {e}");
+    }
+}
+#[cfg(not(unix))]
+fn restrict(_path: &Path, _mode: u32) {}
+
+/// The directory, created owner-only (see [`restrict`]).
+fn ensure_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    restrict(dir, 0o700);
+    Ok(())
+}
+
 /// Open the recording for dictation `audio_id`. `None` (logged) when it
 /// cannot be: the dictation still runs, only without its safety copy.
 pub(super) fn start(app: &AppHandle, audio_id: &str) -> Option<RecorderBuf> {
@@ -60,14 +81,22 @@ pub(super) fn start(app: &AppHandle, audio_id: &str) -> Option<RecorderBuf> {
         return None;
     }
     let dir = dir(app)?;
+    if let Err(e) = ensure_dir(&dir) {
+        log::warn!("voice-typing audio: could not create the recordings directory: {e}");
+        return None;
+    }
     let meta = JournalMeta {
         meeting_id: audio_id.to_string(),
         started_at_ms: now_ms(),
     };
     match RecordingJournal::start(&dir, &meta) {
-        // The journal is the recording: the RAM copy `Recording` also keeps is
-        // only counted (for the duration), and goes with the session.
-        Ok(journal) => Some(Arc::new(Mutex::new(Some(Recording::new(Some(journal)))))),
+        // The journal is the recording: nothing is kept in RAM but a sample
+        // count, for the duration (`Recording::journal_only`).
+        Ok(journal) => {
+            restrict(&recording_journal::audio_path(&dir, audio_id), 0o600);
+            restrict(&dir.join(format!("{audio_id}.json")), 0o600);
+            Some(Arc::new(Mutex::new(Some(Recording::journal_only(journal)))))
+        }
         Err(e) => {
             log::warn!("voice-typing audio: could not start recording: {e}");
             None
@@ -80,11 +109,10 @@ pub(super) fn start(app: &AppHandle, audio_id: &str) -> Option<RecorderBuf> {
 /// before `stt://closed`, so a delivery waiting for the close finds the file
 /// complete.
 pub(crate) async fn finish(app: &AppHandle, session: Option<u64>, recorder: RecorderBuf) {
-    let Some(Recording { pcm, journal }) = recorder.lock().unwrap().take() else {
+    let Some(Recording { journal, samples, .. }) = recorder.lock().unwrap().take() else {
         return;
     };
-    let duration_ms = pcm.len() as u64 * 1000 / crate::audio::TARGET_SAMPLE_RATE as u64;
-    drop(pcm);
+    let duration_ms = samples * 1000 / crate::audio::TARGET_SAMPLE_RATE as u64;
     let Some(journal) = journal else {
         return;
     };
@@ -164,14 +192,41 @@ pub fn voice_audio_list(app: AppHandle) -> Vec<VoiceAudio> {
 }
 
 /// Delete these recordings (and their sidecars). Unknown ids are fine.
+/// Returns the ids whose recording is STILL on disk afterwards (the OS refused
+/// the delete), so the caller can keep its tombstone and try again later.
 #[tauri::command]
-pub fn voice_audio_delete(app: AppHandle, ids: Vec<String>) {
+pub fn voice_audio_delete(app: AppHandle, ids: Vec<String>) -> Vec<String> {
     let Some(dir) = dir(&app) else {
-        return;
+        return ids;
     };
-    for id in ids {
-        recording_journal::remove(&dir, &id);
-    }
+    delete_in(&dir, ids)
+}
+
+fn delete_in(dir: &Path, ids: Vec<String>) -> Vec<String> {
+    ids.into_iter()
+        .filter(|id| {
+            recording_journal::remove(dir, id);
+            recording_journal::valid_meeting_id(id) && recording_journal::audio_path(dir, id).exists()
+        })
+        .collect()
+}
+
+/// Remove `*.repair` files a failed repair left behind: they are never a
+/// recording anyone can reach. Returns how many went.
+fn sweep_in(dir: &Path) -> usize {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    read.filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with(".repair")))
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
+/// The housekeeping's sweep (see [`sweep_in`]).
+#[tauri::command]
+pub fn voice_audio_sweep(app: AppHandle) -> usize {
+    dir(&app).map(|d| sweep_in(&d)).unwrap_or(0)
 }
 
 /// Make a recording a crash cut off mid-page a complete file again, in place.
@@ -184,13 +239,24 @@ fn repair_in(dir: &Path, id: &str) -> Result<u64, String> {
     }
     let path = recording_journal::audio_path(dir, id);
     let tmp = dir.join(format!("{id}.repair"));
-    let ms = recording_journal::repair(&path, &tmp).map_err(|e| e.to_string())?;
+    // Whatever happens below, no `.repair` file is left behind.
+    let ms = match recording_journal::repair(&path, &tmp) {
+        Ok(ms) => ms,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
+    };
     if ms == 0 {
         let _ = std::fs::remove_file(&tmp);
         recording_journal::remove(dir, id);
         return Ok(0);
     }
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    restrict(&tmp, 0o600);
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
     Ok(ms)
 }
 
@@ -257,6 +323,46 @@ mod tests {
         std::fs::write(&path, &bytes[..bytes.len() - 40]).unwrap();
         let ms = repair_in(&dir, "torn").unwrap();
         assert!(ms >= 1_000, "{ms}");
+    }
+
+    #[test]
+    fn delete_reports_only_what_is_still_there() {
+        let dir = tmp_dir("delete");
+        record(&dir, "gone", 1, 1600);
+        let left = delete_in(&dir, vec!["gone".into(), "never-existed".into(), "../x".into()]);
+        assert!(left.is_empty(), "{left:?}");
+        assert!(!recording_journal::audio_path(&dir, "gone").exists());
+    }
+
+    #[test]
+    fn the_sweep_removes_only_leftover_repair_files() {
+        let dir = tmp_dir("sweep");
+        record(&dir, "keep", 1, 1600);
+        std::fs::write(dir.join("old.repair"), b"x").unwrap();
+        assert_eq!(sweep_in(&dir), 1);
+        assert!(!dir.join("old.repair").exists());
+        assert!(recording_journal::audio_path(&dir, "keep").exists());
+    }
+
+    #[test]
+    fn a_failed_repair_leaves_no_temp_file() {
+        let dir = tmp_dir("failrepair");
+        std::fs::write(recording_journal::audio_path(&dir, "junk"), b"not an ogg file").unwrap();
+        let _ = repair_in(&dir, "junk");
+        assert!(!dir.join("junk.repair").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_directory_and_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp_dir("perms").join("voice-typing-audio");
+        ensure_dir(&dir).unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        record(&dir, "p", 1, 1600);
+        restrict(&recording_journal::audio_path(&dir, "p"), 0o600);
+        let mode = std::fs::metadata(recording_journal::audio_path(&dir, "p")).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

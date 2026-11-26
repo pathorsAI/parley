@@ -268,6 +268,7 @@ pub fn run() {
             voice_typing::audio::voice_audio_list,
             voice_typing::audio::voice_audio_delete,
             voice_typing::audio::voice_audio_repair,
+            voice_typing::audio::voice_audio_sweep,
             voice_typing::paste::copy_to_clipboard,
             voice_typing::paste::insert_text,
             voice_typing::paste::accessibility_status,

@@ -45,8 +45,28 @@ fn save_into(dir: &Path, filename: &str, contents: &str) -> Result<String, Strin
 /// Copied on a blocking worker rather than inline: a sync command runs on the
 /// main thread, where a multi-GB copy would freeze every window and stall every
 /// other command until it finished (see `save_history_entry`).
+/// The audio kinds Replay accepts as uploads (`AUDIO_EXTENSIONS` in
+/// src/lib/replay/ingest.ts) — everything a recording on screen can be.
+const EXPORTABLE_AUDIO: &[&str] = &[
+    "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "wma", "webm", "mp4",
+];
+
+fn is_exportable_audio(src: &str) -> bool {
+    std::path::Path::new(src)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| EXPORTABLE_AUDIO.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 #[tauri::command]
 pub async fn export_recording(src: String, dst: String) -> Result<(), String> {
+    // Only ever an audio file: the recordings this exports are the app's own
+    // (dictation and meeting audio) or a recording the user uploaded, which
+    // can live anywhere — so the folder cannot be checked, but the kind can.
+    // A webview that asked to copy anything else is refused.
+    if !is_exportable_audio(&src) {
+        return Err("only audio recordings can be exported".into());
+    }
     if !std::path::Path::new(&src).exists() {
         return Err(format!("source recording not found: {src}"));
     }
@@ -127,5 +147,19 @@ mod tests {
         discard_recording(outside.to_string_lossy().into_owned());
         assert!(outside.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod export_kind_tests {
+    use super::is_exportable_audio;
+
+    #[test]
+    fn only_audio_files_can_be_exported() {
+        assert!(is_exportable_audio("/x/voice-typing-audio/abc.ogg"));
+        assert!(is_exportable_audio("/Users/u/Desktop/Meeting.M4A"));
+        assert!(!is_exportable_audio("/Users/u/.ssh/id_ed25519"));
+        assert!(!is_exportable_audio("/Users/u/Library/x/session.json"));
+        assert!(!is_exportable_audio("/Users/u/notes"));
     }
 }

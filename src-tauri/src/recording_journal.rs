@@ -203,7 +203,8 @@ impl RecordingJournal {
             .name("recording-journal".into())
             .spawn(move || write_journal(stream, rx))
             .context("spawn journal thread")?;
-        log::info!("recording journal: started {}", path.display());
+        // The file name only: the full path names the user's home folder.
+        log::info!("recording journal: started {}", file_name(&path));
         Ok(Self {
             tx: Some(tx),
             thread: Some(thread),
@@ -276,6 +277,11 @@ fn sync(out: &mut BufWriter<File>) {
     }
 }
 
+/// A path's file name, for the log (never the user's home folder).
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// Delete a meeting's journal and sidecar. Missing files are fine.
 pub fn remove(dir: &Path, id: &str) {
     if !valid_meeting_id(id) {
@@ -283,9 +289,9 @@ pub fn remove(dir: &Path, id: &str) {
     }
     for p in [audio_path(dir, id), meta_path(dir, id)] {
         match std::fs::remove_file(&p) {
-            Ok(()) => log::info!("recording journal: removed {}", p.display()),
+            Ok(()) => log::info!("recording journal: removed {}", file_name(&p)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => log::warn!("recording journal: remove {} failed: {e}", p.display()),
+            Err(e) => log::warn!("recording journal: remove {} failed: {e}", file_name(&p)),
         }
     }
 }

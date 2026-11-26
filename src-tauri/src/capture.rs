@@ -260,24 +260,51 @@ pub fn spawn_capture<S: AudioSource>(
 /// could be opened — the same audio streamed to disk as it is captured, so a
 /// crash or force-quit before stop no longer loses the meeting (see
 /// `recording_journal`).
-#[derive(Default)]
 pub struct Recording {
     pub pcm: Vec<i16>,
     pub journal: Option<crate::recording_journal::RecordingJournal>,
+    /// Every sample pushed, whether or not it is kept in `pcm`.
+    pub samples: u64,
+    /// Whether `pcm` keeps the audio. A meeting encodes its RAM copy on stop;
+    /// a dictation's journal IS its recording, and a RAM copy only cost
+    /// ~1.9 MB a minute (115 MB for an uncapped hour) to read its length.
+    keep_pcm: bool,
+}
+
+impl Default for Recording {
+    fn default() -> Self {
+        Self::new(None)
+    }
 }
 
 impl Recording {
+    /// A meeting's recording: RAM copy plus (optional) crash journal.
     pub fn new(journal: Option<crate::recording_journal::RecordingJournal>) -> Self {
         Self {
             pcm: Vec::new(),
             journal,
+            samples: 0,
+            keep_pcm: true,
+        }
+    }
+
+    /// A dictation's recording: the journal on disk, and only a count in RAM.
+    pub fn journal_only(journal: crate::recording_journal::RecordingJournal) -> Self {
+        Self {
+            pcm: Vec::new(),
+            journal: Some(journal),
+            samples: 0,
+            keep_pcm: false,
         }
     }
 
     /// Append a chunk to the buffer and the crash journal. The session meter
     /// calls it, and so does the record-only sink of separate-tracks mode.
     pub(crate) fn push(&mut self, chunk: &[i16]) {
-        self.pcm.extend_from_slice(chunk);
+        self.samples += chunk.len() as u64;
+        if self.keep_pcm {
+            self.pcm.extend_from_slice(chunk);
+        }
         if let Some(j) = &self.journal {
             j.push(chunk);
         }
@@ -1283,6 +1310,30 @@ mod meter_tests {
         );
     }
 
+    /// A dictation's recording keeps a count, not the audio: an hour of
+    /// speech must not sit in RAM when the journal already has it on disk.
+    #[test]
+    fn a_journal_only_recording_counts_without_keeping_the_audio() {
+        let dir = std::env::temp_dir().join(format!("parley-rec-count-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let meta = crate::recording_journal::JournalMeta {
+            meeting_id: "count".into(),
+            started_at_ms: 0,
+        };
+        let journal = crate::recording_journal::RecordingJournal::start(&dir, &meta).unwrap();
+        let mut rec = Recording::journal_only(journal);
+        for _ in 0..100 {
+            rec.push(&[7i16; 1600]);
+        }
+        assert_eq!(rec.samples, 160_000);
+        assert!(rec.pcm.is_empty());
+        assert_eq!(rec.pcm.capacity(), 0);
+        // A meeting's recording still keeps its RAM copy.
+        let mut meeting = Recording::default();
+        meeting.push(&[1, 2, 3]);
+        assert_eq!((meeting.pcm.len(), meeting.samples), (3, 3));
+    }
+
     /// Without a recording there is nothing to keep going for: a refused chunk
     /// still ends the meter, as it always did (the mic check).
     #[tokio::test]
@@ -1329,7 +1380,7 @@ mod meter_tests {
         tx.send(vec![100; 32_000]).unwrap(); // 2 s paused: dropped
         drop(tx);
         meter.await.unwrap();
-        let Recording { pcm, journal } = recorder.lock().unwrap().take().unwrap();
+        let Recording { pcm, journal, .. } = recorder.lock().unwrap().take().unwrap();
         assert_eq!(pcm.len(), 32_000);
         journal.unwrap().close();
         let out = dir.join("out.ogg");
