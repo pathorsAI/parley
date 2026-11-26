@@ -280,6 +280,11 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
       }),
       // Hand-edited or older files: malformed rules are dropped.
       voiceTypingAppStyles: sanitizeAppStyleRules(p.voiceTypingAppStyles),
+      voiceTypingKeepRecordings: (["7d", "24h", "off"] as const).includes(
+        p.voiceTypingKeepRecordings as never,
+      )
+        ? (p.voiceTypingKeepRecordings as Settings["voiceTypingKeepRecordings"])
+        : "7d",
       voiceTypingPasteLastShortcut:
         typeof p.voiceTypingPasteLastShortcut === "string" ? p.voiceTypingPasteLastShortcut : "",
       llmProviders,

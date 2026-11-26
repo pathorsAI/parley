@@ -8,7 +8,8 @@
 //! it again, the file is transcribed instead — at once when it can be, and from
 //! the history line it leaves when it cannot (offline).
 
-import type { Settings } from "../types";
+import type { Settings, VoiceTypingKeepRecordings } from "../types";
+import { clearTombstones, inFlightRecordings, tombstones } from "./recordingState";
 import { STT_BY_ID } from "../transcription/providers";
 import { prepareTranscription } from "../transcription/prepare";
 import { normalizeTranscriptText } from "../textNormalize";
@@ -29,8 +30,18 @@ import { appCategory } from "./appContext";
 import { resolvePolishStyle } from "./appStyle";
 import { applySpokenPunctuation } from "./spokenPunctuation";
 
-/** Ordinary dictations keep their recording this long… */
+/** Ordinary dictations keep their recording this long (the default
+ *  "7 days" retention)… */
 export const KEEP_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** How long an ordinary (delivered) dictation's recording is kept, per the
+ *  retention setting. `off` keeps none: the host deletes it right after the
+ *  delivery, and the housekeeping catches any that slipped through. */
+export function keepRecentMs(keep: VoiceTypingKeepRecordings): number {
+  if (keep === "off") return 0;
+  if (keep === "24h") return 24 * 60 * 60 * 1000;
+  return KEEP_RECENT_MS;
+}
 /** …and only this many of the newest do. Enough to "transcribe that again"
  *  after a misheard one, without a folder that grows for as long as someone
  *  dictates (about 16 KB per minute of speech). */
@@ -143,7 +154,7 @@ export function joinSegments(parts: string[]): string {
  *
  * - A recording a line awaiting a retry points at stays {@link KEEP_PENDING_MS}.
  * - Other recordings a line points at: the {@link KEEP_RECENT_COUNT} newest,
- *   for {@link KEEP_RECENT_MS}.
+ *   for as long as the retention setting says ({@link keepRecentMs}).
  * - A recording no line points at is an orphan: left alone while it may still
  *   be in flight ({@link ORPHAN_GRACE_MS}, or named in `inFlight`), and past
  *   that it is the recovery's to claim ({@link findOrphans}) — so it is never
@@ -153,7 +164,9 @@ export function recordingsToPrune(
   audio: ipc.VoiceAudio[],
   entries: VoiceEntry[],
   now: number,
+  keep: VoiceTypingKeepRecordings = "7d",
 ): string[] {
+  const keepMs = keepRecentMs(keep);
   const byAudio = new Map<string, VoiceEntry>();
   for (const e of entries) if (e.audioId) byAudio.set(e.audioId, e);
   const doomed: string[] = [];
@@ -164,7 +177,7 @@ export function recordingsToPrune(
     })
     .sort((a, b) => b.startedAtMs - a.startedAtMs);
   recent.forEach((a, i) => {
-    if (i >= KEEP_RECENT_COUNT || now - a.startedAtMs > KEEP_RECENT_MS) doomed.push(a.id);
+    if (i >= KEEP_RECENT_COUNT || now - a.startedAtMs >= keepMs) doomed.push(a.id);
   });
   for (const a of audio) {
     const e = byAudio.get(a.id);
@@ -198,14 +211,17 @@ export async function keptRecordings(): Promise<Map<string, ipc.VoiceAudio>> {
   }
 }
 
-/** Delete these recordings. Never throws. */
-export async function deleteRecordings(ids: string[]): Promise<void> {
-  if (!ids.length) return;
+/** Delete these recordings. Resolves to the ids still on disk afterwards
+ *  (all of them when the call itself failed). Never throws. */
+export async function deleteRecordings(ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
   try {
-    await ipc.voiceAudioDelete({ ids });
-    log.info("voice-typing: recordings deleted", { count: ids.length });
+    const left = await ipc.voiceAudioDelete({ ids });
+    log.info("voice-typing: recordings deleted", { count: ids.length - left.length });
+    return left;
   } catch (error) {
     log.warn("voice-typing: deleting recordings failed", { error: String(error) });
+    return ids;
   }
 }
 
@@ -221,12 +237,21 @@ export async function deleteRecordings(ids: string[]): Promise<void> {
  * listed as `unsent` — never transcribed behind the user's back: a recording
  * found days later is theirs to retry, or delete.
  *
- * `inFlight` names the recordings the host is still using. Never throws.
+ * A recording the user DELETED is never one of those: its tombstone
+ * (recordingState.ts) says so, and it is deleted again here instead of being
+ * recovered. Leftover `.repair` files from a failed repair are swept first.
+ *
+ * `inFlight` names the recordings still in use; `keep` is the retention
+ * setting. Never throws.
  */
 export async function maintainRecordings(
-  inFlight: ReadonlySet<string>,
+  inFlight: ReadonlySet<string> = inFlightRecordings,
   now: number = Date.now(),
+  keep: VoiceTypingKeepRecordings = "7d",
 ): Promise<void> {
+  await ipc.voiceAudioSweep().catch((error) =>
+    log.warn("voice-typing: repair sweep failed", { error: String(error) }),
+  );
   let audio: ipc.VoiceAudio[];
   try {
     audio = await ipc.voiceAudioList();
@@ -236,6 +261,14 @@ export async function maintainRecordings(
   }
   if (!audio.length) return;
   let entries = await listVoiceEntries();
+  // Deleted by the user, but still on disk: finish the delete.
+  const dead = tombstones(now);
+  const onDisk = new Set(audio.map((a) => a.id));
+  const undead = audio.filter((a) => dead.has(a.id) && !inFlight.has(a.id)).map((a) => a.id);
+  const left = new Set(await deleteRecordings(undead));
+  // Forget the tombstones of files confirmed gone (or never there now).
+  clearTombstones([...dead].filter((id) => !onDisk.has(id) || (undead.includes(id) && !left.has(id))));
+  audio = audio.filter((a) => !dead.has(a.id));
   const orphans = findOrphans(audio, entries, inFlight, now);
   for (const o of orphans) {
     let ms: number;
@@ -258,7 +291,7 @@ export async function maintainRecordings(
     });
   }
   if (orphans.length) entries = await listVoiceEntries();
-  await deleteRecordings(recordingsToPrune(audio, entries, now));
+  await deleteRecordings(recordingsToPrune(audio, entries, now, keep));
 }
 
 /** What a retry from the history came to. */
@@ -282,7 +315,21 @@ export async function retryVoiceEntry(
   if (!entry.audioId) return { kind: "missing" };
   const rec = (await keptRecordings()).get(entry.audioId);
   if (!rec) return { kind: "missing" };
-  const r = await transcribeDictationAudio(rec.path, settings, { fresh: true });
+  // In use while it is transcribed: a "clear all" meanwhile must not take it.
+  inFlightRecordings.add(entry.audioId);
+  try {
+    return await retryFromRecording(entry, rec.path, settings);
+  } finally {
+    inFlightRecordings.delete(entry.audioId);
+  }
+}
+
+async function retryFromRecording(
+  entry: VoiceEntry,
+  path: string,
+  settings: Settings,
+): Promise<RetryResult> {
+  const r = await transcribeDictationAudio(path, settings, { fresh: true });
   // The app's own polish rule, as the live delivery would have used.
   settings = {
     ...settings,

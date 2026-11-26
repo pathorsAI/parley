@@ -315,6 +315,9 @@ export type VoiceTypingMode = "hold" | "toggle";
  *    (`CONCISE_SYSTEM_PROMPT`).
  *  The same three strings iOS stores (`PolishStyle`). */
 export type VoiceTypingPolishStyle = "off" | "faithful" | "tidy" | "concise";
+/** How long a delivered dictation's recording is kept on this device (a
+ *  dictation waiting on a retry keeps its recording either way). */
+export type VoiceTypingKeepRecordings = "7d" | "24h" | "off";
 
 /** Model ids for one provider: a low-latency realtime model, a stronger deep one. */
 export interface ProviderModels {
@@ -447,6 +450,9 @@ export interface Settings {
    *  ("combo:super+shift+KeyV", see `voiceTyping/pasteLast.ts`). "" = none,
    *  the default: it must never take another app's shortcut unasked. */
   voiceTypingPasteLastShortcut: string;
+  /** Voice typing: how long delivered dictations' recordings stay on disk
+   *  (`voiceTyping/audioStore.ts`). Default "7d". */
+  voiceTypingKeepRecordings: VoiceTypingKeepRecordings;
   /** Voice typing: after the paste, put back whatever was on the clipboard
    *  before the dictation. Off by default — the dictation stays on the
    *  clipboard, ready to paste again elsewhere (there is no Copy button on the

@@ -1,6 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../ipc/commands", () => ({}));
+const ipcMock = vi.hoisted(() => ({
+  voiceAudioList: vi.fn(async () => [] as unknown[]),
+  voiceAudioDelete: vi.fn(async (_a: { ids: string[] }) => [] as string[]),
+  voiceAudioRepair: vi.fn(async () => 5000),
+  voiceAudioSweep: vi.fn(async () => 0),
+}));
+const historyMock = vi.hoisted(() => ({ entries: [] as unknown[], appended: [] as unknown[] }));
+vi.mock("../ipc/commands", () => ipcMock);
+vi.mock("./history", async (importActual) => ({
+  ...(await importActual<typeof import("./history")>()),
+  listVoiceEntries: async () => historyMock.entries,
+  appendVoiceEntry: async (...args: unknown[]) => {
+    historyMock.appended.push(args);
+    return { kind: "written", id: "x" };
+  },
+}));
 vi.mock("../usage/log", () => ({ recordUsage: vi.fn() }));
 vi.mock("../log", () => ({ log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("./polish", () => ({ polishTranscriptOutcome: vi.fn() }));
@@ -12,6 +27,7 @@ vi.mock("../dictionary", () => ({
 }));
 
 import {
+  maintainRecordings,
   dictationAudioFileName,
   KEEP_PENDING_MS,
   KEEP_RECENT_COUNT,
@@ -86,5 +102,44 @@ describe("dictationAudioFileName", () => {
   it("names the file after when it was said, in local time", () => {
     const ts = new Date(2026, 10, 5, 9, 7).getTime();
     expect(dictationAudioFileName(ts)).toBe("dictation-2026-11-05-0907.ogg");
+  });
+});
+
+describe("retention", () => {
+  const HOUR = 60 * 60 * 1000;
+  it("keeps delivered recordings for the chosen time, and none with off", () => {
+    const audio = [rec("fresh", HOUR), rec("day-old", 25 * HOUR)];
+    const entries = [line("fresh"), line("day-old")];
+    expect(recordingsToPrune(audio, entries, NOW, "7d")).toEqual([]);
+    expect(recordingsToPrune(audio, entries, NOW, "24h")).toEqual(["day-old"]);
+    expect(recordingsToPrune(audio, entries, NOW, "off").sort()).toEqual(["day-old", "fresh"]);
+  });
+
+  it("never prunes a recording waiting on a retry, even with off", () => {
+    expect(recordingsToPrune([rec("p", HOUR)], [line("p", "failed")], NOW, "off")).toEqual([]);
+  });
+});
+
+describe("maintainRecordings and deleted recordings", () => {
+  it("finishes a delete instead of resurrecting a tombstoned recording", async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    });
+    const { addTombstones, tombstones } = await import("./recordingState");
+    addTombstones(["deleted"], NOW);
+    ipcMock.voiceAudioList.mockResolvedValue([rec("deleted", ORPHAN_GRACE_MS * 2), rec("orphan", ORPHAN_GRACE_MS * 2)]);
+    historyMock.entries = [];
+    historyMock.appended = [];
+    await maintainRecordings(new Set(), NOW);
+    expect(ipcMock.voiceAudioSweep).toHaveBeenCalled();
+    expect(ipcMock.voiceAudioDelete).toHaveBeenCalledWith({ ids: ["deleted"] });
+    // Only the real orphan comes back as unfinished.
+    expect(historyMock.appended).toHaveLength(1);
+    expect((historyMock.appended[0] as unknown[])[4]).toMatchObject({ audioId: "orphan" });
+    expect(tombstones(NOW).has("deleted")).toBe(false);
+    vi.unstubAllGlobals();
   });
 });

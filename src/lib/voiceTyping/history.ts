@@ -7,6 +7,7 @@ import { log } from "../log";
 import type { VoiceTypingPolishStyle } from "../types";
 import * as ipc from "../ipc/commands";
 import { emitEvent, listenEvent, type UnlistenFn } from "../ipc/events";
+import { addTombstones, clearTombstones, inFlightRecordings } from "./recordingState";
 
 /** A style that produced text — never `off`, which produces none. */
 export type PolishedStyle = Exclude<VoiceTypingPolishStyle, "off">;
@@ -121,26 +122,38 @@ export function buildVoiceEntry(
   return entry;
 }
 
-/** Record one dictation (no-op for an empty one with nothing to retry, and
- *  outside Tauri). Resolves to the line's id when one was written. */
+/**
+ * What {@link appendVoiceEntry} did. The two "no line" cases must not be
+ * confused: `empty` means there was nothing to keep, so the caller may let
+ * the recording go; `failed` means the write itself failed, and the recording
+ * may be the only copy of what was said — it must stay on disk, where the
+ * launch-time recovery claims it (audioStore.ts, maintainRecordings).
+ */
+export type AppendResult =
+  | { kind: "written"; id: string }
+  | { kind: "empty" }
+  | { kind: "failed" };
+
+/** Record one dictation (no-op for an empty one with nothing to retry). */
 export async function appendVoiceEntry(
   text: string,
   appBundleId?: string | null,
   polishStyle?: PolishedStyle,
   outcome?: VoiceEntryOutcome,
   extra: VoiceEntryExtra = {},
-): Promise<string | null> {
-  if (!isTauri()) return null;
+): Promise<AppendResult> {
   const entry = buildVoiceEntry(text, appBundleId, polishStyle, outcome, extra, extra.ts);
-  if (!entry) return null;
+  if (!entry) return { kind: "empty" };
+  // Nothing persists outside Tauri; "failed" keeps any caller from deleting.
+  if (!isTauri()) return { kind: "failed" };
   try {
     await ipc.appendVoiceHistory({ line: JSON.stringify(entry) });
   } catch (error) {
     log.warn("voice typing history: append failed", { id: entry.id, error: String(error) });
-    return null;
+    return { kind: "failed" };
   }
   await emitVoiceHistoryChanged({ kind: "append", id: entry.id });
-  return entry.id;
+  return { kind: "written", id: entry.id };
 }
 
 /** A retry from the recording came back: the line now holds that text and is
@@ -203,24 +216,47 @@ export async function deleteVoiceEntry(id: string): Promise<void> {
   // that failed and came back as []) must not rewrite the file — writing back
   // that empty read would erase every other dictation.
   if (!entries.some((e) => e.id === id)) return;
+  // The recording goes FIRST, tombstoned before it is touched: a file left
+  // behind (the OS refused, or the app quit in between) would otherwise read
+  // as a dictation the app never finished and come back at the next launch.
+  const audioId = entries.find((e) => e.id === id)?.audioId;
+  if (audioId) await deleteRecordingsForGood([audioId]);
   if (await writeAll(entries.filter((e) => e.id !== id))) {
     await emitVoiceHistoryChanged({ kind: "delete", id });
-    // Its recording goes with it: left behind, it would read as a dictation
-    // the app never finished and come back at the next launch.
-    const audioId = entries.find((e) => e.id === id)?.audioId;
-    if (audioId) await deleteRecordingsQuietly([audioId]);
   }
 }
 
-async function deleteRecordingsQuietly(ids: string[]): Promise<void> {
-  await ipc.voiceAudioDelete({ ids }).catch((error) =>
-    log.warn("voice typing history: deleting recordings failed", { error: String(error) }),
-  );
+/**
+ * Delete recordings the user asked to be rid of: tombstone them, delete them,
+ * and forget the tombstone of each one confirmed gone. One still on disk (or
+ * a failed call) keeps its tombstone, so the housekeeping finishes the job
+ * instead of recovering it.
+ */
+async function deleteRecordingsForGood(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  addTombstones(ids);
+  try {
+    const left = new Set(await ipc.voiceAudioDelete({ ids }));
+    clearTombstones(ids.filter((i) => !left.has(i)));
+    if (left.size) log.warn("voice typing history: some recordings could not be deleted yet", { count: left.size });
+  } catch (error) {
+    log.warn("voice typing history: deleting recordings failed", { error: String(error) });
+  }
 }
 
-/** Remove everything. */
+/**
+ * Remove everything, recordings first (see deleteVoiceEntry) — except the
+ * recordings still in use: a dictation being recorded, delivered or retried
+ * right now (`inFlightRecordings`). Deleting those would take the only copy
+ * of a dictation that has not reached the history yet; it arrives as a fresh
+ * line afterwards.
+ */
 export async function clearVoiceEntries(): Promise<void> {
   if (!isTauri()) return;
+  const audio = await ipc.voiceAudioList().catch(() => []);
+  await deleteRecordingsForGood(
+    audio.map((a) => a.id).filter((id) => !inFlightRecordings.has(id)),
+  );
   try {
     await ipc.writeVoiceHistory({ content: "" });
   } catch (error) {
@@ -228,9 +264,6 @@ export async function clearVoiceEntries(): Promise<void> {
     return;
   }
   await emitVoiceHistoryChanged({ kind: "clear" });
-  // Every recording goes too (see deleteVoiceEntry).
-  const audio = await ipc.voiceAudioList().catch(() => []);
-  if (audio.length) await deleteRecordingsQuietly(audio.map((a) => a.id));
 }
 
 /** Persist chronological (newest last) so future appends stay in order.

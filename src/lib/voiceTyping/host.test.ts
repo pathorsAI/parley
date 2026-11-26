@@ -19,8 +19,8 @@ const mocks = vi.hoisted(() => {
         appBundleId: string | null,
         outcome?: string,
         extra?: { audioId?: string | null },
-      ) => Promise<string | null>
-    >(async () => "line-id"),
+      ) => Promise<{ kind: string; id?: string }>
+    >(async () => ({ kind: "written", id: "line-id" })),
     /** transcribeDictationAudio: the batch transcription of a recording.
      *  Silence by default. */
     retranscribe: vi.fn(),
@@ -314,7 +314,8 @@ beforeEach(async () => {
   mocks.invoke.mockReset();
   for (const fn of Object.values(mocks.log)) fn.mockReset();
   mocks.hide.mockClear();
-  mocks.append.mockClear();
+  mocks.append.mockReset();
+  mocks.append.mockResolvedValue({ kind: "written", id: "line-id" });
   mocks.retranscribe.mockReset();
   mocks.retranscribe.mockResolvedValue({ ok: true, text: "", durationMs: 3000 });
   mocks.deleted.length = 0;
@@ -679,6 +680,41 @@ describe("voice-typing host", () => {
     );
   });
 
+  /** The history write failed: the recording may be the only copy, so it
+   *  stays for the launch-time recovery instead of being deleted. */
+  it("keeps the recording when the history line could not be written", async () => {
+    mocks.retranscribe.mockResolvedValue({ ok: false, reason: "failed" });
+    mocks.append.mockResolvedValue({ kind: "failed" });
+    await key(true);
+    segment(1, "0", "說到一半", true);
+    fire("voicetyping://error", { code: "connect", session: 1 });
+    await key(false);
+    await tick(300);
+    expect(mocks.append).toHaveBeenCalled();
+    expect(mocks.deleted).toEqual([]);
+  });
+
+  it("deletes a delivered dictation's recording at once with recordings kept off", async () => {
+    mocks.settings.voiceTypingKeepRecordings = "off";
+    await key(true);
+    await key(false);
+    finish(1, "0", "照常送出");
+    await tick(300);
+    expect(inserted()).toEqual(["照常送出"]);
+    await tick();
+    expect(mocks.deleted).toEqual([backend.audioIds[1]]);
+  });
+
+  it("keeps a failed dictation's recording even with recordings kept off", async () => {
+    mocks.settings.voiceTypingKeepRecordings = "off";
+    mocks.retranscribe.mockResolvedValue({ ok: false, reason: "failed" });
+    await key(true);
+    fire("voicetyping://error", { code: "connect", session: 1 });
+    await key(false);
+    await tick(300);
+    expect(mocks.deleted).toEqual([]);
+  });
+
   /** Nothing was said: no line, and so no recording left behind for the
    *  housekeeping to mistake for an unfinished dictation. */
   it("deletes the recording of a dictation that heard nothing", async () => {
@@ -906,6 +942,32 @@ describe("voice-typing host: paste last dictation", () => {
     expect(pasted?.payload).toEqual({ phase: "pasted", text: "最新送出的", message: "pasted-last" });
   });
 
+  it("waits for a delivery still going out before pasting", async () => {
+    mocks.history = [{ id: "a", text: "上一段", ts: 1 }];
+    const register = await bootWith("combo:super+shift+KeyV");
+    const handler = register.mock.calls.find((c) => c[0] === "super+shift+KeyV")![1] as (e: {
+      state: string;
+    }) => void;
+    mocks.polish.on = true;
+    mocks.polish.run.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ text: "這一段。", outcome: "polished" }), 2000)),
+    );
+    await key(true);
+    await key(false);
+    finish(1, "0", "這一段喔");
+    await tick(100); // settled, polishing
+    handler({ state: "Pressed" });
+    await tick(100);
+    expect(inserted()).toEqual([]); // the paste-last waits behind the delivery
+    await tick(2000);
+    expect(inserted()).toEqual(["這一段。", "上一段"]);
+  });
+
+  it("refuses to register the dictionary bubble's own shortcut", async () => {
+    const register = await bootWith("combo:alt+Enter");
+    expect(register.mock.calls.map((c) => String(c[0]).toLowerCase())).not.toContain("alt+enter");
+  });
+
   it("does nothing while a dictation is recording", async () => {
     mocks.history = [{ id: "a", text: "上一段", ts: 1 }];
     const register = await bootWith("combo:super+shift+KeyV");
@@ -953,6 +1015,19 @@ describe("voice-typing host: learning a correction", () => {
     await correctAfterPaste();
     expect(suggestions()).toEqual([{ from: "拍里", to: "Parley" }]);
     expect(dict.addEntry).not.toHaveBeenCalled();
+  });
+
+  it("counts a correction once per dictation, however often the field repeats it", async () => {
+    const dictionary = await import("../dictionary");
+    const note = vi.spyOn(dictionary, "noteCorrection");
+    await correctAfterPaste();
+    fire("voicetyping://correction-candidate", {
+      baseline: "我用拍里開會",
+      current: "我用Parley開會",
+      insertedText: "我用拍里開會",
+    });
+    await tick();
+    expect(note).toHaveBeenCalledTimes(1);
   });
 
   it("learns a repeated correction without asking, and keeps an undo", async () => {

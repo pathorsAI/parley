@@ -375,7 +375,10 @@ export interface VoiceAudio {
   bytes: number;
 }
 export const voiceAudioList = () => invoke<VoiceAudio[]>("voice_audio_list");
-export const voiceAudioDelete = (args: { ids: string[] }) => invoke<void>("voice_audio_delete", args);
+/** Resolves to the ids whose recording is still on disk afterwards. */
+export const voiceAudioDelete = (args: { ids: string[] }) => invoke<string[]>("voice_audio_delete", args);
+/** Remove temp files a failed repair left behind; how many went. */
+export const voiceAudioSweep = () => invoke<number>("voice_audio_sweep");
 /** Make a recording a crash cut off whole again; its length in ms (0 = nothing survived, deleted). */
 export const voiceAudioRepair = (args: { id: string }) => invoke<number>("voice_audio_repair", args);
 

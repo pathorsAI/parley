@@ -51,6 +51,7 @@ import {
 import { settleVerdict, type SettleReason } from "./settle";
 import { appCategory } from "./appContext";
 import { resolvePolishStyle } from "./appStyle";
+import { inFlightRecordings } from "./recordingState";
 import { lastDeliveredEntry, pasteLastAccelerator } from "./pasteLast";
 import { appendVoiceEntry, listVoiceEntries, type PolishedStyle, type VoiceEntryOutcome } from "./history";
 import {
@@ -171,7 +172,7 @@ let currentTargetApp: string | null = null;
 let currentAudioId: string | null = null;
 /** Every recording a dictation still being delivered (or held for its Undo)
  *  may use: the housekeeping must not take them for orphans. */
-const inFlightAudio = new Set<string>();
+// (`inFlightRecordings`, recordingState.ts: shared with the history's clear.)
 /** Each session generation's recording, for the paths that only know `gen`
  *  (a cancelled dictation's line). */
 const genAudio = new Map<number, string>();
@@ -425,7 +426,9 @@ export function initVoiceTyping(): () => void {
     listenEvent(VOICE_TYPING_AUDIO_EVENT, (e) => {
       const { audioId, path, durationMs } = e.payload;
       const rec = { path, durationMs };
-      audioFiles.set(audioId, rec);
+      // Only a recording a dictation still uses: one already released (its
+      // start failed, or it was superseded) would sit in the map for good.
+      if (inFlightRecordings.has(audioId)) audioFiles.set(audioId, rec);
       const waiting = audioWaiters.get(audioId);
       audioWaiters.delete(audioId);
       waiting?.forEach((resolve) => resolve(rec));
@@ -494,7 +497,12 @@ export function initVoiceTyping(): () => void {
   const unsubscribePasteLast = useStore.subscribe?.((s) =>
     applyPasteLastShortcut(s.settings.voiceTypingPasteLastShortcut),
   );
-  const maintain = () => void maintainRecordings(inFlightAudio);
+  const maintain = () =>
+    void maintainRecordings(
+      inFlightRecordings,
+      Date.now(),
+      useStore.getState().settings.voiceTypingKeepRecordings ?? "7d",
+    );
   const maintainBoot = setTimeout(maintain, 8000);
   const maintainTimer = setInterval(maintain, MAINTAIN_EVERY_MS);
   return () => {
@@ -528,13 +536,30 @@ function applyPasteLastShortcut(shortcut: string | undefined): void {
     );
   }
   if (!accel) return;
+  // The dictionary bubble borrows ⌥↩ and unregisters it when it goes; sharing
+  // it would silently unbind "paste last". Settings refuses it too.
+  if (accel.toLowerCase() === SUGGEST_SHORTCUT.toLowerCase()) {
+    log.warn("voice-typing: paste-last shortcut is reserved; not registered");
+    pasteLastAccel = null;
+    return;
+  }
   register(accel, (event) => {
-    if (event.state === "Pressed") onPttChain("paste last", onPasteLast);
+    // Behind every delivery still going out (polish, then its paste), not just
+    // the press chain: two clipboard borrow/paste/restore cycles must never
+    // interleave, and the newest delivered line is the one to paste.
+    if (event.state === "Pressed") enqueuePasteLast();
   }).catch((error) => {
     // Another app owns it: Settings shows the key, it just does nothing.
     log.warn("voice-typing: paste-last register failed", { error: String(error) });
     if (pasteLastAccel === accel) pasteLastAccel = null;
   });
+}
+
+/** Queue "paste last" behind every delivery in flight (see `deliveryChain`). */
+function enqueuePasteLast(): void {
+  deliveryChain = deliveryChain
+    .then(onPasteLast)
+    .catch((error) => log.error("voice-typing: paste last failed", { error: String(error) }));
 }
 
 /**
@@ -717,7 +742,7 @@ async function startSession() {
   // line can point at it.
   currentAudioId = crypto.randomUUID();
   currentTargetApp = null;
-  inFlightAudio.add(currentAudioId);
+  inFlightRecordings.add(currentAudioId);
   genAudio.set(gen, currentAudioId);
   cancellable = gen;
   capturing = false;
@@ -1011,7 +1036,7 @@ function audioReady(
  *  no history line points at it (`drop`) — deleted, or the housekeeping would
  *  take it for a dictation the app never finished. */
 function releaseAudio(audioId: string, drop: boolean): void {
-  inFlightAudio.delete(audioId);
+  inFlightRecordings.delete(audioId);
   audioFiles.delete(audioId);
   if (drop) void deleteRecordings([audioId]);
 }
@@ -1029,8 +1054,18 @@ function recordEntry(
     audioId,
     durationMs,
   })
-    .then((id) => {
-      if (audioId) releaseAudio(audioId, id === null);
+    .then((r) => {
+      if (!audioId) return;
+      // Deleted only when there was genuinely nothing to keep. A failed write
+      // leaves the recording on disk — possibly the only copy — for the
+      // launch-time recovery to claim (audioStore.ts, maintainRecordings).
+      // With recordings kept "off", a dictation that went out has no use for
+      // its file; one waiting on a retry keeps it either way.
+      const keepNone =
+        useStore.getState().settings.voiceTypingKeepRecordings === "off" &&
+        opts.outcome !== "failed" &&
+        opts.outcome !== "unsent";
+      releaseAudio(audioId, r.kind === "empty" || (r.kind === "written" && keepNone));
     })
     .catch((error) => log.warn("voice-typing: append history failed", { error: String(error) }));
 }
@@ -1596,6 +1631,10 @@ function dropGenAudio(g: number): void {
 // field, only for a minute — reports the settled value. The diff is computed
 // here, offered once in the overlay, and forgotten unless the user says yes.
 
+/** Corrections already counted toward silent learning, per dictation
+ *  (`gen` + pair). Bounded: cleared past 200, which only forgets old gens. */
+const countedCorrections = new Set<string>();
+
 /** The observation the current dictation owns. `rearmsLeft` lets a rejected
  *  candidate re-arm with a fresh baseline — a target app that transforms the
  *  paste (smart quotes, autocapitalize) or an unrelated multi-word edit would
@@ -1690,6 +1729,16 @@ async function onCorrectionCandidate(p: CorrectionCandidatePayload): Promise<voi
     log.info("voice-typing: correction candidate suppressed (ignored twice)");
     return;
   }
+  // Counted once per dictation: the field watcher re-arms within one
+  // dictation, and an app that rewrites pasted text itself (autocorrect,
+  // smart quotes) would otherwise "repeat" the same correction there.
+  const pairKey = `${observation.sessionGen}\u0000${hit.from}\u0000${hit.to}`;
+  if (countedCorrections.has(pairKey)) {
+    log.info("voice-typing: correction candidate already counted for this dictation");
+    return;
+  }
+  countedCorrections.add(pairKey);
+  if (countedCorrections.size > 200) countedCorrections.clear();
   // The same fix a second time, never declined: learn it without asking.
   if (noteCorrection(hit.from, hit.to) === "learn") {
     await learnSilently(hit);
