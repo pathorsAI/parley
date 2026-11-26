@@ -211,16 +211,27 @@ fn delete_in(dir: &Path, ids: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// Remove `*.repair` files a failed repair left behind: they are never a
-/// recording anyone can reach. Returns how many went.
+/// Remove `*.repair` files a failed repair left behind (they are never a
+/// recording anyone can reach), and make the directory and every file in it
+/// owner-only, for recordings written before that was the rule. Returns how
+/// many temp files went.
 fn sweep_in(dir: &Path) -> usize {
     let Ok(read) = std::fs::read_dir(dir) else {
         return 0;
     };
-    read.filter_map(|e| e.ok())
-        .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with(".repair")))
-        .filter(|e| std::fs::remove_file(e.path()).is_ok())
-        .count()
+    restrict(dir, 0o700);
+    let mut removed = 0;
+    for e in read.filter_map(|e| e.ok()) {
+        let path = e.path();
+        if path.extension().is_some_and(|x| x == "repair") {
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        } else if e.file_type().is_ok_and(|t| t.is_file()) {
+            restrict(&path, 0o600);
+        }
+    }
+    removed
 }
 
 /// The housekeeping's sweep (see [`sweep_in`]).
@@ -342,6 +353,19 @@ mod tests {
         assert_eq!(sweep_in(&dir), 1);
         assert!(!dir.join("old.repair").exists());
         assert!(recording_journal::audio_path(&dir, "keep").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_sweep_makes_older_recordings_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp_dir("oldperms");
+        record(&dir, "old", 1, 1600);
+        let path = recording_journal::audio_path(&dir, "old");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        sweep_in(&dir);
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
     }
 
     #[test]
