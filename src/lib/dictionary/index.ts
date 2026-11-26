@@ -466,6 +466,9 @@ export function noteCorrection(
   phrase: string,
   now: number = Date.now(),
 ): "learn" | "ask" {
+  // Never learned without asking: a change in case, punctuation or spacing
+  // alone is what an app's own autocorrect or smart quotes do to pasted text.
+  if (isCosmeticChange(variant, phrase)) return "ask";
   const file = read();
   const seen = file.seen ?? [];
   const hit = seen.find((c) => c.variant === variant && c.phrase === phrase);
@@ -481,6 +484,13 @@ export function noteCorrection(
     .slice(0, MAX_SEEN_CORRECTIONS);
   persist({ ...file, seen: next });
   return "ask";
+}
+
+/** Whether `from` → `to` changes only case, punctuation, symbols or
+ *  whitespace — nothing a recogniser misheard. Exported for tests. */
+export function isCosmeticChange(from: string, to: string): boolean {
+  const core = (s: string) => s.toLowerCase().replace(/[\p{P}\p{S}\s]/gu, "");
+  return core(from) === core(to);
 }
 
 /** Declined twice → stop offering this correction. Once is an accident; twice

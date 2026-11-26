@@ -82,14 +82,28 @@ const PATTERN = new RegExp(
  *  and modifiers that make 換行 a feature (自動, 不要, 要不要). Checked as a
  *  suffix of the text before the name, after skipping spaces. */
 const NOUN_BEFORE = [
+  // Determiners and measure words: 這個句號, 那些逗號, 什麼符號.
   "個", "這", "那", "些", "種", "每", "哪", "什麼", "什么",
-  "打", "加", "用", "刪", "删", "放", "改", "換成", "换成", "改成", "少", "多",
-  "的", "有", "沒有", "没有", "是", "叫", "把", "被",
-  "自動", "自动", "要", "不要", "會", "会", "不會", "不会", "可以", "能", "不用", "怎麼", "怎么",
-  // Places and idioms: 看下一行, 在逗號後面, 畫下句點, 打上問號, 一個大問號.
-  "看", "在", "到", "從", "从", "往", "第", "下", "上", "大",
+  // Verbs that take the mark as their object: 打逗號, 加逗號, 刪句號.
+  "打", "加", "用", "刪", "删", "放", "改", "換成", "换成", "改成", "太多", "太少",
+  "的", "沒有", "没有", "這是", "那是", "不是", "叫", "把", "被",
+  // 換行 as a feature or a question: 自動換行, 要不要換行.
+  "自動", "自动", "不要", "不會", "不会", "可以", "不用", "怎麼", "怎么",
+  // Idioms: 畫下句點, 打上問號, 一個大問號.
+  "畫下", "画下", "劃下", "划下", "畫上", "画上", "打上", "加上", "個大",
+  "從", "从", "往", "第",
   "「", "“", "\"", "'",
 ];
+// Deliberately absent: single characters that also END ordinary words, where
+// the name right after them is a real spoken mark — 功能逗號 (能), 開會逗號
+// (會), 現在逗號 (在), 一下逗號 (下), 晚上逗號 (上), 很多逗號 (多), 重要逗號
+// (要), 但是逗號 (是). Their noun uses are caught by the multi-character forms
+// above, or by the word after the name.
+
+/** Extra words before a LINE-BREAK name that make it a place, not a command:
+ *  看下一行, 跳到下一行, 在下一行. Only for those names: before 逗號 the same
+ *  characters end ordinary words (看到, 現在). */
+const LINE_BEFORE = ["看", "到", "在", "往"];
 
 /** Words right after a name that continue it as a noun. */
 const NOUN_AFTER = [
@@ -113,10 +127,16 @@ function startsWithAny(s: string, words: readonly string[]): boolean {
 
 /** Whether the name at `start..end` of `text` is spoken punctuation rather
  *  than a word about punctuation. Exported for tests. */
+/** How far around a name the guards look. Every guard word is at most a few
+ *  characters, and the spaces the recognizer adds are short, so a fixed
+ *  window keeps the whole pass linear in the dictation's length. */
+const GUARD_WINDOW = 12;
+
 export function isSpokenMark(text: string, start: number, end: number): boolean {
-  const before = text.slice(0, start).replace(/\s+$/u, "");
-  const after = text.slice(end).replace(/^\s+/u, "");
+  const before = text.slice(Math.max(0, start - GUARD_WINDOW), start).trimEnd();
+  const after = text.slice(end, end + GUARD_WINDOW).trimStart();
   if (endsWithAny(before, NOUN_BEFORE)) return false;
+  if (MARK_OF.get(text.slice(start, end)) === "\n" && endsWithAny(before, LINE_BEFORE)) return false;
   if (startsWithAny(after, NOUN_AFTER)) return false;
   return true;
 }
@@ -138,7 +158,7 @@ export function applySpokenPunctuation(text: string): string {
     let head = text.slice(last, start);
     // The recognizer's own marks and spaces around the spoken word go — except
     // a mark before a line break, which may end the line on purpose.
-    if (mark === "\n") head = head.replace(/\s+$/u, "");
+    if (mark === "\n") head = head.trimEnd();
     else while (head && SURROUNDING.test(head.slice(-1))) head = head.slice(0, -1);
     out += head + mark;
     last = end;

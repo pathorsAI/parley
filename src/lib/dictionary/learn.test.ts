@@ -43,3 +43,23 @@ describe("noteCorrection", () => {
     expect(d.noteCorrection(`v${d.MAX_SEEN_CORRECTIONS}`, "p", 10_001)).toBe("learn");
   });
 });
+
+describe("cosmetic changes are never learned silently", () => {
+  it("asks about case-, punctuation- and whitespace-only changes however often they come", () => {
+    for (const [from, to] of [
+      ["parley", "Parley"],
+      ["dont", "don't"],
+      ["\"quote\"", "\u201cquote\u201d"],
+      ["你好 嗎", "你好嗎"],
+      ["好的。", "好的"],
+    ]) {
+      expect(d.isCosmeticChange(from, to)).toBe(true);
+      expect(d.noteCorrection(from, to, 1)).toBe("ask");
+      expect(d.noteCorrection(from, to, 2)).toBe("ask");
+    }
+  });
+
+  it("still learns a real mishearing", () => {
+    expect(d.isCosmeticChange("拍里", "Parley")).toBe(false);
+  });
+});

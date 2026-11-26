@@ -105,6 +105,12 @@ function PasteLastShortcut({
         setHint("settings.voiceTyping.pasteLast.sameAsTrigger");
         return;
       }
+      // ⌥↩ is borrowed by the dictionary bubble, which unregisters it when it
+      // goes (host.ts): as "paste last" it would quietly stop working.
+      if (combo.toLowerCase() === "combo:alt+enter") {
+        setHint("settings.voiceTyping.pasteLast.reserved");
+        return;
+      }
       setRecording(false);
       setHint(null);
       onChange(combo);
@@ -612,6 +618,30 @@ export const VoiceTypingSettings = () => {
           </p>
         </div>
       )}
+
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-muted-foreground">
+            {t("settings.voiceTyping.keepRecordings")}
+          </span>
+          <div className="flex shrink-0 gap-1.5" role="radiogroup">
+            {(["7d", "24h", "off"] as const).map((k) => (
+              <Button
+                key={k}
+                role="radio"
+                aria-checked={(settings.voiceTypingKeepRecordings ?? "7d") === k}
+                variant={(settings.voiceTypingKeepRecordings ?? "7d") === k ? "secondary" : "outline"}
+                size="sm"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={() => updateSettings({ voiceTypingKeepRecordings: k })}
+              >
+                {t(`settings.voiceTyping.keepRecordings.${k}`)}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <p className="text-[11px] text-muted-foreground">{t("settings.voiceTyping.keepRecordings.hint")}</p>
+      </div>
 
       <PasteLastShortcut
         value={settings.voiceTypingPasteLastShortcut ?? ""}

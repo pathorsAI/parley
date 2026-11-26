@@ -6,7 +6,7 @@ vi.mock("../log", () => ({
 }));
 
 import { log } from "../log";
-import { logAiError, stripUrlCredentials } from "./errors";
+import { logAiError, redactSecrets, stripUrlCredentials } from "./errors";
 
 /** The fields of the one WARN line `logAiError` wrote. */
 function warned(): Record<string, unknown> {
@@ -156,5 +156,47 @@ describe("httpStatusOf / isCapacityFailure", () => {
     const { hostedLlmErrorCode } = await import("./errors");
     expect(hostedLlmErrorCode(apiError(429), "parley")).toBe("busy");
     expect(hostedLlmErrorCode(apiError(429), "groq")).toBeNull();
+  });
+});
+
+describe("auth refusals in the log", () => {
+  it("logs the JSON code and message, redacted", () => {
+    logAiError(
+      "voice-typing.polish",
+      {},
+      apiCallError(401, { code: "UNAUTHORIZED", message: "token Bearer abc.def.ghi rejected" }),
+    );
+    const f = warned();
+    expect(f.code).toBe("UNAUTHORIZED");
+    expect(f.serverMessage).toBe("token Bearer [redacted] rejected");
+  });
+
+  it("never logs a raw non-JSON body", () => {
+    const err = new APICallError({
+      message: "HTTP 401",
+      url: "https://cloud.example.test/v1/chat/completions",
+      requestBodyValues: {},
+      statusCode: 401,
+      responseBody: "<html>Authorization: Bearer sk-live-SECRETSECRET</html>",
+    });
+    logAiError("voice-typing.polish", {}, err);
+    expect(warned().serverMessage).toBeUndefined();
+    expect(everythingLogged()).not.toContain("SECRET");
+  });
+});
+
+describe("redactSecrets", () => {
+  it("removes bearer tokens, API keys, JWTs and long key-like runs", () => {
+    expect(redactSecrets("Bearer abc123")).toBe("Bearer [redacted]");
+    expect(redactSecrets("key sk-proj-abcdefghij12")).toBe("key [redacted]");
+    expect(redactSecrets("prly_Ab3dE6fGhIjK")).toBe("[redacted]");
+    expect(redactSecrets("jwt eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl")).toBe("jwt [redacted]");
+    expect(redactSecrets("x".repeat(40))).toBe("[redacted]");
+  });
+
+  it("leaves an ordinary message alone", () => {
+    expect(redactSecrets("Invalid session, please sign in again")).toBe(
+      "Invalid session, please sign in again",
+    );
   });
 });

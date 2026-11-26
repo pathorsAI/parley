@@ -55,6 +55,23 @@ describe("applySpokenPunctuation", () => {
     }
   });
 
+  it("converts after words that merely end in a guard-like character", () => {
+    expect(p("這個功能逗號我們之後再談")).toBe("這個功能，我們之後再談");
+    expect(p("明天要開會逗號記得準備")).toBe("明天要開會，記得準備");
+    expect(p("現在逗號先這樣")).toBe("現在，先這樣");
+    expect(p("我想一下逗號好")).toBe("我想一下，好");
+    expect(p("今天晚上逗號有空嗎")).toBe("今天晚上，有空嗎");
+    expect(p("事情很多逗號慢慢來")).toBe("事情很多，慢慢來");
+    expect(p("但是逗號問題還在")).toBe("但是，問題還在");
+  });
+
+  it("treats 下一行 after 看 / 到 / 在 as a place, not a command", () => {
+    expect(p("我們看下一行")).toBe("我們看下一行");
+    expect(p("跳到下一行")).toBe("跳到下一行");
+    // ...but 看到 before a comma is just a word.
+    expect(p("我看到逗號他就走了")).toBe("我看到，他就走了");
+  });
+
   it("still converts when the next clause starts with a common word", () => {
     expect(p("好累逗號要不要休息")).toBe("好累，要不要休息");
     expect(p("很冷逗號不過還好")).toBe("很冷，不過還好");
@@ -74,5 +91,17 @@ describe("applySpokenPunctuation", () => {
   it("is idempotent", () => {
     const once = p("今天很好逗號我們出去句號");
     expect(p(once)).toBe(once);
+  });
+});
+
+describe("cost on a long dictation", () => {
+  it("stays linear on a 10-minute dictation full of names and spaces", () => {
+    const chunk = "我們今天討論新的功能逗號然後下一步     要準備句號換行";
+    const long = chunk.repeat(250); // ~6,000 characters, 750 names
+    const started = performance.now();
+    const out = p(long);
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(out).not.toContain("逗號");
+    expect(out.split("\n").length).toBe(251);
   });
 });

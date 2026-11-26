@@ -4,6 +4,7 @@ import { useI18n, type TranslationKey } from "../i18n";
 import type { VoiceTypingPolishStyle } from "../lib/types";
 import {
   APP_CATEGORIES,
+  MAX_APP_ID_CHARS,
   MAX_APP_STYLE_RULES,
   categoryRule,
   ruleCategory,
@@ -125,6 +126,7 @@ export function AppStyleRules({
               <Input
                 autoFocus
                 value={appId}
+                maxLength={MAX_APP_ID_CHARS}
                 onChange={(e) => setAppId(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") add(appId);

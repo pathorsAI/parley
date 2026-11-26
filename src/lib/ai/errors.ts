@@ -134,6 +134,20 @@ export function isTimeoutError(err: unknown): boolean {
   return false;
 }
 
+/**
+ * `s` with anything that looks like a credential replaced by `[redacted]`:
+ * a bearer token, an API key (`sk-…`, `prly_…`, `gsk_…`, …), a JWT, or a long
+ * unbroken run of key-like characters. For text from a server that is about
+ * to be logged. Exported for tests.
+ */
+export function redactSecrets(s: string): string {
+  return s
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "[redacted]")
+    .replace(/\b(?:sk|pk|rk|gsk|prly|xox[abp])[-_][A-Za-z0-9_-]{8,}/gi, "[redacted]")
+    .replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]");
+}
+
 function parseJson(s: unknown): Record<string, unknown> | undefined {
   if (typeof s !== "string") return undefined;
   try {
@@ -178,15 +192,17 @@ function aiErrorMeta(err: unknown): Record<string, unknown> {
     // `{ error: { code, message } }` or better-auth's top-level `{ code,
     // message }`. That is the server's wording, never the user's text, and
     // without it a 401 is undiagnosable from the field log.
+    // Only fields of a JSON body: a raw body (a proxy's HTML page, a body
+    // echoing request headers) is never written to the log, and token-like
+    // strings are redacted from what is.
     if (inner.statusCode === 401 || inner.statusCode === 403) {
       const code = perr?.code ?? body?.code;
-      if (code && !out.code) out.code = code;
-      const message = (typeof perr?.message === "string" && perr.message) ||
+      if (typeof code === "string" && !out.code) out.code = redactSecrets(code).slice(0, 64);
+      const message =
+        (typeof perr?.message === "string" && perr.message) ||
         (typeof body?.message === "string" && body.message) ||
-        (typeof perr === "string" && perr) ||
-        (!body && inner.responseBody) ||
         "";
-      if (message) out.serverMessage = String(message).slice(0, 200);
+      if (message) out.serverMessage = redactSecrets(message).slice(0, 200);
     }
     if (typeof perr?.failed_generation === "string") out.failedGenLen = perr.failed_generation.length;
   }

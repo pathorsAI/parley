@@ -67,6 +67,11 @@ describe("sanitizeAppStyleRules", () => {
     ).toEqual([]);
   });
 
+  it("drops an app id longer than any real one", () => {
+    expect(sanitizeAppStyleRules([{ app: "a".repeat(129), style: "off" }])).toEqual([]);
+    expect(sanitizeAppStyleRules([{ app: "a".repeat(128), style: "off" }])).toHaveLength(1);
+  });
+
   it("caps the list", () => {
     const many = Array.from({ length: MAX_APP_STYLE_RULES + 5 }, (_, i) => ({ app: `a${i}`, style: "off" }));
     expect(sanitizeAppStyleRules(many)).toHaveLength(MAX_APP_STYLE_RULES);

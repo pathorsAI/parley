@@ -21,6 +21,9 @@ export const APP_CATEGORIES: readonly AppCategory[] = ["email", "chat", "code", 
 const STYLES: readonly VoiceTypingPolishStyle[] = ["off", "faithful", "tidy", "concise"];
 /** Enough for anyone's real list; a hand-edited file cannot grow it unbounded. */
 export const MAX_APP_STYLE_RULES = 50;
+/** Longer than any real bundle id or .exe name; a hand-edited file cannot
+ *  park a megabyte in settings through one rule. */
+export const MAX_APP_ID_CHARS = 128;
 
 export function categoryRule(category: AppCategory): string {
   return `${CATEGORY_PREFIX}${category}`;
@@ -43,7 +46,7 @@ export function sanitizeAppStyleRules(value: unknown): AppStyleRule[] {
     const { app, style } = r as Partial<AppStyleRule>;
     if (typeof app !== "string" || typeof style !== "string") continue;
     const id = app.trim();
-    if (!id || !STYLES.includes(style as VoiceTypingPolishStyle)) continue;
+    if (!id || id.length > MAX_APP_ID_CHARS || !STYLES.includes(style as VoiceTypingPolishStyle)) continue;
     if (id.startsWith(CATEGORY_PREFIX) && !ruleCategory(id)) continue;
     byApp.set(id.toLowerCase(), { app: id, style: style as VoiceTypingPolishStyle });
   }
