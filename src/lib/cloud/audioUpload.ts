@@ -46,7 +46,7 @@ export function planParts(size: number, partSize: number = DEFAULT_PART_BYTES): 
 
 /** The part size to use: the server's when it is one R2 and the edge accept. */
 export function usablePartSize(fromServer: unknown): number {
-  const n = typeof fromServer === "number" ? fromServer : NaN;
+  const n = typeof fromServer === "number" ? fromServer : Number.NaN;
   return Number.isInteger(n) && n >= MIN_PART_BYTES && n <= MULTIPART_THRESHOLD_BYTES ? n : DEFAULT_PART_BYTES;
 }
 

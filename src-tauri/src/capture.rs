@@ -802,26 +802,41 @@ async fn run_legs(
 
         // Keep the words spoken from here on for the next leg.
         bridge.hold();
-        let policy = if ended.refused.is_some() {
-            ReconnectPolicy::REFUSED
-        } else {
-            ReconnectPolicy::MEETING
-        };
-        attempt = policy.next_attempt(attempt, lived, carried_audio);
-        let delay = policy.jittered(policy.delay(attempt), jitter_unit());
-        log::warn!(
-            "[stt:{label}] leg {leg} dropped after {:.1}s ({}): {} — redial #{attempt} in {:.1}s",
-            lived.as_secs_f64(),
-            if carried_audio { "carried audio" } else { "no audio" },
-            ended.msg,
-            delay.as_secs_f64()
-        );
-        backoff = Some(Backoff {
-            delay,
-            attempt,
-            reason: ended.refused,
-        });
+        backoff = Some(backoff_after_drop(&ended, &mut attempt, lived, carried_audio, label, leg));
         leg += 1;
+    }
+}
+
+/// The backoff a dropped leg owes before the next dial: the refused ladder
+/// when the server said no (auth / quota), the meeting ladder otherwise.
+/// Advances `attempt` and logs the drop.
+fn backoff_after_drop(
+    ended: &LegDrop,
+    attempt: &mut u32,
+    lived: Duration,
+    carried_audio: bool,
+    label: &str,
+    leg: u32,
+) -> Backoff {
+    let policy = if ended.refused.is_some() {
+        ReconnectPolicy::REFUSED
+    } else {
+        ReconnectPolicy::MEETING
+    };
+    *attempt = policy.next_attempt(*attempt, lived, carried_audio);
+    let delay = policy.jittered(policy.delay(*attempt), jitter_unit());
+    log::warn!(
+        "[stt:{label}] leg {leg} dropped after {:.1}s ({}): {} — redial #{} in {:.1}s",
+        lived.as_secs_f64(),
+        if carried_audio { "carried audio" } else { "no audio" },
+        ended.msg,
+        *attempt,
+        delay.as_secs_f64()
+    );
+    Backoff {
+        delay,
+        attempt: *attempt,
+        reason: ended.refused,
     }
 }
 
