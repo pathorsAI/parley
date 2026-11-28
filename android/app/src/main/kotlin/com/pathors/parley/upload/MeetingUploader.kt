@@ -601,23 +601,9 @@ class MeetingUploader(
     private suspend fun uploadAudioInParts(id: String, audio: File, size: Long) {
         var restarted = false
         while (true) {
-            val progress = multipartUploads[id]?.takeIf { it.sizeBytes == size }
-                ?: withRetry { cloud.startAudioMultipart(id) }.let { started ->
-                    MultipartProgress(
-                        uploadId = started.uploadId,
-                        sizeBytes = size,
-                        parts = audioPlan.parts(size, audioPlan.partSizeFor(started.partSize)),
-                    ).also { multipartUploads[id] = it }
-                }
+            val progress = multipartProgress(id, size)
             try {
-                for (part in progress.parts) {
-                    if (part.number in progress.etags) continue
-                    val uploaded = withRetry {
-                        cloud.uploadAudioPart(id, progress.uploadId, part.number, audio, part.offset, part.length)
-                    }
-                    progress.etags[part.number] = uploaded.etag
-                }
-                withRetry { cloud.completeAudioMultipart(id, progress.uploadId, progress.uploaded()) }
+                sendMissingPartsAndComplete(id, audio, progress)
                 multipartUploads -= id
                 return
             } catch (e: CloudException) {
@@ -627,6 +613,29 @@ class MeetingUploader(
                 restarted = true
             }
         }
+    }
+
+    /** This process's upload of [id] at this size, or a newly started one. */
+    private suspend fun multipartProgress(id: String, size: Long): MultipartProgress =
+        multipartUploads[id]?.takeIf { it.sizeBytes == size }
+            ?: withRetry { cloud.startAudioMultipart(id) }.let { started ->
+                MultipartProgress(
+                    uploadId = started.uploadId,
+                    sizeBytes = size,
+                    parts = audioPlan.parts(size, audioPlan.partSizeFor(started.partSize)),
+                ).also { multipartUploads[id] = it }
+            }
+
+    /** Upload every part not yet acknowledged (recording each etag as it lands), then complete. */
+    private suspend fun sendMissingPartsAndComplete(id: String, audio: File, progress: MultipartProgress) {
+        for (part in progress.parts) {
+            if (part.number in progress.etags) continue
+            val uploaded = withRetry {
+                cloud.uploadAudioPart(id, progress.uploadId, part.number, audio, part.offset, part.length)
+            }
+            progress.etags[part.number] = uploaded.etag
+        }
+        withRetry { cloud.completeAudioMultipart(id, progress.uploadId, progress.uploaded()) }
     }
 
     /** Best-effort abort of an upload we are giving up on; R2 expires it anyway. */
