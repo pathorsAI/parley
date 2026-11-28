@@ -289,8 +289,7 @@ async function pushLocalEntryNow(id: string): Promise<PushOutcome> {
     logGoneOnce(id);
     return "gone";
   }
-  const { meta, audioPath } = await ipc.readHistoryEntry({ id }
-  );
+  const { meta, audioPath } = await ipc.readHistoryEntry({ id });
   let res: Response;
   try {
     // Upload the audio FIRST, then commit the summary row — so a row never claims

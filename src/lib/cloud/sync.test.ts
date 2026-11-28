@@ -23,7 +23,12 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (cmd === "history_audio_size") return audioSizes.get(args.id) ?? 4;
     if (cmd === "read_history_audio_range") return new ArrayBuffer(args.length ?? 0);
     if (cmd !== "read_history_entry") throw new Error(`unexpected invoke ${cmd}`);
-    return { meta: { id: args.id }, audioPath: audioIds.has(args.id) ? `/a/${args.id}.ogg` : null };
+    const audio = audioIds.has(args.id);
+    return {
+      meta: { id: args.id },
+      audioPath: audio ? `/a/${args.id}.ogg` : null,
+      audioBytes: audio ? (audioBytes.get(args.id) ?? 4) : null,
+    };
   }),
 }));
 vi.mock("../tauriEvents", () => ({ isTauri: () => true }));
@@ -70,6 +75,8 @@ let localEntries: { id: string; createdAt: number; title: string }[] = [];
 const audioIds = new Set<string>();
 /** Recording sizes the size lookup reports (default 4 bytes). */
 const audioSizes = new Map<string, number>();
+/** On-disk audio size per id (default 4 bytes). */
+const audioBytes = new Map<string, number>();
 let cloudRows: Row[] = [];
 /** undefined = an older server that doesn't report tombstones at all. */
 let tombstones: string[] | undefined;
@@ -122,6 +129,8 @@ beforeEach(() => {
   backing.clear();
   audioIds.clear();
   audioSizes.clear();
+  audioBytes.clear();
+  vi.mocked(fetch).mockClear();
   localEntries = [];
   cloudRows = [];
   tombstones = undefined;
