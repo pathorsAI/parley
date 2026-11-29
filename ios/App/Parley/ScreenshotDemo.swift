@@ -70,11 +70,14 @@
         /// `record-draft`: the meeting was started from the 北風 draft, and
         /// its 查看會議草稿 sheet is up.
         var showDraftMeeting = false
-        /// The filing suggestion's Adjust sheet, open. Flipped by
-        /// `seedEndedMeetingFiling` rather than by the route, because the card watches this and cannot
-        /// know which of the two `task`s SwiftUI ran first — set from the route
-        /// it can open onto a model that has not been seeded yet.
+        /// The filing row's 「選其他資料夾…」 picker, open. Flipped by
+        /// `seedEndedMeetingFiling` rather than by the route, because the page
+        /// watches this and cannot know which of its two `task`s SwiftUI ran
+        /// first — set from the route it can open onto a page that has not
+        /// loaded its folders yet.
         @Published var openFilingAdjust = false
+        /// `rename-speaker`: 回放's rename prompt, opened on the first turn.
+        @Published var openSpeakerRename = false
         /// The transcript opens the folder picker over `pickerFolders`.
         @Published var openFolderPicker = false
         /// Settings runs its "Show the getting-started list again" action, the
@@ -142,10 +145,10 @@
         /// Which fixture `showTranscript` pushes. The featured one unless a
         /// route asks for the unanalysed one.
         @Published var recordingID = "demo-renewal"
-        /// The face the pushed recording opens on, overriding the "summary when
+        /// The tab the pushed recording opens on, overriding the "summary when
         /// analysed" rule — the store's transcript frame has to stay a
         /// transcript, and the empty summary is only reachable by force.
-        var forcedFace: RecordingDetailView.Face?
+        var forcedTab: ResultTab?
         /// A summary timestamp the pushed recording "taps" once it is up, and
         /// whether the lit turn stays lit so the frame can be taken.
         var jumpOnOpen: UInt64?
@@ -236,6 +239,7 @@
             showPausedMeeting = false
             showDraftMeeting = false
             openFilingAdjust = false
+            openSpeakerRename = false
             wantsFilingAdjust = false
             openFolderPicker = false
             pressResetChecklist = false
@@ -249,7 +253,7 @@
             showDraft = false
             keyboardHarness = false
             recordingID = Self.featured.id
-            forcedFace = nil
+            forcedTab = nil
             jumpOnOpen = nil
             holdsLitTurn = false
             switch route {
@@ -297,19 +301,59 @@
                 tab = .library
                 showVoiceTyping = true
                 Task { @MainActor in DictationHistory.shared.seedDemo(Self.voiceHistory) }
-            case "transcript":
+            case "transcript", "replay":
+                // 回放: the player, the highlights and the transcript.
                 tab = .library
-                forcedFace = .transcript
+                forcedTab = .replay
                 showTranscript = true
             case "summary":
                 tab = .library
-                forcedFace = .summary
+                forcedTab = .summary
+                showTranscript = true
+            case "actions":
+                // 後續行動, grouped 我們 / 對方, with the brief's next steps.
+                tab = .library
+                forcedTab = .actions
+                showTranscript = true
+            case "notes":
+                tab = .library
+                forcedTab = .notes
+                showTranscript = true
+            case "delivery":
+                // 評分: the delivery report for the user (speaker B), with
+                // every section filled and the desktop's tone read.
+                tab = .library
+                forcedTab = .delivery
+                showTranscript = true
+            case "delivery-unmarked":
+                // The same report for a recording nobody has said who the
+                // user is in: the question above it, 標記為我 beside the
+                // speakers, and no tone read.
+                tab = .library
+                recordingID = "demo-review"
+                forcedTab = .delivery
+                showTranscript = true
+            case "rename-speaker":
+                // 回放 with the rename prompt up on the first speaker, opened
+                // with nobody tapping — `simctl` cannot tap.
+                tab = .library
+                forcedTab = .replay
+                showTranscript = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    self.openSpeakerRename = true
+                }
+            case "delivery-group":
+                // 評分 on a four-person call: the speaker switch full.
+                tab = .library
+                recordingID = "demo-discovery"
+                forcedTab = .delivery
                 showTranscript = true
             case "jump":
-                // The summary's first highlight, tapped: the transcript with
-                // that turn lit and the 💡 notes beside it.
+                // A moment in the summary, tapped: 回放 with that turn lit and
+                // the 💡 notes beside it.
                 tab = .library
-                forcedFace = .summary
+                forcedTab = .summary
                 jumpOnOpen = 44_000
                 holdsLitTurn = true
                 showTranscript = true
@@ -343,7 +387,7 @@
             case "nosummary":
                 tab = .library
                 recordingID = "demo-review"
-                forcedFace = .summary
+                forcedTab = .summary
                 showTranscript = true
             case "keyboard":
                 tab = .settings
@@ -360,7 +404,7 @@
             case "settings": tab = .settings
             case "movetofolder":
                 tab = .library
-                forcedFace = .transcript
+                forcedTab = .replay
                 showTranscript = true
                 openFolderPicker = true
             case "resetchecklist":
@@ -659,7 +703,7 @@
                 id: "demo-renewal",
                 title: t("Renewal terms — Northwind", "續約條件討論 — 北風工業"),
                 source: "live", createdAt: epoch, durationMs: 1_122_000,
-                speakerCount: 2, findingsCount: 3, actionItemsCount: 2, hasAudio: true,
+                speakerCount: 2, findingsCount: 3, actionItemsCount: 3, hasAudio: true,
                 snippet: t(
                     "Forty seats against an eighty-seat quote; price held through the next renewal.",
                     "四十席對上八十席的報價；價格鎖到下一次續約。"),
@@ -741,13 +785,15 @@
         static var featured: CloudRecordingSummary { recordings[0] }
 
         /// What the Library lists: the fixtures, with the featured one still
-        /// unfiled while it is the meeting that has just ended (`settled`,
-        /// `adjust`) — a recording that lands with its home still on offer,
-        /// which is the state the filing card is about.
+        /// unfiled and still under its clock name while it is the meeting that
+        /// has just ended (`settled`, `adjust`) — a recording that lands with
+        /// its name about to arrive and its home still on offer, which is the
+        /// state the result page's header is about.
         static var libraryRecordings: [CloudRecordingSummary] {
             guard shared.endedMeeting != nil else { return recordings }
             var list = recordings
             list[0].folderId = nil
+            list[0].title = clockTitle
             return list
         }
 
@@ -823,6 +869,75 @@
             ]
         }
 
+        /// How the meeting goes on past the six turns the bundled audio
+        /// speaks: the walk through onboarding and pricing, with the user
+        /// (speaker 2) talking in runs — so 評分 has a pace line with several
+        /// points, pauses between the user's own lines, the fillers a real
+        /// explanation carries (然後, 就是, 那個 / like, you know) and one
+        /// stumble repeated back to back. Only the result page's meta carries
+        /// them; the live and just-ended frames keep the six.
+        private static var laterLines: [(speaker: Int, start: UInt64, end: UInt64, text: String)] {
+            [
+                (1, 110_000, 118_000, t(
+                    "Before you send it, can you walk me through what the first month looks like?",
+                    "寄之前，可以先跟我講一下第一個月會怎麼進行嗎？")),
+                (2, 120_000, 134_000, t(
+                    "Sure. So the first week, like, we set up the accounts, and then we, you know, connect your Okta.",
+                    "好，那個第一週我們會先開帳號，然後就是把你們的 Okta 接起來。")),
+                (2, 137_000, 150_000, t(
+                    "The second week is basically training. We can split it into two sessions so the the whole team fits in.",
+                    "然後第二週其實就是教育訓練，我們可以我們可以分兩梯，讓不同部門都排得進來。")),
+                (2, 154_000, 166_000, t(
+                    "Week three is go-live, and basically anything that comes up, you come straight to me.",
+                    "第三週開始就是正式上線，那個期間有問題都可以直接找我。")),
+                (1, 168_000, 178_000, t(
+                    "That works. What finance will ask is how you got from the eighty-seat number to forty.",
+                    "聽起來可以。財務一定會問的是，八十席跟四十席的價差你們怎麼算。")),
+                (2, 180_000, 196_000, t(
+                    "Right, I actually have that ready. Forty is the enterprise unit price, and, like, the price hold goes in an addendum.",
+                    "對，這個我其實有準備。就是四十席是用企業版的單價，然後鎖價的部分會寫在附約裡。")),
+                (2, 198_500, 212_000, t(
+                    "And if you add seats next year, it's this year's unit price, you know, no new quote.",
+                    "然後如果明年你們要加席次，就是照今年的單價往上加，不會重新報價。")),
+                (1, 214_000, 222_000, t(
+                    "Good. That needs to be in writing.",
+                    "好，這個要寫清楚。")),
+                (2, 224_000, 236_000, t(
+                    "No problem. I'll put that clause in and, like, send it all over tomorrow.",
+                    "沒問題，我會把那個條款寫進去，然後明天一起寄給你。")),
+                (2, 241_000, 252_000, t(
+                    "Actually, I can send a draft first so your legal team can take a look.",
+                    "其實我也可以先寄一份草稿，你們法務可以先看。")),
+                (1, 254_000, 262_000, t(
+                    "Even better. Send the draft first.",
+                    "那更好，先寄草稿吧。")),
+                (2, 264_000, 274_000, t(
+                    "Great, so that's the plan. Thanks for your time today.",
+                    "好，那就這樣，謝謝你今天的時間。")),
+            ]
+        }
+
+        /// The desktop's tone read of the user, as its analysis leaves it on
+        /// the meta (`DeliveryAssessment`).
+        private static var deliveryAssessment: [String: Any] {
+            [
+                "tone": "warm",
+                "toneEvidence": t(
+                    "No problem. I'll put that clause in", "沒問題，我會把那個條款寫進去"),
+                "fillers": [
+                    "level": "frequent",
+                    "examples": isChinese ? ["然後", "就是"] : ["like", "you know"],
+                    "note": t(
+                        "“Like” and “you know” stack up while walking through onboarding.",
+                        "說明導入流程時「然後」「就是」接連出現。"),
+                ] as [String: Any],
+                "pace": "comfortable",
+                "summary": t(
+                    "Warm and well prepared, with a clear account of the pricing. Fillers pile up when walking through the plan — a beat of silence between points would land better.",
+                    "語氣親和、回答有準備，價格說明清楚；講流程時贅字偏多，可以在每一點之間先停一下再接下一點。"),
+            ]
+        }
+
         /// The three findings `featured.findingsCount` has always claimed.
         /// Written as an analyst would: what happened, and why it matters to the
         /// next conversation. The transcript frame renders them above the turns,
@@ -867,28 +982,66 @@
             bare.raw["findings"] = [Any]()
             bare.raw["actionItems"] = [Any]()
             bare.raw["brief"] = nil
+            bare.raw["meetingContext"] = nil
+            // Nobody marked as the user and no tone read: 評分 asks who is who.
+            bare.raw["selfSpeaker"] = nil
+            bare.raw["deliveryAssessment"] = nil
+            if id == "demo-discovery" {
+                // A four-way call (`delivery-group`): the same lines spread
+                // over four diarized speakers with no names, the user marked
+                // as B — what 評分's speaker switch looks like when it is full.
+                let pattern = [2, 1, 2, 3, 4, 1, 2, 3, 4, 2, 1, 3]
+                if let segments = bare.raw["segments"] as? [[String: Any]] {
+                    bare.raw["segments"] = segments.enumerated().map { index, seg in
+                        var seg = seg
+                        seg["speaker"] = pattern[index % pattern.count]
+                        return seg
+                    }
+                }
+                bare.raw["speakerNames"] = [String: String]()
+                bare.raw["selfSpeaker"] = "mix-2"
+            }
             return bare
         }
 
-        /// The analysis's short read, with the moments it cites as links.
+        /// The analysis's short read, with the moments it cites as links — in the
+        /// desktop brief's shape: English `## ` headings the page translates,
+        /// and a "Next steps" section that 後續行動 shows instead of 總結.
         private static var brief: String {
             t(
-                "**Renewal held at forty seats, the enterprise floor.** The client budgeted forty against an eighty-seat quote [0:12]; forty is the minimum, so the lever became a price hold through the next renewal [0:27].\n\n**Next:** onboarding is two weeks because SSO is already on Okta [0:58]. The revised quote goes out tomorrow with the security questionnaire [1:32].",
-                "**續約鎖在四十席，企業版的底線。** 客戶編了四十席、報價是八十席 [0:12]；四十席已是最低門檻，可談的變成把價格鎖到下一次續約 [0:27]。\n\n**接下來：** SSO 已在 Okta 上，導入兩週 [0:58]。修訂報價明天寄出，附資安問卷 [1:32]。")
+                "## Where this landed\nRenewal held at forty seats, the enterprise floor. The client budgeted forty against an eighty-seat quote [0:12]; forty is the minimum, so the lever became a price hold through the next renewal [0:27].\n\n## Their pain and objections\n- Eighty seats is double what finance approved [0:12]\n- Onboarding time decides whether they can go live this quarter [0:44]\n\n## Next steps\n- Send the revised quote with the price hold in writing [1:32]\n- Confirm onboarding is two weeks, since SSO is already on Okta [0:58]",
+                "## Where this landed\n續約鎖在四十席，企業版的底線。客戶編了四十席、報價是八十席 [0:12]；四十席已是最低門檻，可談的變成把價格鎖到下一次續約 [0:27]。\n\n## Their pain and objections\n- 八十席是財務核准的兩倍 [0:12]\n- 導入時間決定這一季能不能上線 [0:44]\n\n## Next steps\n- 寄出含鎖價條款的修訂報價 [1:32]\n- SSO 已在 Okta 上，確認導入兩週 [0:58]")
+        }
+
+        /// What the desktop synced as the meeting's context: the background
+        /// prepared before it, then the notes typed during it under the
+        /// desktop's heading — so 筆記 and 會議背景 both have something to show.
+        private static var meetingContext: String {
+            t(
+                "Northwind renewal. Their budget is forty seats; last year they churned a pilot over onboarding time.\n\nNotes taken during the meeting:\n- Forty seats is firm on their side\n- Ask for the price hold in writing\n- Okta confirmed [0:58]",
+                "北風工業續約。對方預算是四十席；去年有一個試用因為導入太久而流失。\n\n會議中的筆記：\n- 四十席是對方的底線\n- 鎖價要寫進報價\n- 已確認在 Okta 上 [0:58]")
         }
 
         private static var actionItems: [[String: Any]] {
             [
                 [
-                    "id": "a-quote", "done": false, "atMs": 92_000.0,
+                    "id": "a-quote", "done": false, "atMs": 92_000.0, "side": "us",
+                    "owner": t("You", "我"),
                     "text": t(
                         "Send the revised quote with the price hold in writing",
                         "寄出含鎖價條款的修訂報價"),
                 ],
                 [
-                    "id": "a-security", "done": false, "atMs": 92_000.0,
+                    "id": "a-security", "done": false, "atMs": 92_000.0, "side": "us",
                     "text": t(
                         "Attach the security questionnaire", "附上資安問卷"),
+                ],
+                [
+                    "id": "a-finance", "done": false, "atMs": 76_000.0, "side": "them",
+                    "owner": t("Client lead", "客戶窗口"),
+                    "text": t(
+                        "Take the revised quote to finance on Thursday",
+                        "週四把修訂報價交給財務"),
                 ],
             ]
         }
@@ -906,12 +1059,22 @@
                         "text": line.text, "isFinal": true,
                         "startMs": Double(line.ms), "endMs": Double(line.ms + 12_000),
                     ] as [String: Any]
-                },
+                }
+                    + laterLines.map { line in
+                        [
+                            "id": "mix-\(line.start)", "source": "mix", "speaker": line.speaker,
+                            "text": line.text, "isFinal": true,
+                            "startMs": Double(line.start), "endMs": Double(line.end),
+                        ] as [String: Any]
+                    },
+                "selfSpeaker": "mix-2",
+                "deliveryAssessment": deliveryAssessment,
                 "speakerNames": [
                     "mix-1": t("Client lead", "客戶窗口"),
                     "mix-2": t("You", "我"),
                 ],
                 "findings": findings, "actionItems": actionItems, "brief": brief,
+                "meetingContext": meetingContext,
                 "audio": "audio.ogg", "analyzed": true,
             ])
         }
@@ -929,9 +1092,10 @@
         }
 
         /// The pass's answer for the featured recording: the title the library
-        /// fixtures already carry, the folder it belongs in, and one folder that
-        /// does not exist yet — which is the case worth showing, because
-        /// accepting it is what brings the folder into being.
+        /// fixtures already carry, the folder it belongs in, and a runner-up
+        /// from the user's own folders — what the shared filing prompt asks
+        /// for (`shared/prompts/filing.json`): existing folders first, and a
+        /// new one only when none of them fits, so never beside a good fit.
         static var filingSuggestion: FilingSuggestion {
             FilingSuggestion(
                 title: featured.title,
@@ -942,10 +1106,10 @@
                             "The renewal terms for an account you already have — seat count and a price hold.",
                             "既有客戶的續約條件討論——席次與鎖價。")),
                     FilingFolderSuggestion(
-                        folderId: nil, name: t("Northwind", "北風工業"),
+                        folderId: "f-new", name: t("New business", "新客戶"),
                         reason: t(
-                            "Northwind comes up in three recordings and has no folder of its own yet.",
-                            "北風工業出現在三場錄音裡，但還沒有自己的資料夾。")),
+                            "Pricing for a larger seat tier, the way a new deal is scoped.",
+                            "談到更高席次的報價，像新案的範圍評估。")),
                 ])
         }
 
@@ -963,33 +1127,32 @@
             seedLive(recorder)
         }
 
-        /// The meeting that has just landed: named on the live screen while it
-        /// recorded (`seedLive`'s title) but left without a folder, every turn
-        /// final.
+        /// The meeting that has just landed under its clock name, without a
+        /// folder, every turn final — so the filing pass has both halves to
+        /// answer: the name it applies, the folder it suggests.
         private static var endedMeetingFixture: EndedMeeting {
             EndedMeeting(
                 settled: MeetingRecorder.Settled(
-                    id: featured.id, title: featured.title, folderId: nil,
+                    id: featured.id, title: clockTitle, folderId: nil,
                     segments: lines.map { line in
                         TranscriptSegment(
                             id: "mix-\(line.ms)", source: "mix", speaker: line.speaker,
                             text: line.text, isFinal: true,
                             startMs: line.ms, endMs: line.ms + 12_000)
                     },
-                    named: true, filed: false),
+                    named: false, filed: false),
                 finished: nil)
         }
 
-        /// The result page's filing card for the ended meeting, seeded straight
-        /// into its model rather than through the pass, which would need the
-        /// network the demo exists to avoid. Named live, so the card opens on
-        /// that name — no rename on offer, no "Was:" — with the folders to
-        /// confirm.
+        /// The result page's filing pass for the ended meeting, seeded straight
+        /// into its model rather than run, which would need the network the
+        /// demo exists to avoid: the folders on offer at once, and the name a
+        /// beat later — so the frame catches the header's 「自動命名」 tag
+        /// arriving.
         static func seedEndedMeetingFiling(_ filing: FilingSuggestionModel) {
             filing.seedDemo(
-                suggestion: filingSuggestion.answering(named: true, filed: false)
-                    ?? filingSuggestion,
-                currentTitle: featured.title, folders: folders)
+                suggestion: filingSuggestion, currentTitle: clockTitle, folders: folders,
+                namedAs: filingSuggestion.title, recordingId: featured.id)
             guard shared.wantsFilingAdjust else { return }
             // A beat for the push and the card to be on screen: the card opens
             // its sheet on this flag changing, and cannot see a change made
