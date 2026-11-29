@@ -208,7 +208,13 @@ data class FilingUiState(
         get() = phase == FilingPhase.THINKING || (phase == FilingPhase.OFFERING && hasSomethingToOffer)
 
     private companion object {
-        const val MAX_FOLDERS = 3
+        /**
+         * One folder on the phone: the model's best answer, then 選其他資料夾…
+         * and 先不歸檔. The model may return two or three (the desktop shows
+         * them all), but a row of near-equal chips on a narrow screen reads as
+         * "file it in all of these"; the runners-up are a tap away in the picker.
+         */
+        const val MAX_FOLDERS = 1
     }
 }
 
