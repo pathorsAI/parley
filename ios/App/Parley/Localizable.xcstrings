@@ -4602,23 +4602,6 @@
         }
       }
     },
-    "Move to folder…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move to folder…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移到資料夾…"
-          }
-        }
-      }
-    },
     "Move to organization" : {
       "extractionState" : "manual",
       "localizations" : {

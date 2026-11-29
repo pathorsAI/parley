@@ -630,13 +630,18 @@ class RecordingDetailViewModel(
         val clean = title.trim()
         val meta = _state.value.meta ?: return false
         if (!canRename || clean.isEmpty() || clean == meta.title) return true
-        val landed = when {
-            DemoMode.isActive -> true
-            isSample -> succeeds { container.sample.setTitle(clean) }
-            else -> succeeds { container.cloud.editRecording(recordingId) { it.withTitle(clean) } }
-        }
-        if (landed) _state.update { state -> state.meta?.let { state.copy(meta = it.withTitle(clean)) } ?: state }
-        return landed
+        // On the app's scope, awaited: the header calls this from the
+        // composition's scope, and leaving the page right after Done must not
+        // cancel a write that is already under way.
+        return container.appScope.async {
+            val landed = when {
+                DemoMode.isActive -> true
+                isSample -> succeeds { container.sample.setTitle(clean) }
+                else -> succeeds { container.cloud.editRecording(recordingId) { it.withTitle(clean) } }
+            }
+            if (landed) _state.update { state -> state.meta?.let { state.copy(meta = it.withTitle(clean)) } ?: state }
+            landed
+        }.await()
     }
 
     /**

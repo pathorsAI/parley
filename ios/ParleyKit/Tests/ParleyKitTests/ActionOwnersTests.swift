@@ -54,4 +54,31 @@ final class ActionOwnersTests: XCTestCase {
             names: ["mix-1": "Sam", "mix-2": "Sam"])
         XCTAssertEqual(m.actionItemsByOwner.map(\.kind), [.named])
     }
+
+    /// The owner the model wrote is the label shown before the rename, with no
+    /// ownerKey: renaming still carries the items to the new name.
+    func testRenamingASpeakerOwnedByTheirOldLabelMovesTheirItems() {
+        var m = meta(items: [["id": "a", "text": "x", "done": false, "owner": "Speaker 2"]])
+        let label = m.speakerLabel(for: TranscriptSegment(
+            id: "s", source: "mix", speaker: 2, text: "w", isFinal: true, startMs: 0, endMs: 1))
+        var raw = m.raw
+        raw["actionItems"] = [["id": "a", "text": "x", "done": false, "owner": label]]
+        m = RecordingMeta(raw: raw)
+        XCTAssertTrue(m.setSpeakerName("mix-2", to: "Morgan"))
+        let group = m.actionItemsByOwner.first
+        XCTAssertEqual(group?.kind, .speaker(key: "mix-2", isSelf: false))
+        XCTAssertEqual(group?.name, "Morgan")
+        XCTAssertEqual(m.actionItems.first?.ownerKey, "mix-2")
+    }
+
+    /// Renamed twice, and the second time on a copy that never stamped the
+    /// key: the earlier name, kept as an alias, still finds the speaker.
+    func testAnOwnerWrittenAsAnEarlierNameFindsTheSpeaker() {
+        let m = RecordingMeta(raw: [
+            "id": "r", "segments": [seg(1, 0), seg(2, 2000)],
+            "speakerNames": ["mix-2": "Morgan"], "speakerAliases": ["mix-2": ["Mo"]],
+            "actionItems": [["id": "a", "text": "x", "done": false, "owner": "Mo"]],
+        ])
+        XCTAssertEqual(m.actionItemsByOwner.first?.name, "Morgan")
+    }
 }
