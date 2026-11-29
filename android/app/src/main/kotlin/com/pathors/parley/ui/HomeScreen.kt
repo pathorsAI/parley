@@ -749,6 +749,10 @@ private fun LibraryOverviewBody(
                 }
 
                 state.loading -> item(key = "recent-loading") { LoadingRow() }
+                // Recordings waiting to upload sit in the header above, and an
+                // error there says the list didn't load: "no recordings yet"
+                // under either would read as if they were lost.
+                state.pending.isNotEmpty() || state.error != null -> Unit
                 else -> item(key = "recent-empty") {
                     RecentEmptyBox(
                         offersSample = recentEmpty.offersSample,
