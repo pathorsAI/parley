@@ -55,7 +55,8 @@ class DemoModeTest {
             val meta = DemoMode.meta(DemoMode.FEATURED_ID, locale)
             assertNotNull(meta)
             requireNotNull(meta)
-            assertEquals(6, meta.segments.size)
+            // The six the live screen plays, and the rest of the meeting 評分 scores.
+            assertEquals(18, meta.segments.size)
             assertTrue(meta.analyzed)
             assertTrue(meta.segments.all { it.text.isNotBlank() && it.isFinal })
             // Two speakers, both named — the point of the transcript screenshot.
@@ -65,7 +66,7 @@ class DemoModeTest {
             val findings = RecordingDetailViewModel.readFindings(meta)
             val actions = RecordingDetailViewModel.readActionItems(meta)
             assertEquals(3, findings.size)
-            assertEquals(2, actions.size)
+            assertEquals(5, actions.size)
             assertTrue(findings.all { it.title.isNotBlank() && it.detail.isNotBlank() })
             assertTrue(findings.all { it.atMs > 0 })
             assertTrue(actions.all { it.text.isNotBlank() && !it.done })
@@ -91,6 +92,16 @@ class DemoModeTest {
                 summary.actionItemsCount ?: 0,
                 RecordingDetailViewModel.readActionItems(meta).size,
             )
+        }
+    }
+
+    @Test
+    fun `the four-way call has four unnamed speakers and the user marked`() {
+        listOf(en, zh).forEach { locale ->
+            val meta = requireNotNull(DemoMode.meta(DemoMode.GROUP_ID, locale))
+            assertEquals(4, meta.segments.map { meta.speakerKey(it) }.toSet().size)
+            assertTrue(meta.speakerNames.isEmpty())
+            assertEquals("mix-2", meta.selfSpeaker)
         }
     }
 

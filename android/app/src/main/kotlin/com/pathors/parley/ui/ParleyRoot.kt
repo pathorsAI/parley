@@ -431,6 +431,8 @@ private fun DemoNavigation(navController: NavHostController, container: AppConta
             DemoMode.Screen.LIBRARY, DemoMode.Screen.ACCOUNT -> Unit
             DemoMode.Screen.TRANSCRIPT, DemoMode.Screen.MOVE_TO_FOLDER, DemoMode.Screen.REPORT ->
                 navController.navigate(Route.recording(DemoMode.FEATURED_ID))
+            DemoMode.Screen.RESULT ->
+                navController.navigate(Route.recording(target.result?.recordingId ?: DemoMode.FEATURED_ID))
             // An ended meeting lands on its result page, handed over the way
             // the record screen hands a real one.
             DemoMode.Screen.MEETING -> if (target.scenario.isSettled) {
