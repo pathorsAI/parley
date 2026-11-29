@@ -546,13 +546,10 @@ struct RecordingDetailView: View {
                     }
                 }
             }
+            // No Move to folder: the folder is on the page, under the name,
+            // with its own Change / Choose another folder.
             Section {
                 downloadItem
-                if orgId == nil || !folders.isEmpty {
-                    Button("Move to folder…", systemImage: "folder") {
-                        choosingFolder = true
-                    }
-                }
             }
             // The sample's transcript is written, not transcribed, and its
             // audio is not in the cloud to be sent again.
@@ -571,9 +568,19 @@ struct RecordingDetailView: View {
             }
             if orgId == nil {
                 Section {
-                    Button("Delete", systemImage: "trash", role: .destructive) {
+                    Button(role: .destructive) {
                         confirmingDelete = true
+                    } label: {
+                        // The glyph in the same red as the word, not the
+                        // app's tint.
+                        Label {
+                            Text("Delete")
+                        } icon: {
+                            Image(systemName: "trash")
+                        }
+                        .foregroundStyle(Theme.destructive)
                     }
+                    .tint(Theme.destructive)
                 }
             }
         } label: {
