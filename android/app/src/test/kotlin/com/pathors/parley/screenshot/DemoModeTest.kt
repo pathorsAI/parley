@@ -1,5 +1,7 @@
 package com.pathors.parley.screenshot
 
+import com.pathors.parley.kit.MeetingDraftSchedule
+import com.pathors.parley.ui.LibraryRules
 import com.pathors.parley.ui.RecordingDetailViewModel
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -116,6 +118,32 @@ class DemoModeTest {
     }
 
     @Test
+    fun `the drafts fill both overview sections and a see-all, in both languages`() {
+        val now = 1_786_498_800_000L
+        val folderIds = DemoMode.folders(en).map { it.id }.toSet()
+        val english = DemoMode.drafts(en, now)
+        val chinese = DemoMode.drafts(zh, now)
+        assertEquals(6, english.size)
+        assertEquals(english.map { it.id }, chinese.map { it.id })
+        english.zip(chinese).forEach { (a, b) ->
+            assertTrue(a.title.isNotBlank())
+            assertNotEquals(a.title, b.title)
+            assertEquals(a.meetingContext.isBlank(), b.meetingContext.isBlank())
+            a.meetingFolderId?.let { assertTrue(it in folderIds) }
+        }
+        val split = MeetingDraftSchedule.split(english, now)
+        assertEquals(listOf(DemoMode.DRAFT_FULL_ID), split.startingSoon.map { it.id })
+        // More than the drafts section shows, so See all is there; the untimed one last.
+        assertTrue(split.later.size > LibraryRules.RECENT_COUNT)
+        assertEquals("demo-draft-meridian", split.later.last().id)
+        assertTrue(DemoMode.DRAFT_SHORT_ID in split.later.map { it.id })
+        val short = english.first { it.id == DemoMode.DRAFT_SHORT_ID }
+        assertTrue(short.meetingContext.isEmpty() && short.todos.isEmpty())
+        assertNotNull(short.meetingAt)
+        assertNotNull(short.meetingFolderId)
+    }
+
+    @Test
     fun `nothing points at a real person, company or address`() {
         val text = listOf(en, zh).flatMap { locale ->
             DemoMode.recordings(locale).flatMap { listOf(it.title, it.snippet.orEmpty()) } +
@@ -209,8 +237,9 @@ class DemoModeTest {
     /**
      * The `settled` and `adjust` frames: an offer worth capturing — a real name,
      * an existing folder first (so the one-tap accept files somewhere the user
-     * knows) and one new folder as the runner-up — over the clock name it
-     * replaces, in both languages.
+     * knows) and a runner-up that is one too — the shared prompt offers a new
+     * folder only when none fits — over the clock name it replaces, in both
+     * languages.
      */
     @Test
     fun `the filing suggestion files into a folder the picker knows`() {
@@ -219,7 +248,7 @@ class DemoModeTest {
             val pickerIds = DemoMode.pickerFolders(locale).map { it.id }
             assertTrue(suggestion.title.isNotBlank())
             assertTrue(suggestion.folders.first().folderId in pickerIds)
-            assertEquals("at most one new folder", 1, suggestion.folders.count { it.folderId == null })
+            assertTrue("every chip a folder the picker knows", suggestion.folders.all { it.folderId in pickerIds })
             assertTrue(suggestion.folders.all { it.reason.isNotBlank() })
             assertNotEquals(suggestion.title, DemoMode.settledTitle(locale))
         }
