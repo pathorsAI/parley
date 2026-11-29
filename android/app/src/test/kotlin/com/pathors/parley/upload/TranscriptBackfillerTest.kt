@@ -128,7 +128,7 @@ class TranscriptBackfillerTest {
 
     private fun pending(id: String) = PendingUpload(
         id = id,
-        title = "Renewal terms",
+        title = TITLE,
         startedAtMs = 1_700_000_000_000,
         durationMs = 2_953_000.0,
         segments = listOf(
@@ -169,7 +169,7 @@ class TranscriptBackfillerTest {
         val meta = RecordingMeta(body["meta"] as JsonObject)
         assertEquals(listOf(FIRST_LINE, SECOND_LINE), meta.segments.map { it.text })
         assertEquals(2_953_000.0, meta.durationMs, 0.0)
-        assertEquals("Renewal terms", meta.title)
+        assertEquals(TITLE, meta.title)
     }
 
     /**
@@ -793,7 +793,7 @@ class TranscriptBackfillerTest {
     /** One minute, live-covered except 20–40 s. */
     private fun gappy(id: String) = PendingUpload(
         id = id,
-        title = "Renewal terms",
+        title = TITLE,
         startedAtMs = 1_700_000_000_000,
         durationMs = 60_000.0,
         segments = listOf(
@@ -806,8 +806,8 @@ class TranscriptBackfillerTest {
     fun `an automatic run sends only the gap and merges the words back on the recording's clock`() =
         runBlocking {
             val queue = queue("gap")
-            cloudMeta["rec-gap"] = MeetingUploader.buildMeta(gappy("rec-gap")).raw
-            queue.enqueueMoving(BackfillRequest(pending = gappy("rec-gap")), oggAudio("g.ogg", 60))
+            cloudMeta[GAPPY] = MeetingUploader.buildMeta(gappy(GAPPY)).raw
+            queue.enqueueMoving(BackfillRequest(pending = gappy(GAPPY)), oggAudio("g.ogg", 60))
             // Slice-relative: the slice starts at 18 s (the page holding 18.5 s).
             val service = FakeBatch(
                 BatchTranscriptResponse(
@@ -862,8 +862,8 @@ class TranscriptBackfillerTest {
     @Test
     fun `gap words the live transcript already has push nothing`() = runBlocking {
         val queue = queue("dup")
-        cloudMeta["rec-dup"] = MeetingUploader.buildMeta(gappy("rec-dup")).raw
-        queue.enqueueMoving(BackfillRequest(pending = gappy("rec-dup")), oggAudio("d.ogg", 60))
+        cloudMeta[DUPLICATE] = MeetingUploader.buildMeta(gappy(DUPLICATE)).raw
+        queue.enqueueMoving(BackfillRequest(pending = gappy(DUPLICATE)), oggAudio("d.ogg", 60))
         val service = FakeBatch(BatchTranscriptResponse(listOf(BatchToken("Heard live.", 500, 1_500, 1))))
 
         val result = backfiller(queue, ledger("dup-l"), service).drain()
@@ -932,6 +932,9 @@ class TranscriptBackfillerTest {
         const val FINAL_TITLE = "Acme pricing, final"
         const val ACME_FOLDER = "folder-acme"
         const val GONE = "rec-gone"
+        const val TITLE = "Renewal terms"
+        const val GAPPY = "rec-gap"
+        const val DUPLICATE = "rec-dup"
 
         /** The two runs the batch job comes back with. */
         const val FIRST_LINE = "Every word of it."

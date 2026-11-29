@@ -49,15 +49,7 @@ object OggOpusSlicer {
             .map { it.startMs * SAMPLES_PER_MS to it.endMs * SAMPLES_PER_MS }
         if (wanted.isEmpty()) return null
 
-        val (head, tags) = try {
-            (readPage(input) ?: return null) to (readPage(input) ?: return null)
-        } catch (e: EOFException) {
-            return null
-        }
-        val preSkip = opusPreSkip(head) ?: return null
-        if (!tags.payloadStartsWith(OPUS_TAGS) || tags.continuesPacket) return null
-        output.write(head.bytes)
-        output.write(tags.bytes)
+        val preSkip = copyHeaders(input, output) ?: return null
         var sequence = 2
 
         // Samples counted on the source and the output clocks, excluding pre-skip.
@@ -68,15 +60,11 @@ object OggOpusSlicer {
 
         while (true) {
             val page = try {
-                readPage(input)
+                nextAudioPage(input)
             } catch (e: NotOggException) {
                 return null
-            } catch (e: EOFException) {
-                null // A file cut off mid-page (a killed recorder) simply ends there.
             } ?: break
-            if (page.isContinued || page.continuesPacket) return null
             val granule = page.granule
-            if (granule == -1L) return null
 
             val start = maxOf(0L, prevGranule - preSkip)
             val end = granule - preSkip
@@ -84,12 +72,7 @@ object OggOpusSlicer {
             if (end <= start || wanted.none { (from, to) -> start < to && from < end }) continue
 
             val samples = end - start
-            val last = pieces.lastOrNull()
-            if (last != null && last[0] + last[2] == start) {
-                last[2] += samples
-            } else {
-                pieces += longArrayOf(start, keptSamples, samples)
-            }
+            addPiece(pieces, start, keptSamples, samples)
             keptSamples += samples
 
             held?.let { output.write(finishPage(it, eos = false)) }
@@ -106,6 +89,49 @@ object OggOpusSlicer {
         return pieces.map { (src, _, duration) ->
             val durationMs = duration / SAMPLES_PER_MS
             GapBackfill.Piece(src / SAMPLES_PER_MS, outMs, durationMs).also { outMs += durationMs }
+        }
+    }
+
+    /**
+     * Read the `OpusHead` and `OpusTags` pages and copy them to [output]
+     * verbatim. The pre-skip, or null if the stream does not start that way.
+     */
+    private fun copyHeaders(input: InputStream, output: OutputStream): Long? {
+        val (head, tags) = try {
+            (readPage(input) ?: return null) to (readPage(input) ?: return null)
+        } catch (e: EOFException) {
+            return null
+        }
+        val preSkip = opusPreSkip(head) ?: return null
+        if (!tags.payloadStartsWith(OPUS_TAGS) || tags.continuesPacket) return null
+        output.write(head.bytes)
+        output.write(tags.bytes)
+        return preSkip
+    }
+
+    /**
+     * The next audio page, or null where the stream ends — cleanly, or cut off
+     * mid-page (a killed recorder). Throws [NotOggException] on garbage and on
+     * pages not laid out the way our recorders write them.
+     */
+    private fun nextAudioPage(input: InputStream): Page? {
+        val page = try {
+            readPage(input)
+        } catch (e: EOFException) {
+            if (e is NotOggException) throw e
+            null
+        } ?: return null
+        if (page.isContinued || page.continuesPacket || page.granule == -1L) throw NotOggException()
+        return page
+    }
+
+    /** Extend the last piece if [start] continues it on the source clock, else open a new one. */
+    private fun addPiece(pieces: MutableList<LongArray>, start: Long, outStart: Long, samples: Long) {
+        val last = pieces.lastOrNull()
+        if (last != null && last[0] + last[2] == start) {
+            last[2] += samples
+        } else {
+            pieces += longArrayOf(start, outStart, samples)
         }
     }
 
