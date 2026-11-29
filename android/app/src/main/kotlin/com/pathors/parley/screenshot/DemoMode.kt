@@ -11,6 +11,8 @@ import com.pathors.parley.cloud.OrgRole
 import com.pathors.parley.cloud.RecordingMeta
 import com.pathors.parley.cloud.RecordingSource
 import com.pathors.parley.cloud.RecordingSummary
+import com.pathors.parley.kit.CloudDraftTodo
+import com.pathors.parley.kit.CloudMeetingDraft
 import com.pathors.parley.kit.FilingFolderSuggestion
 import com.pathors.parley.kit.FilingSuggestion
 import com.pathors.parley.kit.GettingStartedState
@@ -21,13 +23,16 @@ import com.pathors.parley.study.RecordingStudy
 import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.library.SaveDestination
 import com.pathors.parley.meeting.ChosenFolder
+import com.pathors.parley.meeting.DraftSnapshot
 import com.pathors.parley.meeting.EndedMeeting
 import com.pathors.parley.meeting.ImportFailure
 import com.pathors.parley.meeting.ImportState
 import com.pathors.parley.meeting.ImportTranscript
+import com.pathors.parley.meeting.MeetingAgenda
 import com.pathors.parley.meeting.MeetingChoices
 import com.pathors.parley.meeting.MeetingState
 import com.pathors.parley.onboarding.SampleRecordingStore
+import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,9 +73,13 @@ import kotlinx.serialization.json.putJsonObject
  *
  * Routes: `library` (the overview it opens on), `library-all` (the full list,
  * as See all opens it), `library-folder-empty` (an empty folder's page, for its
- * empty state), `library-org` (the organization's library), `transcript`,
+ * empty state), `library-org` (the organization's library), the meeting
+ * drafts (`library-overview-drafts`, the overview scrolled to them;
+ * `library-drafts`, the full list; `library-draft` and `library-draft-short`,
+ * a draft's read-only page), `transcript`,
  * `record` (alias `meeting`; a meeting in progress), `record-idle` (the record
- * screen before a meeting), `record-paused`, `settled` (the result page an
+ * screen before a meeting), `record-paused`, `record-draft` (a meeting started
+ * from the 北風 draft, its draft open in the sheet), `settled` (the result page an
  * ended meeting opens, filing card on top), `adjust` (the same, its folder
  * picker open), `account`
  * (alias `settings`), the result page's tabs (`result-summary`,
@@ -244,6 +253,14 @@ object DemoMode {
 
         /** [SETTLED] with the filing card's folder picker open — iOS `parley://demo/adjust`. */
         ADJUST("adjust"),
+
+        /**
+         * [LIVE], started from a meeting draft: named and filed after it, with
+         * the record screen's meeting-draft link. The draft is
+         * the one 開始 was pressed on ([Navigation.draftChoices]), or the 北風
+         * draft ([draftChoices]). `record-draft` also opens its sheet.
+         */
+        DRAFT("draft"),
         ;
 
         /** The meeting is over and uploaded: the result page, with the filing offer up. */
@@ -301,6 +318,21 @@ object DemoMode {
 
         /** The overview of the organization's library, as the scope switcher opens it. */
         ORG("library-org"),
+
+        /**
+         * The personal overview scrolled down to its meeting drafts, so
+         * 即將開始的會議, the folders and 會議草稿 with its 查看全部 are in one frame.
+         */
+        OVERVIEW_DRAFTS("library-overview-drafts"),
+
+        /** Every 會議草稿, as 查看全部 opens it over the overview. */
+        DRAFTS("library-drafts"),
+
+        /** [DRAFT_FULL_ID]'s read-only page: a draft with context and an agenda. */
+        DRAFT("library-draft"),
+
+        /** [DRAFT_SHORT_ID]'s read-only page: a draft with only a time and a folder. */
+        DRAFT_SHORT("library-draft-short"),
     }
 
     /**
@@ -314,6 +346,10 @@ object DemoMode {
         val report: ReportScenario? = null,
         val library: LibraryPage = LibraryPage.OVERVIEW,
         val result: ResultScenario? = null,
+        /** [MeetingScenario.DRAFT]: the draft's sheet opens on arrival (`record-draft`). */
+        val draftSheet: Boolean = false,
+        /** [MeetingScenario.DRAFT] started from a draft's 開始 ([startDraft]); null = the 北風 draft. */
+        val draftChoices: MeetingChoices? = null,
     )
 
     private val _enabled = MutableStateFlow(false)
@@ -381,8 +417,27 @@ object DemoMode {
             report = REPORT_ROUTES[route],
             library = LIBRARY_ROUTES[route] ?: LibraryPage.OVERVIEW,
             result = RESULT_ROUTES[route],
+            draftSheet = route == ROUTE_RECORD_DRAFT,
         )
         return true
+    }
+
+    /**
+     * A draft's 開始 in the demo: no microphone and no meeting service, so the
+     * demo record screen comes up as a meeting started from that draft
+     * ([MeetingScenario.DRAFT]) — named and filed after it, with its button.
+     * Nothing is taken into [com.pathors.parley.meeting.MeetingDraft] for a
+     * real meeting, and nothing is hidden.
+     */
+    fun startDraft(choices: MeetingChoices) {
+        if (!isActive) return
+        serial += 1
+        _navigation.value = Navigation(
+            screen = Screen.MEETING,
+            serial = serial,
+            scenario = MeetingScenario.DRAFT,
+            draftChoices = choices,
+        )
     }
 
     /** Leave demo mode. In-memory only, so this is the whole clean-up. */
@@ -637,6 +692,116 @@ object DemoMode {
      */
     fun saveDestination(): SaveDestination =
         SaveDestination(orgId = ORG_ID, folderId = PIPELINE_FOLDER_ID)
+
+    // ── meeting drafts ───────────────────────────────────────────────────────
+
+    /** The draft `library-draft` opens: the meeting starting soon, with context and an agenda. */
+    const val DRAFT_FULL_ID = "demo-draft-northwind"
+
+    /** The draft `library-draft-short` opens: the weekly sync, only a time and a folder. */
+    const val DRAFT_SHORT_ID = "demo-draft-weekly"
+
+    /**
+     * The overview's meeting drafts — iOS `ScreenshotDemo.drafts`, draft for
+     * draft: one starting within the hour, so 即將開始的會議 shows, and five
+     * for 會議草稿 — tomorrow, later in the week, and one with no time yet —
+     * one more than the section shows, so 查看全部 is there to open.
+     *
+     * Relative to [nowMs] rather than to the fixed epoch the recordings use,
+     * because which section a draft sits in depends on the clock. Read-only,
+     * as on a real phone.
+     */
+    fun drafts(
+        locale: Locale = Locale.getDefault(),
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<CloudMeetingDraft> {
+        val minute = 60_000L
+        val day = 24 * 60 * minute
+        val now = nowMs / minute * minute
+        // Tomorrow and later on a round half hour, as the desktop's time
+        // picker offers them.
+        fun on(days: Int, hour: Int, minuteOfHour: Int): Long =
+            Calendar.getInstance().apply {
+                timeInMillis = now + days * day
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minuteOfHour)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        fun todo(id: String, en: String, zh: String) = CloudDraftTodo(id = id, text = t(locale, en, zh))
+        return listOf(
+            CloudMeetingDraft(
+                id = DRAFT_FULL_ID,
+                title = t(locale, "Northwind renewal — pricing call", "北風工業續約 — 報價會議"),
+                meetingAt = now + 25 * minute,
+                meetingEndAt = now + 85 * minute,
+                meetingContext = t(
+                    locale,
+                    "Lin Mei-hua (procurement lead) and Chen Wei (plant manager) from Northwind. Last month " +
+                        "they asked for a two-year term at this year's price; finance can go to a 4% discount on " +
+                        "two years, not more. Their main worry is delivery lead times after the Q3 delays.",
+                    "北風工業採購主管林美華、廠長陳偉。上個月他們提出想簽兩年約、價格維持今年的水準；" +
+                        "財務那邊兩年約最多能給 4% 折扣，再多不行。他們最在意的是第三季延遲之後的交期。",
+                ),
+                todos = listOf(
+                    todo("t1", "Confirm the two-year term and start date", "確認兩年約與起約日"),
+                    todo("t2", "Walk through the new delivery schedule", "說明新的交期安排"),
+                    todo("t3", "Ask what volume they expect next year", "詢問明年預估用量"),
+                ),
+                meetingFolderId = RENEWALS_FOLDER_ID,
+                updatedAt = now - 2 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-harbor",
+                title = t(locale, "Blue Harbor Hotels — first meeting", "藍港酒店 — 初次拜訪"),
+                meetingAt = on(1, 10, 30),
+                meetingEndAt = on(1, 11, 30),
+                meetingContext = t(
+                    locale,
+                    "Referred by Northwind. Twelve properties, front desk calls handled in-house. " +
+                        "Find out who signs off on new tools.",
+                    "北風工業介紹。旗下十二間飯店，櫃台電話目前自己接。先弄清楚導入新工具由誰拍板。",
+                ),
+                todos = listOf(todo("t1", "Who decides, and by when", "誰決定、何時決定")),
+                meetingFolderId = NEW_BUSINESS_FOLDER_ID,
+                updatedAt = now - day,
+            ),
+            CloudMeetingDraft(
+                id = DRAFT_SHORT_ID,
+                title = t(locale, "Sales weekly sync", "業務週會"),
+                meetingAt = on(3, 9, 0),
+                meetingEndAt = on(3, 10, 0),
+                meetingFolderId = EMPTY_FOLDER_ID,
+                updatedAt = now - 3 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-halcyon",
+                title = t(locale, "Halcyon Labs — security review", "晴光實驗室 — 資安審查"),
+                meetingAt = on(4, 14, 0),
+                meetingEndAt = on(4, 15, 0),
+                meetingFolderId = NEW_BUSINESS_FOLDER_ID,
+                updatedAt = now - 2 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-quarterly",
+                title = t(locale, "Quarterly planning", "季度規劃"),
+                meetingAt = on(6, 13, 30),
+                meetingEndAt = on(6, 15, 0),
+                meetingFolderId = EMPTY_FOLDER_ID,
+                updatedAt = now - 5 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-meridian",
+                title = t(locale, "Meridian — contract questions", "子午線 — 合約問題"),
+                meetingContext = t(
+                    locale,
+                    "They have questions on the data-retention clause. No date yet.",
+                    "對方對資料保存條款有疑問，時間還沒約。",
+                ),
+                updatedAt = now - 4 * day,
+            ),
+        )
+    }
 
     // ── library fixtures ─────────────────────────────────────────────────────
 
@@ -1372,6 +1537,8 @@ object DemoMode {
     private val MEETING_ROUTES = mapOf(
         "record-idle" to MeetingScenario.IDLE,
         "record-paused" to MeetingScenario.PAUSED,
+        ROUTE_RECORD_FROM_DRAFT to MeetingScenario.DRAFT,
+        ROUTE_RECORD_DRAFT to MeetingScenario.DRAFT,
         MeetingScenario.SETTLED.route to MeetingScenario.SETTLED,
         MeetingScenario.ADJUST.route to MeetingScenario.ADJUST,
     )
@@ -1388,6 +1555,27 @@ object DemoMode {
             label = t(locale, "Renewals", "續約"),
         ),
     )
+
+    /**
+     * The demo meeting started from the 北風 draft ([DRAFT_FULL_ID]), as a
+     * draft's 開始 loads it: the draft's name, its Renewals folder, its context
+     * and the draft itself, for the record screen's sheet.
+     */
+    fun draftChoices(locale: Locale = Locale.getDefault()): MeetingChoices {
+        val draft = drafts(locale).first { it.id == DRAFT_FULL_ID }
+        val renewals = t(locale, "Renewals", "續約")
+        return MeetingChoices(
+            title = draft.title.trim(),
+            folder = ChosenFolder(destination = SaveDestination(folderId = RENEWALS_FOLDER_ID), label = renewals),
+            meetingContext = draft.meetingContext,
+            draftId = draft.id,
+            draft = DraftSnapshot(draft, renewals),
+            // The first item already ticked, so the frames show a done item.
+            agenda = MeetingAgenda.fromDraft(draft.todos).let { agenda ->
+                agenda.firstOrNull()?.let { MeetingAgenda.toggle(agenda, it.id) } ?: agenda
+            },
+        )
+    }
 
     /**
      * The meeting that has just landed, as the record screen hands it to its
@@ -1478,6 +1666,10 @@ object DemoMode {
     private const val HOST = "demo"
     private const val ROUTE_OFF = "off"
     private const val QUERY_SCENARIO = "scenario"
+    private const val ROUTE_RECORD_DRAFT = "record-draft"
+
+    /** The same meeting as [ROUTE_RECORD_DRAFT], its sheet closed: the record screen itself. */
+    private const val ROUTE_RECORD_FROM_DRAFT = "record-from-draft"
 
     /** A fixed clock, so a re-capture months later produces identical frames. */
     private const val EPOCH_MS = 1_786_498_800_000.0

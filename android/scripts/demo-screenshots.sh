@@ -27,11 +27,19 @@ ONBOARDING_ROUTES=(
   onboarding-perms onboarding-mic onboarding-context onboarding-done
 )
 # The Library: its overview, the full list behind See all, an empty folder's
-# page, and the organization's overview (DemoMode.LibraryPage).
-LIBRARY_ROUTES=(library library-all library-folder-empty library-org)
-# The record screen before a meeting, during one and paused, and the result
-# page End opens, filing card on top (DemoMode.MeetingScenario).
-RECORD_ROUTES=(record-idle record record-paused settled)
+# page, the organization's overview, then the meeting drafts — the overview
+# scrolled down to them, the full list behind 會議草稿's See all (every row
+# with its 開始), and two drafts' pages, 開始錄音 under the heading: one with
+# context and an agenda, one with only a time and a folder
+# (DemoMode.LibraryPage).
+LIBRARY_ROUTES=(
+  library library-all library-folder-empty library-org
+  library-overview-drafts library-drafts library-draft library-draft-short
+)
+# The record screen before a meeting, during one and paused, the result
+# page End opens, filing card on top, and a meeting started from the 北風
+# draft, then with that draft open in its sheet (DemoMode.MeetingScenario).
+RECORD_ROUTES=(record-idle record record-paused settled record-from-draft record-draft)
 # The result page, tab by tab (DemoMode.ResultScenario): 總結 filed, the
 # ended meeting's filing suggestion, 後續行動 by owner, 評分 for the user and
 # for a four-way call, 回放, and 回放's speaker rename dialog.
