@@ -8,7 +8,8 @@
 //! or the log. An app not in the table, a browser included (a browser tab can
 //! be anything), gets no hint: the polish behaves exactly as before.
 
-export type AppCategory = "email" | "chat" | "code" | "docs";
+export const APP_CATEGORIES = ["email", "chat", "code", "docs"] as const;
+export type AppCategory = (typeof APP_CATEGORIES)[number];
 
 /** Exact ids. Lowercased on lookup, so Windows names match in any case. */
 const BY_ID: Record<string, AppCategory> = {};

@@ -3,6 +3,7 @@ import { getModel, getProviderOptions } from "../ai/provider";
 import { hasProviderKey } from "../ai/settings";
 import { logAiError } from "../ai/errors";
 import { log } from "../log";
+import { aiTask } from "../ai/tasks/catalog";
 import type { Settings, VoiceTypingPolishStyle } from "../types";
 import { isSingleClause } from "./punctuation";
 import { APP_CONTEXT_LINES, type AppCategory } from "./appContext";
@@ -358,27 +359,84 @@ export function polishSystemPrompt(
   appContext: AppCategory | null = null,
   taiwanUsage: boolean = false,
 ): string {
-  let prompt =
-    style === "concise"
-      ? CONCISE_SYSTEM_PROMPT
-      : style === "faithful"
-        ? FAITHFUL_SYSTEM_PROMPT
-        : POLISH_SYSTEM_PROMPT;
+  let prompt = polishBasePrompt(style);
+  const { terms: kept, speakerTerms: speaker, customInstructions: own } = polishSlots(
+    protectedTerms,
+    speakerTerms,
+    customInstructions,
+  );
+  if (kept.length) {
+    prompt += `\n${DICTIONARY_TERMS_LINE}${kept.join("、")}`;
+  }
+  if (speaker.length) prompt += `\n${SPEAKER_TERMS_LINE}${speaker.join("、")}`;
+  prompt += polishContextLines(appContext, taiwanUsage);
+  if (own) prompt += `\n\n${CUSTOM_INSTRUCTIONS_LINE}${own}`;
+  return prompt;
+}
+
+/** Introduces the user-dictionary terms (word for word what iOS sends). */
+export const DICTIONARY_TERMS_LINE = "Preserve these user-dictionary terms exactly as written: ";
+
+/** The standing prompt of a style, before any of the user's own words. */
+export function polishBasePrompt(style: VoiceTypingPolishStyle): string {
+  if (style === "concise") return CONCISE_SYSTEM_PROMPT;
+  if (style === "faithful") return FAITHFUL_SYSTEM_PROMPT;
+  return POLISH_SYSTEM_PROMPT;
+}
+
+/**
+ * The lines the app picks rather than the user writes, placed after the
+ * speaker line: Taiwan usage for a transcript with Chinese in it, then where
+ * the text is going (appContext.ts). Both come before the user's own
+ * instructions, so theirs still have the last word on register. On Parley
+ * Cloud they are the `polish` task's `taiwan` and `app` params, not slots.
+ */
+export function polishContextLines(appContext: AppCategory | null, taiwanUsage: boolean): string {
+  let lines = "";
+  if (taiwanUsage) lines += `\n${TAIWAN_USAGE_LINE}`;
+  if (appContext) lines += `\n\n${APP_CONTEXT_LINES[appContext]}`;
+  return lines;
+}
+
+/** Whether a transcript gets {@link TAIWAN_USAGE_LINE}: it has Chinese in it. */
+export function wantsTaiwanUsage(raw: string): boolean {
+  return /\p{Script=Han}/u.test(raw);
+}
+
+/**
+ * The `polish` task's params for one request: the style, the app category
+ * (`none` when unknown) and whether the Taiwan usage line applies. Each
+ * combination is one prompt variant in the registry (ai/tasks/registry.ts).
+ */
+export function polishParams(
+  style: VoiceTypingPolishStyle,
+  appContext: AppCategory | null,
+  taiwanUsage: boolean,
+): Record<string, string> {
+  return {
+    style: style === "concise" || style === "faithful" ? style : "tidy",
+    app: appContext ?? "none",
+    taiwan: taiwanUsage ? "yes" : "no",
+  };
+}
+
+/**
+ * The user content {@link polishSystemPrompt} writes into the prompt, as the
+ * `polish` task's slots: the dictionary terms not already on the speaker line
+ * (at most {@link MAX_PROTECTED_TERMS}), the speaker's own terms (trimmed,
+ * once each), and the user's own instructions (trimmed, capped).
+ */
+export function polishSlots(
+  protectedTerms: string[],
+  speakerTerms: string[] = [],
+  customInstructions: string = "",
+): { terms: string[]; speakerTerms: string[]; customInstructions: string } {
   const speaker = [...new Set(speakerTerms.map((t) => t.trim()).filter(Boolean))];
   const kept = protectedTerms
     .filter((t) => t.trim() && !speaker.includes(t.trim()))
     .slice(0, MAX_PROTECTED_TERMS);
-  if (kept.length) {
-    prompt += `\nPreserve these user-dictionary terms exactly as written: ${kept.join("、")}`;
-  }
-  if (speaker.length) prompt += `\n${SPEAKER_TERMS_LINE}${speaker.join("、")}`;
-  if (taiwanUsage) prompt += `\n${TAIWAN_USAGE_LINE}`;
-  // Where the text is going (appContext.ts): before the user's own
-  // instructions, so theirs still have the last word on register.
-  if (appContext) prompt += `\n\n${APP_CONTEXT_LINES[appContext]}`;
   const own = customInstructions.trim().slice(0, MAX_CUSTOM_INSTRUCTIONS_CHARS);
-  if (own) prompt += `\n\n${CUSTOM_INSTRUCTIONS_LINE}${own}`;
-  return prompt;
+  return { terms: kept, speakerTerms: speaker, customInstructions: own };
 }
 
 /**
@@ -450,10 +508,6 @@ const SIMPLIFIED_ONLY = new Set(
     "汉简传输车电话张欢乐学觉视观见亲让认识请谢谁边铁银钟页顺须顾预领频颜类显",
 );
 
-/** Whether a polish attempt is even possible right now: the user has a style
- *  other than off, and the realtime lane has a usable provider. Checked before
- *  the overlay is told anything, so a user without a key never sees a
- *  "polishing" state that cannot happen. */
 /**
  * Whether a polish that {@link canPolish} would run is known to be refused
  * right now: the realtime lane is Parley Cloud and its chat route refused this
@@ -464,6 +518,10 @@ export function polishBlocked(settings: Settings): boolean {
   return settings.llmProviders.realtime === "parley" && hostedChatBlocked(cloudToken());
 }
 
+/** Whether a polish attempt is even possible right now: the user has a style
+ *  other than off, and the realtime lane has a usable provider. Checked before
+ *  the overlay is told anything, so a user without a key never sees a
+ *  "polishing" state that cannot happen. */
 export function canPolish(settings: Settings): boolean {
   return settings.voiceTypingPolishStyle !== "off" && hasProviderKey(settings, "realtime");
 }
@@ -544,79 +602,41 @@ export async function polishTranscriptOutcome(opts: {
   signal?.addEventListener("abort", onCancel, { once: true });
 
   const style = settings.voiceTypingPolishStyle;
-  let effort = hostedReasoningEffort(settings);
+  const customInstructions =
+    typeof settings.voiceTypingCustomInstructions === "string" ? settings.voiceTypingCustomInstructions : "";
+  const taiwanUsage = wantsTaiwanUsage(raw);
+  const task = aiTask(
+    "polish",
+    polishParams(style, appContext, taiwanUsage),
+    polishSlots(protectedTerms, speakerTerms, customInstructions),
+  );
   try {
-    let result: Awaited<ReturnType<typeof generateText>>;
-    for (;;) {
-      try {
-        result = await generateText({
-          model: getModel(settings, "realtime", {
-            modelId: polishModelOverride(settings, style),
-            feature: "voice_typing",
-          }),
-          providerOptions: withReasoningEffort(getProviderOptions(settings, "realtime"), effort),
-          system: polishSystemPrompt(
-            protectedTerms,
-            style,
-            speakerTerms,
-            typeof settings.voiceTypingCustomInstructions === "string" ? settings.voiceTypingCustomInstructions : "",
-            appContext,
-            /\p{Script=Han}/u.test(raw),
-          ),
-          prompt: raw,
-          temperature: 0.2,
-          maxOutputTokens: 2048,
-          // No retries. The SDK's first backoff is two seconds — half the
-          // budget — so a single 429/5xx would sleep, retry, and be cut off
-          // by the timeout, and the log would show a TimeoutError in place of
-          // the status that explains it. One attempt, then the raw text.
-          maxRetries: 0,
-          abortSignal: controller.signal,
-        });
-        break;
-      } catch (error) {
-        // The one exception: the backend refused the reasoning effort we
-        // asked for. That answer is quick and says nothing about the
-        // dictation, so ask again with the next value (or none) at once.
-        if (!effort || controller.signal.aborted || !refusesReasoningEffort(error)) throw error;
-        log.info("voice-typing: polish backend refused reasoning_effort; asking without it", {
-          effort,
-          ms: Math.round(performance.now() - startedAt),
-        });
-        hostedEffortRefused(effort);
-        effort = hostedReasoningEffort(settings);
-      }
-    }
-    const polished = result.text.trim();
-    const ms = Math.round(performance.now() - startedAt);
+    const { result, effort } = await requestPolish({
+      settings,
+      style,
+      task,
+      system: polishSystemPrompt(
+        protectedTerms,
+        style,
+        speakerTerms,
+        customInstructions,
+        appContext,
+        taiwanUsage,
+      ),
+      raw,
+      abortSignal: controller.signal,
+      startedAt,
+    });
     // The cloud answered: whatever refusal was on record is over.
     if (sentToken) clearRefusal();
-    const answer = { ...answerMeta(result), effort: effort ?? null };
-    const verdict = polishVerdict(raw, polished, style);
-    if (verdict !== "polished") {
-      // Not an error — the guard doing its job. Logged at info because a run of
-      // these means the prompt or the lane's model is wrong, and that is only
-      // ever visible here.
-      log.info("voice-typing: polish rejected, keeping raw", {
-        ms,
-        rawChars,
-        polishedChars: polished.length,
-        outcome: verdict,
-        style,
-        ...answer,
-      });
-      return { text: null, outcome: verdict };
-    }
-    log.info("voice-typing: polished", {
-      ms,
-      rawChars,
-      chars: polished.length,
+    return judgePolish({
+      raw,
+      result,
       style,
-      // The category only, never which app.
-      app: appContext,
-      ...answer,
+      appContext,
+      effort,
+      ms: Math.round(performance.now() - startedAt),
     });
-    return { text: polished, outcome: "polished" };
   } catch (error) {
     const ms = Math.round(performance.now() - startedAt);
     // The user walked away from this dictation; nothing failed.
@@ -624,34 +644,139 @@ export async function polishTranscriptOutcome(opts: {
       log.info("voice-typing: polish cancelled", { ms });
       return { text: null, outcome: "cancelled" };
     }
-    // Includes the timeout. Everything here means the same thing to the caller,
-    // so it is logged for us and swallowed for them. `ms` is what tells an
-    // instant transport refusal from the budget running out; the provider and
-    // model name the lane it ran on (neither is personal data).
-    const provider = settings.llmProviders.realtime;
-    const refused =
-      provider === "parley" && APICallError.isInstance(error) && error.statusCode === 401;
-    const outcome: PolishOutcome = timedOut ? "timedOut" : refused ? "authRejected" : "failed";
-    logAiError(
-      "voice-typing.polish",
-      { rawChars, ms, provider, model: settings.models[provider]?.realtime, outcome },
-      error,
-    );
-    if (refused && sentToken) {
-      // Once, not on every dictation: re-validate the session, and pause
-      // hosted chat calls if the cloud still has it (ai/hostedAuth.ts).
-      await noteHostedChatRejected(sentToken, authErrorCode(error), {
-        refreshSession,
-        token: cloudToken,
-        now: Date.now,
-        store: globalThis.localStorage ?? null,
-      });
-    }
-    return { text: null, outcome };
+    return await failedPolish(settings, error, { rawChars, ms, timedOut, sentToken });
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onCancel);
   }
+}
+
+type PolishAnswer = Awaited<ReturnType<typeof generateText>>;
+
+/**
+ * The polish request itself, once — or again at once, with the next value or
+ * none, when the backend refused the reasoning effort we asked for. That
+ * answer is quick and says nothing about the dictation. Any other failure is
+ * thrown to the caller.
+ */
+async function requestPolish(req: {
+  settings: Settings;
+  style: VoiceTypingPolishStyle;
+  task: ReturnType<typeof aiTask>;
+  system: string;
+  raw: string;
+  abortSignal: AbortSignal;
+  startedAt: number;
+}): Promise<{ result: PolishAnswer; effort: string | undefined }> {
+  const { settings, style, task, system, raw, abortSignal, startedAt } = req;
+  let effort = hostedReasoningEffort(settings);
+  for (;;) {
+    try {
+      const result = await generateText({
+        model: getModel(settings, "realtime", {
+          modelId: polishModelOverride(settings, style),
+          task,
+        }),
+        providerOptions: withReasoningEffort(getProviderOptions(settings, "realtime"), effort),
+        system,
+        prompt: raw,
+        temperature: 0.2,
+        maxOutputTokens: 2048,
+        // No retries. The SDK's first backoff is two seconds — half the
+        // budget — so a single 429/5xx would sleep, retry, and be cut off
+        // by the timeout, and the log would show a TimeoutError in place of
+        // the status that explains it. One attempt, then the raw text.
+        maxRetries: 0,
+        abortSignal,
+      });
+      return { result, effort };
+    } catch (error) {
+      if (!effort || abortSignal.aborted || !refusesReasoningEffort(error)) throw error;
+      log.info("voice-typing: polish backend refused reasoning_effort; asking without it", {
+        effort,
+        ms: Math.round(performance.now() - startedAt),
+      });
+      hostedEffortRefused(effort);
+      effort = hostedReasoningEffort(settings);
+    }
+  }
+}
+
+/** Whether the model's answer is used, logged either way. */
+function judgePolish(a: {
+  raw: string;
+  result: PolishAnswer;
+  style: VoiceTypingPolishStyle;
+  appContext: AppCategory | null;
+  effort: string | undefined;
+  ms: number;
+}): { text: string | null; outcome: PolishOutcome } {
+  const { raw, result, style, appContext, effort, ms } = a;
+  const rawChars = raw.trim().length;
+  const polished = result.text.trim();
+  const answer = { ...answerMeta(result), effort: effort ?? null };
+  const verdict = polishVerdict(raw, polished, style);
+  if (verdict !== "polished") {
+    // Not an error — the guard doing its job. Logged at info because a run of
+    // these means the prompt or the lane's model is wrong, and that is only
+    // ever visible here.
+    log.info("voice-typing: polish rejected, keeping raw", {
+      ms,
+      rawChars,
+      polishedChars: polished.length,
+      outcome: verdict,
+      style,
+      ...answer,
+    });
+    return { text: null, outcome: verdict };
+  }
+  log.info("voice-typing: polished", {
+    ms,
+    rawChars,
+    chars: polished.length,
+    style,
+    // The category only, never which app.
+    app: appContext,
+    ...answer,
+  });
+  return { text: polished, outcome: "polished" };
+}
+
+/**
+ * A polish that failed, timeout included. Everything here means the same
+ * thing to the caller, so it is logged for us and swallowed for them. `ms` is
+ * what tells an instant transport refusal from the budget running out; the
+ * provider and model name the lane it ran on (neither is personal data).
+ *
+ * A 401 from Parley Cloud is the one failure acted on: once, not on every
+ * dictation, the session is re-validated and hosted chat calls pause if the
+ * cloud still refuses it (ai/hostedAuth.ts).
+ */
+async function failedPolish(
+  settings: Settings,
+  error: unknown,
+  at: { rawChars: number; ms: number; timedOut: boolean; sentToken: string | null },
+): Promise<{ text: null; outcome: PolishOutcome }> {
+  const provider = settings.llmProviders.realtime;
+  const refused =
+    provider === "parley" && APICallError.isInstance(error) && error.statusCode === 401;
+  let outcome: PolishOutcome = "failed";
+  if (at.timedOut) outcome = "timedOut";
+  else if (refused) outcome = "authRejected";
+  logAiError(
+    "voice-typing.polish",
+    { rawChars: at.rawChars, ms: at.ms, provider, model: settings.models[provider]?.realtime, outcome },
+    error,
+  );
+  if (refused && at.sentToken) {
+    await noteHostedChatRejected(at.sentToken, authErrorCode(error), {
+      refreshSession,
+      token: cloudToken,
+      now: Date.now,
+      store: globalThis.localStorage ?? null,
+    });
+  }
+  return { text: null, outcome };
 }
 
 /**

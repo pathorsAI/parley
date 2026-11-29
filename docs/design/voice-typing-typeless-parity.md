@@ -17,7 +17,8 @@ Status (Nov 2026, branch `feature/dictation-never-lost`, not yet field-tested):
 | Done | Sprint 3: no endpointing for dictation; waveform metered at capture | `common::wants_endpointing`, `capture::SingleShotSink` |
 | Done | Sprint 3: Taiwan usage and thinking-pause marks via the polish prompt (not `twp`) | `polish.ts` |
 | Done | Sprint 4: audit hardening (recordings never lost to a failed save or resurrected after a delete; O(1) recording memory; owner-only files; retention setting; redacted auth logs; paste-last queued behind deliveries) | `history.ts`, `recordingState.ts`, `audio.rs`, `capture.rs` |
-| Open | Server: `/v1/chat/completions` answers 401 to sessions `/me` and the STT relay accept (since desktop 0.33.0) | Parley Cloud |
+| Open | Server: `/v1/chat/completions` answers 401 to sessions `/me` and the STT relay accept (since desktop 0.33.0); re-check now that hosted polish goes through the `polish` task route | Parley Cloud |
+| Done | Hosted polish speaks the task API: `polish` v2 adds the `faithful` style and the `app` / `taiwan` params (v1 kept for older builds); Parley Cloud must import the regenerated registry | `ai/tasks/registry.ts`, `shared/ai-tasks/tasks.generated.json` |
 | Open | 2.1 Batch second opinion for the opening — waits on field data from the `opening` log lines | — |
 | Open | 2.2 Recognition bias from on-screen text | — |
 | Open | 3.2 Speak to edit | — |
