@@ -341,7 +341,11 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                         val live = folders ?: keptFolders
                         base.copy(
                             recordings = recordings,
-                            drafts = drafts.orEmpty(),
+                            // Drafts that didn't load this time keep what was
+                            // shown, as a failed load does (below): a blip must
+                            // not empty both draft sections or close a draft's
+                            // page.
+                            drafts = drafts ?: if (previous.scopeOrgId == scope) current.drafts else emptyList(),
                             folders = live,
                             folderFilter = LibraryFolders.reconcile(current.folderFilter, live),
                             error = null,

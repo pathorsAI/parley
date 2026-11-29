@@ -224,7 +224,9 @@ fun HomeScreen(
     // (`library/StartedDrafts.kt`). The demo's fixtures are always all there.
     val startedDraftIds by container.startedDrafts.ids.collectAsState()
     val drafts = remember(state.drafts, startedDraftIds) {
-        if (DemoMode.isActive) state.drafts else state.drafts.filterNot { it.id in startedDraftIds }
+        // Deleted on the desktop: the cloud lists the tombstone, not nothing.
+        val live = MeetingDraftSchedule.live(state.drafts)
+        if (DemoMode.isActive) live else live.filterNot { it.id in startedDraftIds }
     }
 
     // Reload whenever this screen comes back to the front: a meeting or an
