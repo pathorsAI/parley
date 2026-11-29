@@ -237,6 +237,18 @@ fun MeetingScreen(
 
     LaunchedEffect(session) { if (session != null) awaitingSession = false }
 
+    // A name or folder typed here for a meeting that never started (Back
+    // before Start), or whose meeting already ended, must not be saved onto
+    // the next one — which may start hours later from the tile or shortcut.
+    // A meeting still running or saving keeps them: it reads them at save.
+    val starting by rememberUpdatedState(wantsStart || awaitingSession)
+    DisposableEffect(Unit) {
+        onDispose {
+            val active = MeetingService.activeSession.value
+            if (!starting && (active == null || isSettled(active.state.value))) MeetingDraft.clear()
+        }
+    }
+
     LaunchedEffect(wantsStart, mic.granted) {
         if (!wantsStart) return@LaunchedEffect
         when {

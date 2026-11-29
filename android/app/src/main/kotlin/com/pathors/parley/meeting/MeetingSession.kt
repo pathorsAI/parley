@@ -1018,6 +1018,9 @@ class MeetingSession(
             val encoder = this.encoder
             val audio = encoder?.let { withContext(Dispatchers.IO) { finishEncoder(it) } }
             if (encoder == null || audio == null) {
+                // The meeting the name and folder were for is over: the next
+                // one must not be saved under them.
+                onChoicesSaved()
                 _state.value = MeetingState.Failed(
                     interruptedBy ?: MeetingFailure.ENCODER_UNAVAILABLE,
                     detail,
@@ -1043,6 +1046,7 @@ class MeetingSession(
                     )
                 )
             } catch (e: Throwable) {
+                onChoicesSaved()
                 _state.value = MeetingState.Failed(MeetingFailure.UPLOAD_FAILED, e.message)
                 return@withLock
             }
