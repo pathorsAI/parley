@@ -92,6 +92,10 @@ Account → Delete Account. The privacy policy has the full detail.
 
 Parley is Apache-2.0 licensed. Source: github.com/pathorsAI/parley
 
+## What's New — 1.42
+
+The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
+
 ## What's New — 1.41
 
 The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
