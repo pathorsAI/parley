@@ -272,15 +272,15 @@ struct FilingRow: View {
         VStack(alignment: .leading, spacing: 8) {
             // One line: the lead and the folder at the leading edge, the two
             // ways out at the trailing one. Where that does not fit (a long
-            // folder name, a small phone), the ways out drop to their own line,
-            // still at the trailing edge.
+            // folder name, a small phone), the ways out drop to their own line
+            // at the leading edge, under 建議放進.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     suggestionLead
                     Spacer(minLength: 12)
                     suggestionExits
                 }
-                VStack(alignment: .trailing, spacing: 4) {
+                VStack(alignment: .leading, spacing: 4) {
                     FlowLayout(spacing: 8, lineSpacing: 8) { suggestionLead }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     suggestionExits
