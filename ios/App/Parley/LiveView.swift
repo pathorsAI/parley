@@ -1297,6 +1297,9 @@ struct LiveView: View {
         recorder.meetingFolder = start.folder
         recorder.meetingContext = start.context
         recorder.meetingDraft = (start.draft, start.folderName)
+        // The draft's todos become the meeting's agenda, ticked during it and
+        // saved with the recording — as the demo path above already did.
+        recorder.agenda = start.draft.todos.map(AgendaItem.init)
         startingDraftId = start.draftId
         // Unstructured, as the record button's: `start` runs on through the
         // transcription handshake, which must not be cancelled by the next

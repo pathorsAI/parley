@@ -209,7 +209,9 @@ final class MeetingUploader {
             namedByUser = try container.decodeIfPresent(Bool.self, forKey: .namedByUser) ?? false
             filedByUser = try container.decodeIfPresent(Bool.self, forKey: .filedByUser) ?? false
             meetingContext = try container.decodeIfPresent(String.self, forKey: .meetingContext)
-            agenda = try container.decodeIfPresent([AgendaItem].self, forKey: .agenda)
+            // `try?`, like `multipart`: an agenda this build cannot read is
+            // dropped rather than costing the whole manifest, and the meeting.
+            agenda = (try? container.decodeIfPresent([AgendaItem].self, forKey: .agenda)) ?? nil
             // `try?`: a state this build cannot read restarts the upload rather
             // than losing the recording to a decoding error.
             multipart = (try? container.decodeIfPresent(
