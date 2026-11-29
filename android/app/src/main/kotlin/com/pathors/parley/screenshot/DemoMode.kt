@@ -1095,8 +1095,10 @@ object DemoMode {
 
     /**
      * What the filing pass proposes for the live script: a name that says who
-     * and what, the Renewals folder with its reason, and a new folder as the
-     * runner-up for the second chip.
+     * and what, the Renewals folder with its reason, and a runner-up from the
+     * user's own folders — what the shared filing prompt asks for
+     * (`shared/prompts/filing.json`): a new folder only when none fits, so
+     * never beside a good fit.
      */
     fun filingSuggestion(locale: Locale = Locale.getDefault()): FilingSuggestion = FilingSuggestion(
         title = t(locale, "Northwind renewal — seat count and price hold", "北風工業續約：席次與鎖價"),
@@ -1111,9 +1113,13 @@ object DemoMode {
                 ),
             ),
             FilingFolderSuggestion(
-                folderId = null,
-                name = t(locale, "Northwind", "北風工業"),
-                reason = t(locale, "Every call with this customer in one place.", "這個客戶的所有通話放在一起。"),
+                folderId = NEW_BUSINESS_FOLDER_ID,
+                name = t(locale, "New business", "新客戶"),
+                reason = t(
+                    locale,
+                    "Pricing for a larger seat tier, the way a new deal is scoped.",
+                    "談到更高席次的報價，像新案的範圍評估。",
+                ),
             ),
         ),
     )

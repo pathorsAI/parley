@@ -209,8 +209,9 @@ class DemoModeTest {
     /**
      * The `settled` and `adjust` frames: an offer worth capturing — a real name,
      * an existing folder first (so the one-tap accept files somewhere the user
-     * knows) and one new folder as the runner-up — over the clock name it
-     * replaces, in both languages.
+     * knows) and a runner-up that is one too — the shared prompt offers a new
+     * folder only when none fits — over the clock name it replaces, in both
+     * languages.
      */
     @Test
     fun `the filing suggestion files into a folder the picker knows`() {
@@ -219,7 +220,7 @@ class DemoModeTest {
             val pickerIds = DemoMode.pickerFolders(locale).map { it.id }
             assertTrue(suggestion.title.isNotBlank())
             assertTrue(suggestion.folders.first().folderId in pickerIds)
-            assertEquals("at most one new folder", 1, suggestion.folders.count { it.folderId == null })
+            assertTrue("every chip a folder the picker knows", suggestion.folders.all { it.folderId in pickerIds })
             assertTrue(suggestion.folders.all { it.reason.isNotBlank() })
             assertNotEquals(suggestion.title, DemoMode.settledTitle(locale))
         }
