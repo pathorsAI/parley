@@ -69,9 +69,13 @@ com.pathors.parley
     HandoffText.kt       the analysis prompt for "Share to AI" / "Copy with analysis
                          prompt", and the chooser callback that ticks the checklist
     LibraryIcons.kt      folder / new folder / tray / group glyphs (not in core icons)
-    AccountSheet.kt      identity (initial, name, email, organizations and roles),
-                         usage, default save location, sync, storage,
-                         appearance, language, about, sign out, delete account
+    AccountSheet.kt      Settings as a sheet: the account row (its Account page:
+                         organizations and roles, usage, sign out, delete
+                         account), 錄音 (save location, auto-analysis, audio on
+                         the phone, sync), 一般 (dictionary, appearance,
+                         language), 支援 (report, crash reports, onboarding,
+                         links, version)
+    SettingsComponents.kt the settings grammar: grouped cards, rows, dividers
     MeetingScreen.kt     permission gate, live transcript, waveform, mic/storage status, stop
     LiveWaveform.kt      the scrolling level history under the timer (iOS WaveformView)
     WhatsNewSheet.kt     the What's New bottom sheet and its host on the library
