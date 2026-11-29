@@ -19,6 +19,7 @@ import {
   POLISH_TIMEOUT_MS,
   polishTranscript,
   polishTranscriptOutcome,
+  resetHostedPolishVersion,
   resetHostedReasoningEffort,
 } from "./polish";
 
@@ -85,6 +86,7 @@ const hang: FetchImpl = (_input, init) =>
 beforeEach(() => {
   vi.clearAllMocks();
   resetHostedReasoningEffort();
+  resetHostedPolishVersion();
   cloud.token = "test-token";
 });
 
@@ -140,6 +142,54 @@ describe("a hosted polish refused with 401", () => {
       text: POLISHED,
       outcome: "polished",
     });
+  });
+});
+
+describe("a Parley Cloud that has not imported polish v2", () => {
+  const notFound = () => new Response(JSON.stringify({ error: "unknown task version" }), { status: 404 });
+  const sent = (spy: ReturnType<typeof webkitFetch>, i: number) =>
+    JSON.parse(String(spy.mock.calls[i][1]?.body)).parley_task;
+
+  it("asks again as v1 and still polishes", async () => {
+    const fetchSpy = webkitFetch(async (_input, init) =>
+      JSON.parse(String(init?.body)).parley_task.version === 2 ? notFound() : completion(POLISHED),
+    );
+    const faithful = { ...settings, voiceTypingPolishStyle: "faithful" } as Settings;
+    await expect(
+      polishTranscriptOutcome({ raw: RAW, settings: faithful, appContext: "email", fieldContext: "Dear Sam," }),
+    ).resolves.toEqual({ text: POLISHED, outcome: "polished" });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(sent(fetchSpy, 0).version).toBe(2);
+    // v1 has only tidy and concise, and none of v2's context.
+    expect(sent(fetchSpy, 1)).toEqual({
+      version: 1,
+      params: { style: "tidy" },
+      slots: { terms: [], speakerTerms: [], customInstructions: "" },
+    });
+    expect(log.info).toHaveBeenCalledWith(
+      "voice-typing: polished",
+      expect.objectContaining({ taskVersion: 1, contextChars: 0 }),
+    );
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("goes straight to v1 for the rest of the run", async () => {
+    const fetchSpy = webkitFetch(async (_input, init) =>
+      JSON.parse(String(init?.body)).parley_task.version === 2 ? notFound() : completion(POLISHED),
+    );
+    await polishTranscriptOutcome({ raw: RAW, settings });
+    await polishTranscriptOutcome({ raw: RAW, settings });
+    expect(fetchSpy.mock.calls.map((_, i) => sent(fetchSpy, i).version)).toEqual([2, 1, 1]);
+  });
+
+  it("does not retry a v1 that is refused too", async () => {
+    const fetchSpy = webkitFetch(async () => notFound());
+    await expect(polishTranscriptOutcome({ raw: RAW, settings })).resolves.toEqual({
+      text: null,
+      outcome: "failed",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -3,7 +3,7 @@ import { getModel, getProviderOptions } from "../ai/provider";
 import { hasProviderKey } from "../ai/settings";
 import { logAiError } from "../ai/errors";
 import { log } from "../log";
-import { aiTask } from "../ai/tasks/catalog";
+import { aiTask, type AiTaskRequest } from "../ai/tasks/catalog";
 import type { Settings, VoiceTypingPolishStyle } from "../types";
 import { isSingleClause } from "./punctuation";
 import { APP_CONTEXT_LINES, type AppCategory } from "./appContext";
@@ -644,7 +644,7 @@ export async function polishTranscriptOutcome(opts: {
     polishSlots(protectedTerms, speakerTerms, customInstructions, fieldContext),
   );
   try {
-    const { result, effort } = await requestPolish({
+    const { result, effort, task: sent } = await requestPolish({
       settings,
       style,
       task,
@@ -668,7 +668,9 @@ export async function polishTranscriptOutcome(opts: {
       result,
       style,
       appContext,
-      contextChars: task.slots.fieldContext?.length ?? 0,
+      // What the cloud actually saw: a v1 fallback carries no field context.
+      contextChars: sent.slots.fieldContext?.length ?? 0,
+      taskVersion: sent.version,
       effort,
       ms: Math.round(performance.now() - startedAt),
     });
@@ -702,8 +704,10 @@ async function requestPolish(req: {
   raw: string;
   abortSignal: AbortSignal;
   startedAt: number;
-}): Promise<{ result: PolishAnswer; effort: string | undefined }> {
-  const { settings, style, task, system, raw, abortSignal, startedAt } = req;
+}): Promise<{ result: PolishAnswer; effort: string | undefined; task: AiTaskRequest }> {
+  const { settings, style, system, raw, abortSignal, startedAt } = req;
+  const hosted = settings.llmProviders.realtime === "parley";
+  let task = hosted && hostedPolishV2Missing ? polishV1Task(req.task) : req.task;
   let effort = hostedReasoningEffort(settings);
   for (;;) {
     try {
@@ -724,8 +728,16 @@ async function requestPolish(req: {
         maxRetries: 0,
         abortSignal,
       });
-      return { result, effort };
+      return { result, effort, task };
     } catch (error) {
+      if (hosted && task.version > 1 && !abortSignal.aborted && missingTaskVersion(error)) {
+        hostedPolishV2Missing = true;
+        log.info("voice-typing: Parley Cloud has no polish v" + task.version + "; asking as v1", {
+          ms: Math.round(performance.now() - startedAt),
+        });
+        task = polishV1Task(task);
+        continue;
+      }
       if (!effort || abortSignal.aborted || !refusesReasoningEffort(error)) throw error;
       log.info("voice-typing: polish backend refused reasoning_effort; asking without it", {
         effort,
@@ -745,10 +757,12 @@ function judgePolish(a: {
   appContext: AppCategory | null;
   /** How much field context the prompt carried (its length, never the text). */
   contextChars: number;
+  /** The `polish` task version that answered (hosted v1 fallback included). */
+  taskVersion: number;
   effort: string | undefined;
   ms: number;
 }): { text: string | null; outcome: PolishOutcome } {
-  const { raw, result, style, appContext, contextChars, effort, ms } = a;
+  const { raw, result, style, appContext, contextChars, taskVersion, effort, ms } = a;
   const rawChars = raw.trim().length;
   const polished = result.text.trim();
   const answer = { ...answerMeta(result), effort: effort ?? null };
@@ -764,6 +778,7 @@ function judgePolish(a: {
       outcome: verdict,
       style,
       contextChars,
+      taskVersion,
       ...answer,
     });
     return { text: null, outcome: verdict };
@@ -776,6 +791,7 @@ function judgePolish(a: {
     // The category only, never which app.
     app: appContext,
     contextChars,
+    taskVersion,
     ...answer,
   });
   return { text: polished, outcome: "polished" };
@@ -875,6 +891,41 @@ function authErrorCode(error: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Set once Parley Cloud answers a polish v2 request with 404: it has not
+ * imported the v2 registry yet. Every later hosted polish in this run goes
+ * out as v1 straight away instead of paying the refused round trip first. A
+ * restart asks for v2 again, so the client picks it up once the cloud has it.
+ */
+let hostedPolishV2Missing = false;
+
+/** Test hook: forget a v2 404 seen earlier. */
+export function resetHostedPolishVersion(): void {
+  hostedPolishV2Missing = false;
+}
+
+/**
+ * The same polish as the v1 task, which every Parley Cloud has: the style
+ * (`faithful`, which v1 lacks, goes as `tidy`) and the user's terms and
+ * instructions. Without v2's prompt variants it loses the app hint, the
+ * Taiwan usage line and the field context — still a polish rather than none.
+ */
+export function polishV1Task(task: AiTaskRequest): AiTaskRequest {
+  const { terms = [], speakerTerms = [], customInstructions = "" } = task.slots;
+  return {
+    id: task.id,
+    version: 1,
+    params: { style: task.params.style === "concise" ? "concise" : "tidy" },
+    slots: { terms, speakerTerms, customInstructions },
+  };
+}
+
+/** A 404 from the task route: the cloud has no such task version (the route
+ *  itself exists — an unauthenticated request there gets a 401). */
+function missingTaskVersion(error: unknown): boolean {
+  return APICallError.isInstance(error) && error.statusCode === 404;
 }
 
 /** A 400 whose body names the reasoning effort: the backend will not take
