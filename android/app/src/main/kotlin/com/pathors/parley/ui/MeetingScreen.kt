@@ -125,7 +125,9 @@ import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.library.FolderDirectory
 import com.pathors.parley.library.FolderScope
 import com.pathors.parley.library.SaveDestination
+import com.pathors.parley.meeting.AgendaItem
 import com.pathors.parley.meeting.ChosenFolder
+import com.pathors.parley.meeting.DraftSnapshot
 import com.pathors.parley.meeting.EndedMeeting
 import com.pathors.parley.meeting.EndedMeetings
 import com.pathors.parley.meeting.LiveMeeting
@@ -274,7 +276,12 @@ fun MeetingScreen(
             blocked = mic.blocked,
             onRequest = mic.onRequest,
             onOpenSettings = mic.onOpenSettings,
-            onCancel = { wantsStart = false },
+            onCancel = {
+                wantsStart = false
+                // A draft's start that will not happen: its name, folder and
+                // context are not the next meeting's.
+                MeetingDraft.dropDraft()
+            },
         )
         return
     }
@@ -328,8 +335,14 @@ private fun DemoMeetingScreen() {
     val context = LocalContext.current
     val navigation by DemoMode.navigation.collectAsState()
     val scenario = navigation?.scenario ?: DemoMode.MeetingScenario.LIVE
-    LaunchedEffect(scenario) {
-        if (scenario == DemoMode.MeetingScenario.IDLE) MeetingDraft.clear() else MeetingDraft.seed(DemoMode.liveChoices())
+    // Keyed on the request, not only its scenario: a second draft started in
+    // the demo is a new request with the same scenario and other choices.
+    LaunchedEffect(navigation) {
+        when (scenario) {
+            DemoMode.MeetingScenario.IDLE -> MeetingDraft.clear()
+            DemoMode.MeetingScenario.DRAFT -> MeetingDraft.seed(navigation?.draftChoices ?: DemoMode.draftChoices())
+            else -> MeetingDraft.seed(DemoMode.liveChoices())
+        }
     }
     val inactive = MeetingActions(onStart = {}, onStop = {}, onDiscard = {}, onTogglePause = {})
     if (scenario == DemoMode.MeetingScenario.IDLE) {
@@ -627,13 +640,80 @@ private fun MeetingHeading(segments: List<TranscriptSegment>, dayMs: Long, folde
             )
             TranscriptCopy(segments)
         }
+        // One line: the day and the folder at the start and, for a meeting
+        // started from a draft, a link to the draft at the far end. The link
+        // is measured first and never shrinks; the folder chip gets what is
+        // left (a long folder name truncates) and the rest is empty space.
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DateChip(dayMs)
-            FolderChip(choices.folder, folders, onOpen = { focus.clearFocus() })
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                FolderChip(choices.folder, folders, onOpen = { focus.clearFocus() })
+            }
+            choices.draft?.let { snapshot ->
+                DraftLink(snapshot, agenda = choices.agenda, onOpen = { focus.clearFocus() })
+            }
         }
+    }
+}
+
+/**
+ * At the far end of the chip row, for a meeting started from a meeting draft
+ * only: the draft, read-only in a sheet ([MeetingDraftSheet]) — its context and
+ * agenda are what the meeting was prepared with, and the reason to look is
+ * usually mid-meeting. The agenda there is the meeting's [agenda], ticked as
+ * the meeting goes. Not a chip: primary-ink text with the document icon, like
+ * the app's other text links, at the chips' type and icon size.
+ *
+ * The screenshot demo's `record-draft` opens the sheet on arrival
+ * ([DemoMode.Navigation.draftSheet]).
+ */
+@Composable
+private fun DraftLink(snapshot: DraftSnapshot, agenda: List<AgendaItem>, onOpen: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val navigation by DemoMode.navigation.collectAsState()
+    LaunchedEffect(navigation?.serial) {
+        if (DemoMode.isActive && navigation?.draftSheet == true) open = true
+    }
+    val spoken = stringResource(R.string.meeting_view_draft)
+    Row(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clickable(role = Role.Button) {
+                onOpen()
+                open = true
+            }
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = LibraryIcons.Description,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.meeting_draft_chip),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+    if (open) {
+        MeetingDraftSheet(
+            draft = snapshot.draft,
+            folder = snapshot.folderName,
+            agenda = agenda,
+            onToggleAgenda = MeetingDraft::toggleAgendaItem,
+            onDismiss = { open = false },
+        )
     }
 }
 
