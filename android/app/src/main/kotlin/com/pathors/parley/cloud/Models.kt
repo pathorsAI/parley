@@ -1,7 +1,10 @@
 package com.pathors.parley.cloud
 
+import com.pathors.parley.kit.ActionOwners
 import com.pathors.parley.kit.FilingFolderSuggestion
 import com.pathors.parley.kit.FilingSuggestion
+import com.pathors.parley.kit.SpeakerLabel
+import com.pathors.parley.kit.SpeakerNames
 import com.pathors.parley.kit.TranscriptSegment
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -465,6 +468,94 @@ class RecordingMeta(val raw: JsonObject) {
     fun speakerName(segment: TranscriptSegmentDto): String? =
         speakerNames[speakerKey(segment)]?.takeIf { it.isNotEmpty() }
 
+    /** Speaker key → names the speaker had before a rename, most recent last (`speakerAliases`). */
+    val speakerAliases: Map<String, List<String>>
+        get() = (raw[SPEAKER_ALIASES] as? JsonObject)
+            ?.mapNotNull { (key, value) ->
+                val names = (value as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+                    ?: return@mapNotNull null
+                key to names
+            }
+            ?.toMap()
+            .orEmpty()
+
+    /** The speaker the user marked as themselves (`HistoryEntry.selfSpeaker`), or null. */
+    val selfSpeaker: String? get() = raw.stringOrNull(SELF_SPEAKER)?.takeIf { it.isNotEmpty() }
+
+    /** The transcript in ParleyKit's shape, for the pure rules (owners, delivery stats). */
+    val kitSegments: List<TranscriptSegment> get() = segments.map { it.toKitSegment() }
+
+    /** The speakers as [ActionOwners] reads them, labelled with [strings]. */
+    fun ownerSpeakers(strings: SpeakerLabel.Strings): ActionOwners.Speakers =
+        ActionOwners.Speakers(kitSegments, speakerNames, speakerAliases, selfSpeaker, strings)
+
+    /**
+     * A copy with each action item tied to its speaker (`ownerKey`) while the
+     * owner the model wrote still matches a speaker's name — the desktop's
+     * `withOwnerKeys`, iOS `stampActionOwnerKeys`. Run before a rename: once
+     * the speaker is renamed, an owner written as their old label no longer
+     * matches anyone. Items already keyed, or naming nobody who spoke, are left
+     * as they are. Returns this same instance when nothing was stamped.
+     */
+    fun withActionOwnerKeys(strings: SpeakerLabel.Strings): RecordingMeta {
+        val items = raw[ACTION_ITEMS] as? JsonArray ?: return this
+        val speakers = ownerSpeakers(strings)
+        val lines = ActionOwners.firstLines(speakers.segments)
+        var changed = false
+        val stamped = JsonArray(
+            items.map { element ->
+                val obj = element as? JsonObject ?: return@map element
+                if (!obj.stringOrNull("ownerKey").isNullOrEmpty()) return@map element
+                val owner = obj.stringOrNull("owner")?.trim()?.takeIf { it.isNotEmpty() } ?: return@map element
+                val key = ActionOwners.ownerSpeakerKey(ActionOwners.Owner(owner, null), lines, speakers)
+                    ?: return@map element
+                changed = true
+                JsonObject(obj + ("ownerKey" to JsonPrimitive(key)))
+            },
+        )
+        return if (changed) replacing(ACTION_ITEMS, stamped) else this
+    }
+
+    /**
+     * A copy with the speaker [key] named [name] — the desktop's
+     * `setSpeakerName`, iOS `RecordingMeta.setSpeakerName`: the name is
+     * trimmed, an empty one goes back to the default label, the name it
+     * replaces is kept in `speakerAliases`, and the action items are tied to
+     * their speakers first so 後續行動 follows the new name. Null when the name
+     * is the one the speaker already has.
+     */
+    fun withSpeakerName(key: String, name: String, strings: SpeakerLabel.Strings): RecordingMeta? {
+        val now = name.trim()
+        val previous = speakerNames[key]
+        if ((previous ?: "") == now) return null
+        val base = withActionOwnerKeys(strings)
+        val names = LinkedHashMap(base.speakerNames).apply { if (now.isEmpty()) remove(key) else put(key, now) }
+        val aliases = LinkedHashMap(base.speakerAliases)
+        val next = SpeakerNames.nextAliases(aliases[key], previous, now)
+        if (next.isEmpty()) aliases.remove(key) else aliases[key] = next
+        return base.replacingAll(
+            SPEAKER_NAMES to buildJsonObject { names.forEach { (k, v) -> put(k, v) } },
+            SPEAKER_ALIASES to buildJsonObject {
+                aliases.forEach { (k, v) -> putJsonArray(k) { v.forEach { add(JsonPrimitive(it)) } } }
+            },
+        )
+    }
+
+    /**
+     * A copy with [key] marked as the user (null clears the mark) — the
+     * desktop's `markSelfSpeaker`, iOS `markSelf`: when the mark changes, the
+     * tone read goes too, because it judged whoever was the user before. Null
+     * when the mark is already that.
+     */
+    fun withSelfSpeaker(key: String?): RecordingMeta? {
+        if (selfSpeaker == key) return null
+        return replacingAll(
+            SELF_SPEAKER to (key?.let(::JsonPrimitive) ?: JsonNull),
+            DELIVERY_ASSESSMENT to JsonNull,
+        )
+    }
+
     /**
      * What the meeting is about, in the user's words (`HistoryEntry.meetingContext`,
      * written on the desktop before or after a meeting). "" when there is none.
@@ -727,6 +818,9 @@ class RecordingMeta(val raw: JsonObject) {
         private const val BRIEF_FAILED = "briefFailed"
         private const val MEETING_KIND = "meetingKind"
         private const val DELIVERY_ASSESSMENT = "deliveryAssessment"
+        private const val SPEAKER_NAMES = "speakerNames"
+        private const val SPEAKER_ALIASES = "speakerAliases"
+        private const val SELF_SPEAKER = "selfSpeaker"
 
         /**
          * The `segments` array as every Parley client writes it.
@@ -770,6 +864,17 @@ fun TranscriptSegment.toDto(): TranscriptSegmentDto = TranscriptSegmentDto(
 )
 
 fun List<TranscriptSegment>.toDtos(): List<TranscriptSegmentDto> = map { it.toDto() }
+
+/** The other way: a stored segment in ParleyKit's shape. */
+fun TranscriptSegmentDto.toKitSegment(): TranscriptSegment = TranscriptSegment(
+    id = id,
+    source = source,
+    speaker = speaker,
+    text = text,
+    isFinal = isFinal,
+    startMs = startMs,
+    endMs = endMs,
+)
 
 // ── JsonObject readers ────────────────────────────────────────────────────────
 // Tolerant on purpose: a field the desktop wrote with an unexpected type must

@@ -519,6 +519,69 @@ class FilingSuggestionModel(
         is FolderTarget.New -> createFolder(target.name).id
     }
 
+    /**
+     * Name the recording with the offer's title now, and leave the folder half
+     * on offer — the result page's way, iOS `FilingSuggestionModel.applyTitle`
+     * (the desktop's `applySuggestedTitle`): the page shows one folder to
+     * confirm under a name that is already there, rather than a form.
+     *
+     * Only while the recording is still called what it was when the offer
+     * was made: a rename in the meantime (here, or on another device) is the
+     * user's answer, and the title is dropped. Either way the title half is
+     * answered. The folder half stays pending in the meta, title-less, so the
+     * desktop and a later visit offer the same folder and never a second name.
+     *
+     * @return whether the recording now has the proposed name.
+     */
+    suspend fun applyProposedTitle(): Boolean {
+        val target = this.target ?: return false
+        val current = _state.value
+        if (current.isWriting) return false
+        val title = current.proposedTitle ?: return false
+        val expected = current.currentTitle
+        val folders = current.suggestion?.folders.orEmpty()
+        _state.update { it.copy(isWriting = true) }
+        val renamed = try {
+            when (target) {
+                is FilingTarget.Cloud -> {
+                    var wrote = false
+                    cloud.editRecording(target.recordingId) { meta ->
+                        val pending = if (folders.isEmpty()) {
+                            meta.withFilingAnswered()
+                        } else {
+                            meta.withFilingSuggestion(FilingSuggestion(title = "", folders = folders))
+                        }
+                        if (meta.title == expected) {
+                            wrote = true
+                            pending.withTitle(title)
+                        } else {
+                            pending
+                        }
+                    }
+                    wrote
+                }
+                is FilingTarget.Sample -> {
+                    target.store.setTitle(title)
+                    true
+                }
+            }
+        } catch (e: CancellationException) {
+            _state.update { it.copy(isWriting = false) }
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
+        _state.update {
+            it.copy(
+                isWriting = false,
+                titleAnswered = true,
+                currentTitle = if (renamed) title else it.currentTitle,
+            )
+        }
+        if (target is FilingTarget.Sample && !_state.value.hasSomethingToOffer) target.store.answerSuggestion()
+        return renamed
+    }
+
     // ── declining ────────────────────────────────────────────────────────────
 
     /**
