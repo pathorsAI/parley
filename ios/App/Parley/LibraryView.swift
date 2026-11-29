@@ -1,6 +1,7 @@
 import ParleyKit
 import SwiftUI
 import UniformTypeIdentifiers
+import os
 
 /// Library — phone mirror of the desktop History window: personal + org
 /// scopes, one-level folders, and the same move semantics:
@@ -29,6 +30,11 @@ struct LibraryView: View {
     @State private var swipeGeometry = SwipeGeometry()
     @State private var recordings: [CloudRecordingSummary] = []
     @State private var folders: [CloudFolder] = []
+    /// The account's meeting drafts, read-only (#772). Personal: the cloud
+    /// keeps drafts per account, not per organization, so an org's scope
+    /// shows none. Empty when they could not be loaded — a draft list that
+    /// failed is not worth an error over the library.
+    @State private var drafts: [CloudMeetingDraft] = []
     @State private var loading = false
     @State private var error: String?
     @State private var busyId: String?
@@ -176,6 +182,14 @@ struct LibraryView: View {
                     }
                 case .recordings(let folder):
                     fullList(inFolder: folder != nil)
+                case .drafts:
+                    allDrafts
+                case .draft(let id):
+                    if let draft = drafts.first(where: { $0.id == id }) {
+                        MeetingDraftDetailView(
+                            draft: draft, folder: personalFolderName(draft.meetingFolderId),
+                            onStart: { startMeeting(from: draft) })
+                    }
                 }
             }
             .task(id: "\(scope ?? "personal")-\(app.signedIn)") { await load() }
@@ -216,6 +230,14 @@ struct LibraryView: View {
                 // `-ParleyDemoRoute library-org` switches to the demo org.
                 .onChange(of: demo.showOrg, initial: true) { _, show in
                     if show { scope = ScreenshotDemo.orgs.first?.id }
+                }
+                // `-ParleyDemoRoute draft` (or `draft-short`) opens a demo draft's page.
+                .onChange(of: demo.showDraft, initial: true) { _, show in
+                    guard show, let first = ScreenshotDemo.drafts.first(where: { $0.id == demo.draftID })
+                    else { return }
+                    drafts = ScreenshotDemo.drafts
+                    folders = ScreenshotDemo.folders
+                    if !path.contains(.draft(first.id)) { path.append(.draft(first.id)) }
                 }
                 // `-ParleyDemoRoute library-folder-empty` lands on an empty folder.
                 .onChange(of: demo.showFolder, initial: true) { _, folder in
@@ -346,8 +368,9 @@ struct LibraryView: View {
     private static let recentCount = 4
 
     /// What Meetings opens on: the desktop's 總覽 — the light bars behind the
-    /// top of the page, the getting-started list, the folders as cards in one sideways
-    /// row, and the four newest recordings. Everything else in the library is
+    /// top of the page, the getting-started list, the meeting drafts (personal
+    /// scope only, read-only), the folders as cards in one sideways row, and
+    /// the four newest recordings. Everything else in the library is
     /// one tap away on the full list (`fullList`), pushed by See all or a
     /// folder card, which is the list this tab used to open on, unchanged.
     ///
@@ -369,7 +392,18 @@ struct LibraryView: View {
                             .padding(.horizontal, 20)
                             .id(Self.checklistID)
                     }
+                    // 即將開始的會議 → 資料夾 → 會議草稿 → 最近錄音.
+                    if scope == nil, hasDrafts(.startingSoon) {
+                        draftSection(.startingSoon)
+                            .padding(.horizontal, 20)
+                    }
                     foldersSection
+                    if scope == nil, hasDrafts(.later) {
+                        draftSection(.later, limit: Self.recentCount) {
+                            path.append(.drafts)
+                        }
+                            .padding(.horizontal, 20)
+                    }
                     recentSection
                         .padding(.horizontal, 20)
                 }
@@ -404,6 +438,88 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 20)
         }
+    }
+
+    /// 即將開始的會議 (above the folders) or 會議草稿 (under them): the
+    /// meetings the desktop prepared, each opening a read-only page. Nothing
+    /// at all when the part has no drafts.
+    /// 會議草稿 shows as many rows as 最近錄音 (`recentCount`); the rest are a
+    /// 查看全部 away.
+    private func draftSection(
+        _ part: OverviewDraftSections<NavigationLinkRow>.Part, limit: Int? = nil,
+        seeAll: (() -> Void)? = nil, showsHeading: Bool = true
+    ) -> some View {
+        OverviewDraftSections(
+            drafts: shownDrafts, part: part, limit: limit, seeAll: seeAll,
+            showsHeading: showsHeading, folderName: personalFolderName
+        ) { draft, row in
+            // 開始 on the row only where the meeting is about to happen; a
+            // later draft is started from its page.
+            NavigationLinkRow(
+                id: draft.id, row: row,
+                onStart: part == .startingSoon ? { startMeeting(from: draft) } : nil)
+        }
+    }
+
+    /// The drafts the overview lists: all of them but those a meeting was
+    /// started from on this phone, which the phone hides because it cannot
+    /// delete them (`TabRouter.startedDraftIDs`).
+    private var shownDrafts: [CloudMeetingDraft] {
+        drafts.filter { !router.startedDraftIDs.contains($0.id) }
+    }
+
+    /// A draft's 開始: the desktop's `startDraft`. The draft's title, folder
+    /// and context go to the Record tab, which starts the meeting — or, with
+    /// one already going, only comes up (`LiveView.takeDraftStart`). The
+    /// folder carries over only when it is one of the personal folders, as
+    /// the record screen's picker would have offered it.
+    private func startMeeting(from draft: CloudMeetingDraft) {
+        let folder = draft.meetingFolderId.flatMap { id in
+            folders.first { $0.id == id && $0.orgId == nil }
+        }
+        let chosen = folder.flatMap { f in
+            SaveDestination(.folder(id: f.id, orgId: nil)).map {
+                MeetingRecorder.ChosenFolder(destination: $0, label: f.name)
+            }
+        }
+        // Off the draft's page, so coming back to the Library does not land
+        // on the page of a draft that is now hidden.
+        path.removeAll { $0 == .draft(draft.id) }
+        router.startDraft(
+            DraftStart(
+                draftId: draft.id,
+                title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
+                folder: scope == nil ? chosen : nil,
+                context: draft.meetingContext,
+                draft: draft,
+                folderName: personalFolderName(draft.meetingFolderId)))
+    }
+
+    /// 會議草稿's 查看全部: every draft that is not starting soon, soonest first.
+    private var allDrafts: some View {
+        ScrollView {
+            draftSection(.later, showsHeading: false)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 32)
+        }
+        .navigationTitle(Text("Meeting drafts"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Whether a draft section has anything, so an empty one leaves no gap.
+    /// Read when the overview renders; the section itself re-splits every
+    /// 30 s, so a draft crossing into the hour moves at the next render.
+    private func hasDrafts(_ part: OverviewDraftSections<NavigationLinkRow>.Part) -> Bool {
+        let split = MeetingDraftSchedule.split(shownDrafts, now: Date().timeIntervalSince1970 * 1000)
+        return part == .startingSoon ? !split.startingSoon.isEmpty : !split.later.isEmpty
+    }
+
+    /// A personal folder's name, for a draft's folder. The overview's folders
+    /// are the personal ones whenever drafts are shown.
+    private func personalFolderName(_ id: String?) -> String? {
+        guard scope == nil, let id else { return nil }
+        return folders.first { $0.id == id }?.name
     }
 
     /// 資料夾: a "new folder" card, then a card per folder in the scope, in one
@@ -1520,6 +1636,7 @@ struct LibraryView: View {
                 // Each scope its own fixtures, as the cloud would answer.
                 recordings = scope == nil ? ScreenshotDemo.libraryRecordings : ScreenshotDemo.orgRecordings
                 folders = scope == nil ? ScreenshotDemo.folders : ScreenshotDemo.orgFolders
+                drafts = ScreenshotDemo.drafts
                 loading = false
                 return
             }
@@ -1535,8 +1652,16 @@ struct LibraryView: View {
             } else {
                 async let r = app.cloud.listRecordings()
                 async let f = app.cloud.listFolders()
+                async let d = loadDrafts()
                 recordings = try await r
                 folders = try await f.filter { $0.orgId == nil }
+                if let loaded = await d {
+                    drafts = loaded
+                    // Hidden drafts the cloud no longer lists are forgotten.
+                    router.pruneStartedDrafts(keeping: Set(loaded.map(\.id)))
+                } else {
+                    drafts = []
+                }
                 // Before `personalLoaded` flips, so an existing user's library
                 // has dismissed the checklist before it could be drawn.
                 gettingStarted.noteLibraryLoaded(recordingCount: recordings.count)
@@ -1551,6 +1676,23 @@ struct LibraryView: View {
             self.error = String(localized: "Couldn't load — offline or the server isn't responding")
         }
         loading = false
+    }
+
+    private static let draftLog = Logger(subsystem: ParleyLog.subsystem, category: "drafts")
+
+    /// The account's drafts, or nil when they could not be loaded: a failure
+    /// is logged (its status, never a draft's content) and the overview goes
+    /// on without the two sections.
+    private func loadDrafts() async -> [CloudMeetingDraft]? {
+        do {
+            return try await app.cloud.listDrafts()
+        } catch let e as CloudError {
+            Self.draftLog.error("drafts: load failed, status \(e.status, privacy: .public)")
+        } catch {
+            Self.draftLog.error(
+                "drafts: load failed, \(String(describing: type(of: error)), privacy: .public)")
+        }
+        return nil
     }
 
     /// The picker's confirm. Throws back to the sheet, which keeps itself up
@@ -1846,6 +1988,10 @@ private enum LibraryRoute: Hashable {
     /// only where it was opened.
     case recordings(folder: String?)
     case recording(OpenedRecording)
+    /// A meeting draft's read-only page, by id.
+    case draft(String)
+    /// Every 會議草稿, from the overview's 查看全部.
+    case drafts
 
     var isFullList: Bool {
         if case .recordings = self { return true }
@@ -2196,6 +2342,23 @@ private struct RecordingCard: View {
             .environmentObject(TabRouter())
     }
 #endif
+
+/// A draft row that opens the draft's read-only page — with, on 即將開始的會議,
+/// a 開始 at its trailing edge for a quick start: beside the link, not inside
+/// it, so a tap on 開始 never also opens the page.
+private struct NavigationLinkRow: View {
+    let id: String
+    let row: DraftRow
+    let onStart: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            NavigationLink(value: LibraryRoute.draft(id)) { row }
+                .buttonStyle(.plain)
+            if let onStart { DraftStartButton(action: onStart) }
+        }
+    }
+}
 
 /// `LibraryView`'s split confirmation: the same `.confirmationDialog` style
 /// the library uses for its other questions, with a plain (not destructive)

@@ -66,6 +66,18 @@ struct LiveView: View {
     /// written on iOS 18, which can report scroll geometry; on 17 it stays
     /// false and the way back is the "Latest" control alone.
     @State private var transcriptAtBottom = false
+    /// The 查看會議草稿 sheet is up.
+    @State private var showingDraft = false
+    #if DEBUG
+        /// `record-draft` opens the sheet once, on launch — never again when the
+        /// record screen comes back, e.g. after 開始 on a draft in the Library.
+        @State private var demoOpenedDraft = false
+    #endif
+    /// The last `TabRouter.draftStartRequest` acted on.
+    @State private var handledDraftStart = 0
+    /// The draft the meeting now starting was started from, until the
+    /// microphone is open (then the draft is hidden) or the start fails.
+    @State private var startingDraftId: String?
 
     var body: some View {
         NavigationStack {
@@ -99,6 +111,18 @@ struct LiveView: View {
             // `.onReceive` covers a warm one, where it already does.
             .onAppear { takeQuickRecord() }
             .onReceive(QuickRecordInbox.shared.$requestedAt) { if $0 != nil { takeQuickRecord() } }
+            // A meeting draft's 開始, from the Library (`TabRouter.startDraft`).
+            .task(id: router.draftStartRequest) { takeDraftStart() }
+            .onChange(of: recorder.phase) {
+                guard let id = startingDraftId else { return }
+                switch recorder.phase {
+                case .recording:
+                    router.markDraftStarted(id)
+                    startingDraftId = nil
+                case .starting: break
+                default: startingDraftId = nil
+                }
+            }
             // Coming back from Settings is the moment a refused microphone may
             // have been turned on; checking here is what takes the "Open
             // Settings" button down without asking for another tap on record.
@@ -158,6 +182,14 @@ struct LiveView: View {
                 .task {
                     ScreenshotDemo.seedRecordScreen(recorder)
                     if recorder.isInMeeting { await loadFolders() }
+                    // `record-draft` opens the draft sheet with nobody tapping.
+                    if ScreenshotDemo.shared.showDraftMeeting, !demoOpenedDraft,
+                        recorder.meetingDraft != nil
+                    {
+                        demoOpenedDraft = true
+                        try? await Task.sleep(for: .milliseconds(800))
+                        showingDraft = true
+                    }
                 }
             #endif
         }
@@ -503,6 +535,7 @@ struct LiveView: View {
             // Room for the copy button, so a long name never runs under it.
             .padding(.trailing, 36)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // On the name's own line, centred on it.
             .overlay(alignment: .trailing) {
                 copyButton
                     .font(.parley.body)
@@ -511,10 +544,30 @@ struct LiveView: View {
                     .contentShape(Rectangle())
                     .offset(x: 8)
             }
+            // The date and the folder as chips, and — for a meeting started
+            // from a draft — the draft as a link at the row's far end, all on
+            // one centre line.
             HStack(spacing: 8) {
                 dateChip
                 folderChip
                 Spacer(minLength: 0)
+                if recorder.meetingDraft != nil { draftLink }
+            }
+        }
+        .sheet(isPresented: $showingDraft) {
+            if let meetingDraft = recorder.meetingDraft {
+                NavigationStack {
+                    // The agenda is the meeting's, tickable; the rest is the draft.
+                    MeetingDraftDetailView(
+                        draft: meetingDraft.draft, folder: meetingDraft.folder,
+                        agenda: $recorder.agenda)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showingDraft = false }
+                            }
+                        }
+                }
+                .presentationDetents([.medium, .large])
             }
         }
         .padding(.horizontal, 20)
@@ -581,6 +634,33 @@ struct LiveView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: label ?? String(localized: "Add to folder")))
         .accessibilityHint(Text("Choose a folder"))
+    }
+
+    /// 會議草稿: the draft this meeting was started from, read-only in a
+    /// sheet — what was prepared for it, at hand while it runs. A blue link
+    /// rather than a chip: it opens something, it does not describe the
+    /// recording.
+    private var draftLink: some View {
+        Button {
+            titleFocused = false
+            showingDraft = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "doc.text")
+                    .font(.parley.caption2)
+                    .accessibilityHidden(true)
+                Text("Meeting draft")
+                    .font(.parley.caption)
+                    .lineLimit(1)
+            }
+            // A long folder name gives way, not this.
+            .fixedSize()
+            .foregroundStyle(Theme.primary)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("View meeting draft"))
     }
 
     /// The chip's words: the pick, else the default destination when it is
@@ -1180,6 +1260,50 @@ struct LiveView: View {
     private func takeQuickRecord() {
         guard QuickRecordInbox.shared.take() else { return }
         guard !recorder.isBusy, !recorder.isInMeeting, app.hasAccount else { return }
+        Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey)) }
+    }
+
+    /// Start the meeting a draft's 開始 asked for, as the desktop's
+    /// `startDraft` does: the draft's name, folder and context become this
+    /// meeting's, then the meeting starts the way the record button starts
+    /// one. With a meeting already going (or wrapping up) nothing starts —
+    /// the tab switch has already brought that meeting up, which is all the
+    /// desktop does either — and the draft stays on the Library.
+    ///
+    /// The draft is hidden on this phone once the meeting is underway, never
+    /// deleted: the phone only reads drafts. A start that did not get going
+    /// (the microphone refused) leaves it listed, to be tried again.
+    private func takeDraftStart() {
+        guard router.draftStartRequest != handledDraftStart else { return }
+        handledDraftStart = router.draftStartRequest
+        guard let start = router.draftStart,
+            !recorder.isBusy, !recorder.isInMeeting, app.hasAccount
+        else { return }
+        #if DEBUG
+            // The demo has no microphone and no network: stand the meeting up
+            // as the record routes do, under the draft's name and folder.
+            if ScreenshotDemo.servesFixtures {
+                recorder.seedDemo(
+                    segments: [], status: String(localized: "Transcribing live"),
+                    title: start.title, folder: start.folder)
+                recorder.meetingContext = start.context
+                recorder.meetingDraft = (start.draft, start.folderName)
+                recorder.agenda = start.draft.todos.map(AgendaItem.init)
+                router.markDraftStarted(start.draftId)
+                return
+            }
+        #endif
+        recorder.meetingTitle = start.title
+        recorder.meetingFolder = start.folder
+        recorder.meetingContext = start.context
+        recorder.meetingDraft = (start.draft, start.folderName)
+        // The draft's todos become the meeting's agenda, ticked during it and
+        // saved with the recording — as the demo path above already did.
+        recorder.agenda = start.draft.todos.map(AgendaItem.init)
+        startingDraftId = start.draftId
+        // Unstructured, as the record button's: `start` runs on through the
+        // transcription handshake, which must not be cancelled by the next
+        // request re-keying the task above.
         Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey)) }
     }
 
