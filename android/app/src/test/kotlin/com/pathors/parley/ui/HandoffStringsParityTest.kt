@@ -44,8 +44,10 @@ class HandoffStringsParityTest {
         "handoff_speakers" to "Speakers: %@",
         "handoff_transcript_header" to "--- Transcript ---",
         "handoff_line" to "%1\$@: %2\$@",
-        "transcript_share_to_ai" to "Share to AI (with analysis prompt)",
-        "transcript_copy_with_prompt" to "Copy with analysis prompt",
+        // iOS #781 reworked its result page (report, filing card, guide bar) and
+        // dropped "Share to AI (with analysis prompt)", "Copy with analysis prompt",
+        // and some of the summary, filing-card and guide sentences listed here
+        // before; Android keeps its own copy of those until it ports that page.
         "getting_started_title" to "Do one lap, five minutes",
         "getting_started_not_now" to "Not now",
         "getting_started_recorded" to "Record your first meeting",
@@ -129,26 +131,17 @@ class HandoffStringsParityTest {
         "detail_no_transcript" to "This recording has no transcript.",
         "detail_load_failed_title" to "Couldn't load",
         "recording_untitled" to "Untitled recording",
-        "summary_speakers" to "Speakers",
         "summary_empty" to "No summary yet.",
         "summary_generate" to "Generate a summary with AI",
         "summary_done" to "Done",
-        "summary_go_to" to "Go to %@ in the transcript",
         "transcript_highlight" to "Highlight: %@",
         "transcript_two_x_zone" to "Playback speed",
         "transcript_two_x_hint" to "Hold for 2×",
         "transcript_search" to "Search transcript",
         // The filing card v2 (iOS #450) and the folder picker's suggested section.
-        "filing_heading" to "Suggestion",
-        "filing_skip" to "Skip suggestion",
         "filing_write_failed" to "That didn't save. Try again.",
-        "filing_was" to "Was: %@",
-        "filing_renamed" to "Renamed",
         "filing_save" to "Save",
-        "filing_choose_another" to "Choose another…",
         "filing_new_folder" to "New folder",
-        "filing_existing_folder" to "Existing folder",
-        "filing_edit_title" to "Edit the title",
         "filing_title" to "Title",
         "folder_picker_suggested" to "Suggested",
         // The folder picker's sections and its select-then-confirm header (iOS #667).
@@ -175,8 +168,6 @@ class HandoffStringsParityTest {
         "retranscribe_budget_spent" to "This recording has been re-transcribed as many times as allowed.",
         // The guided lap's guide bar and done card (iOS #450 GuideBar).
         "guide_file_title" to "1 / 3 · See what Parley did for you",
-        "guide_file_body" to "Every recording gets a name and a suggested folder when it's done. You can change the " +
-            "title or pick your own folder, then tap Save.",
         "guide_show_me" to "Show me",
         "guide_choose_folder" to "Choose a folder",
         "guide_filed" to "Filed. Every recording will get a suggestion like this.",
@@ -184,7 +175,6 @@ class HandoffStringsParityTest {
         "guide_renamed_filed_in" to "Renamed and filed in “%@”. Every recording will do this from now on.",
         "guide_replay_title" to "2 / 3 · Replay",
         "guide_replay_body" to "Tap any line and the audio jumps to that moment. Try it.",
-        "guide_open_transcript" to "Open the transcript",
         "guide_replay_confirmed" to "That's it. Search finds any word you remember.",
         "guide_share_title" to "3 / 3 · Hand it to your AI",
         "guide_share_body" to "Share it, paste it, and ask:",

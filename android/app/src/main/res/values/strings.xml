@@ -395,7 +395,7 @@
     <string name="getting_started_not_now">Not now</string>
     <string name="getting_started_done">Done</string>
     <string name="getting_started_recorded">Record your first meeting</string>
-    <string name="getting_started_filed">Put it in a folder</string>
+    <string name="getting_started_filed">Move to folder</string>
     <string name="getting_started_replayed">Replay: tap a line to jump</string>
     <string name="getting_started_shared">Share it with your AI</string>
     <string name="onboarding_rerun">Re-run onboarding</string>

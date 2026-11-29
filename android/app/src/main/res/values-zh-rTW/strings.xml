@@ -385,7 +385,7 @@
     <string name="getting_started_not_now">不用了</string>
     <string name="getting_started_done">完成</string>
     <string name="getting_started_recorded">錄第一段</string>
-    <string name="getting_started_filed">放進一個資料夾</string>
+    <string name="getting_started_filed">放進資料夾</string>
     <string name="getting_started_replayed">回放：點一句跳過去</string>
     <string name="getting_started_shared">分享給你的 AI</string>
     <string name="onboarding_rerun">重新執行引導設定</string>
