@@ -687,26 +687,50 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
         .ok_or_else(|| "hosted transcription requires the cloud batch URL".to_string())?;
     let (client, token) = (req.client, req.credential);
     let build = client_id();
+    let upload_url = with_client(
+        &cloud_upload_url(base, req.language_hints, req.diarization, req.vocabulary),
+        &build,
+    );
 
     // 1. Upload the raw (already compressed) bytes; the response is the job id.
+    // A voice-typing fallback often runs seconds after a brief Wi-Fi/TCP drop
+    // killed the live stream, so retry transient transport errors twice with
+    // short backoff before giving up to History. HTTP status responses return
+    // immediately so callers and tests see the exact server error.
     log::info!(
         "replay: uploading to parley cloud bytes={} diarization={} terms={}",
         req.audio.len(),
         req.diarization,
         req.vocabulary.len()
     );
-    let create_resp = client
-        .post(with_client(
-            &cloud_upload_url(base, req.language_hints, req.diarization, req.vocabulary),
-            &build,
-        ))
-        .bearer_auth(token)
-        .header(CLIENT_HEADER, &build)
-        .header("Content-Type", "application/octet-stream")
-        .body(req.audio)
-        .send()
-        .await
-        .map_err(|e| format!("Upload to Parley Cloud failed: {e}"))?;
+    const UPLOAD_BACKOFFS_MS: [u64; 2] = [1500, 3000];
+    let mut attempt = 0usize;
+    let create_resp = loop {
+        match client
+            .post(&upload_url)
+            .bearer_auth(token)
+            .header(CLIENT_HEADER, &build)
+            .header("Content-Type", "application/octet-stream")
+            .body(req.audio.clone())
+            .send()
+            .await
+        {
+            Ok(resp) => break resp,
+            Err(e) => {
+                let Some(&wait_ms) = UPLOAD_BACKOFFS_MS.get(attempt) else {
+                    return Err(format!("Upload to Parley Cloud failed: {e}"));
+                };
+                attempt += 1;
+                log::warn!(
+                    "replay: parley batch upload transport error, retrying in {}ms (attempt {}): {}",
+                    wait_ms,
+                    attempt,
+                    e
+                );
+                tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+            }
+        }
+    };
     let status = create_resp.status();
     if !status.is_success() {
         let body = create_resp.text().await.unwrap_or_default();
@@ -742,15 +766,18 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
     }
     let segments = parse_cloud_transcript(&body)?;
 
-    // 4. Best-effort cleanup so the cloud isn't left holding the audio. Fire and
-    // forget — we already have the transcript, so a failure here must not fail
-    // the transcription.
-    let _ = client
-        .delete(format!("{base}/{job_id}"))
-        .bearer_auth(token)
-        .header(CLIENT_HEADER, &build)
-        .send()
-        .await;
+    // 4. Best-effort cleanup so the cloud isn't left holding the audio. Bounded
+    // to 1.5 s so a slow DELETE can never stall delivery after the transcript
+    // is already in hand.
+    let _ = tokio::time::timeout(
+        Duration::from_millis(1500),
+        client
+            .delete(format!("{base}/{job_id}"))
+            .bearer_auth(token)
+            .header(CLIENT_HEADER, &build)
+            .send(),
+    )
+    .await;
 
     let duration_ms = last_end(&segments).max(audio_duration_ms);
     Ok(TranscriptionResult::fresh(segments, duration_ms))

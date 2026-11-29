@@ -259,6 +259,15 @@ async fn run_adapter(
 /// upload. Returns the path to upload and, when a temp file was produced, that
 /// file so the caller can delete it afterward (even on error).
 async fn compress_upload(path: &str) -> (String, Option<std::path::PathBuf>) {
+    // Already an Ogg/Opus recording (e.g. voice typing's own journal): skip
+    // re-encoding, which would only fail on symphonia's missing Opus decoder
+    // and fall back to the original file anyway.
+    if std::path::Path::new(path)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ogg"))
+    {
+        return (path.to_string(), None);
+    }
     let original_size = tokio::fs::metadata(path).await.map(|m| m.len()).ok();
     match compress_for_upload_blocking(path.to_string()).await {
         Ok(temp) => {
