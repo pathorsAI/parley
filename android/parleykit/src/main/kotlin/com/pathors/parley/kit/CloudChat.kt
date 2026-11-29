@@ -1,12 +1,24 @@
 package com.pathors.parley.kit
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /**
- * The cloud's OpenAI-compatible chat endpoint (`POST v1/chat/completions`), as
- * the phone's one-shot LLM passes use it. iOS `ParleyKit/CloudChat.swift`.
+ * Parley Cloud's task endpoint (`POST v1/ai/<task>/chat/completions`), as the
+ * phone's one-shot LLM passes use it. iOS `ParleyKit/CloudChat.swift`.
+ *
+ * The body is the OpenAI chat shape, but the server reads only the LAST user
+ * message and the `parley_task` beside it: the system prompt, the output
+ * schema, the model and its limits are the server's, built from the task
+ * registry (`shared/ai-tasks/tasks.generated.json`). So the phone sends no
+ * system message, no temperature and no `max_tokens` — the prompts live on the
+ * server, not in the app.
  *
  * The transport is the app's `CloudClient` (it owns the bearer token and the
  * 401 discipline); this module only knows the wire shapes, so the passes built
@@ -14,16 +26,14 @@ import kotlinx.serialization.json.Json
  */
 fun interface ChatCompletions {
     /**
-     * Send one request body to `v1/chat/completions`, billed to [feature], and
-     * return the response body. Throws on transport or HTTP failure.
+     * Send [userMessage] as [task] (to [AiTask.path], billed to
+     * [AiTask.feature]) and return the response body. Throws on transport or
+     * HTTP failure.
      */
-    suspend fun chatCompletion(requestJson: String, feature: CloudChat.Feature): String
+    suspend fun chatCompletion(task: AiTask, userMessage: String): String
 }
 
 object CloudChat {
-    /** The cloud's OpenAI-compatible chat endpoint, relative to the API base. */
-    const val PATH = "v1/chat/completions"
-
     /** The header the cloud attributes a call's credit usage by. */
     const val FEATURE_HEADER = "X-Parley-Feature"
 
@@ -35,24 +45,32 @@ object CloudChat {
         REPORT("report"),
     }
 
-    @Serializable
-    data class Message(val role: String, val content: String)
-
     /**
-     * The request, in the OpenAI shape: `max_tokens` is snake_case on the wire.
-     * Deliberately no `response_format` — see [FilingSuggester.systemPrompt].
-     *
-     * A null [temperature] or [maxTokens] is left out of the body, not sent as
-     * `null`: the study stages ask with the provider's default temperature and
-     * the cloud's own output cap, exactly as the desktop does.
+     * The request body for one task call: `model` (ignored by the server, it
+     * only names the lane), the one user message, and
+     * `parley_task: {version, params, slots}`.
      */
-    @Serializable
-    data class Request(
-        val model: String,
-        val temperature: Double? = null,
-        @SerialName("max_tokens") val maxTokens: Int? = null,
-        val messages: List<Message>,
-    )
+    fun requestBody(task: AiTask, userMessage: String): String = buildJsonObject {
+        put("model", task.model)
+        putJsonArray("messages") {
+            addJsonObject {
+                put("role", "user")
+                put("content", userMessage)
+            }
+        }
+        putJsonObject("parley_task") {
+            put("version", task.version)
+            putJsonObject("params") { task.params.forEach { (name, value) -> put(name, value) } }
+            putJsonObject("slots") {
+                task.slots.forEach { (name, slot) ->
+                    when (slot) {
+                        is AiTask.Slot.Text -> put(name, slot.value)
+                        is AiTask.Slot.Terms -> putJsonArray(name) { slot.values.forEach { add(it) } }
+                    }
+                }
+            }
+        }
+    }.toString()
 
     @Serializable
     private data class Response(val choices: List<Choice> = emptyList())
@@ -63,13 +81,7 @@ object CloudChat {
     @Serializable
     private data class ChoiceMessage(val content: String? = null)
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-        explicitNulls = false
-    }
-
-    fun encode(request: Request): String = json.encodeToString(Request.serializer(), request)
+    private val json = Json { ignoreUnknownKeys = true }
 
     /**
      * The assistant's text, or null when the response was unparsable or

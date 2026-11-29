@@ -162,14 +162,63 @@ build that made them. It is added by one OkHttp interceptor
 own client; the value is set once in `Application.onCreate`. No call site sets
 it, so none can forget it.
 
+### Hosted AI: the task endpoint
+
+Every hosted LLM call is one Parley Cloud **task**:
+`POST v1/ai/<taskId>/chat/completions`. The cloud is not a generic completion
+API: it builds the system prompt, the output schema, the model lane and the
+limits itself from the task registry (`shared/ai-tasks/tasks.generated.json`,
+generated from the desktop's prompt builders), so **the prompts live on the
+server, not in the app**. The phone sends only the feature's input and a
+descriptor of which prompt variant it wants:
+
+```json
+{
+  "model": "parley-smart",
+  "messages": [{ "role": "user", "content": "<the stage's user message>" }],
+  "parley_task": { "version": 1, "params": { "lens": "decision", "mode": "replay", "language": "en" }, "slots": {} }
+}
+```
+
+`model` is ignored by the server (it names the lane for logs); there is no
+system message, no `temperature`, no `max_tokens`, no `response_format`. The
+descriptor is `kit/AiTask` — built only through its factories, one per task —
+and `kit/CloudChat.requestBody` writes the body; `CloudClient.chatCompletion`
+(and `studyChat`, the long-read-timeout variant for the study stages) is only
+the transport.
+
+| Phone pass | Task | Params | Slots |
+|---|---|---|---|
+| Study: meeting kind | `meeting_kind` | — | — |
+| Study: findings | `timeline` | `lens`, `mode=replay`, `language` | — |
+| Study: action items | `action_items` | `lens`, `language` | — |
+| Study: brief | `report` | `lens`, `language` | — |
+| Study: delivery | `delivery` | `mode=post`, `language` | — |
+| Filing suggestion | `filing` | `language` | — |
+| Dictation cleanup | `polish` | `style=tidy` | `terms` (protected words, ≤ 30) |
+| Onboarding mic check | `summarize_intro` | `language` | — |
+
+`lens` is `AnalysisLens.wire` (`decision` / `opportunity` / `adversarial`);
+`language` is `zh-TW` for a Traditional Chinese UI, else `en`.
+`AiTaskContractTest` checks every combination the factories can produce
+against the registry: the task exists at that version and is not retired, the
+feature matches, the params form an existing variant, the lane matches, and
+every slot is declared.
+
+The task API's own refusals arrive as a `CloudException` with that `code`:
+404 `unknown_task`, 410 `task_version_retired`, 400 `invalid_task_params`,
+413 `payload_too_large`, 429 `task_daily_limit`. None is retried — `ChatGate`
+retries a 429 only when it is not `task_daily_limit` — and each lands where any
+other failure does: a study stage fails as `SERVER`, the filing pass, the
+cleanup and the mic check keep what the user already has.
+
 ### `X-Parley-Feature`
 
-Every `POST v1/chat/completions` also carries `X-Parley-Feature`, the product
-feature the call bills to (`kit/CloudChat.Feature`), so the cloud can attribute
-LLM credit usage per feature: the dictation cleanup sends `voice_typing`, the
-filing pass and the study stages `meeting`, the brief `report`. The pass picks
-the value and hands it to `ChatCompletions.chatCompletion`; `CloudClient` puts
-it on the wire.
+Every task call also carries `X-Parley-Feature`, the product feature it bills
+to (the task's registry `feature`, `AiTask.feature`), so the cloud can
+attribute LLM credit usage per feature: the dictation cleanup sends
+`voice_typing`, the filing pass, the mic check and the study stages `meeting`,
+the brief `report`. `CloudClient` puts it on the wire.
 
 ### Problem reports
 

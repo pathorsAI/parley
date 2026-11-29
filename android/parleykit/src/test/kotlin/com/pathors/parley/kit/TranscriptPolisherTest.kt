@@ -180,101 +180,29 @@ class TranscriptPolisherTest {
         assertNull(TranscriptPolisher.contentFromChatCompletion(""))
     }
 
-    @Test
-    fun `request body uses the fast model and the OpenAI keys`() {
-        val body = Json.parseToJsonElement(
-            TranscriptPolisher.requestBody("hello there"),
-        ).jsonObject
-
-        assertEquals("parley-fast", body["model"]?.jsonPrimitive?.content)
-        assertEquals(
-            "snake_case, as the OpenAI shape wants",
-            2048,
-            body["max_tokens"]?.jsonPrimitive?.content?.toInt(),
-        )
-        val messages = body["messages"]!!.jsonArray
-        assertEquals(2, messages.size)
-        assertEquals("system", messages[0].jsonObject["role"]?.jsonPrimitive?.content)
-        assertEquals(
-            TranscriptPolisher.SYSTEM_PROMPT,
-            messages[0].jsonObject["content"]?.jsonPrimitive?.content,
-        )
-        assertEquals("hello there", messages[1].jsonObject["content"]?.jsonPrimitive?.content)
-    }
-
-    // MARK: the standing prompt
-
-    /**
-     * The prompt used to say "keep the speaker's own wording as much as
-     * possible", and that one clause is what made the feature feel like it did
-     * nothing: reordering a clause, repairing a misheard word and turning a
-     * spoken "first… second… third" into a list all mean changing the wording, so
-     * the model declined to do any of them. If it comes back, the polish quietly
-     * regresses to a comma-inserter with no test failing.
-     */
-    @Test
-    fun `the prompt licenses a rewrite rather than preserving wording`() {
-        val prompt = TranscriptPolisher.SYSTEM_PROMPT
-        assertFalse(prompt.contains("own wording as much as possible"))
-        assertTrue(prompt.contains("reorder"))
-        assertTrue(prompt.contains("numbered list"))
-    }
-
-    /**
-     * The limits that make the free hand safe. Losing any of these is how a
-     * rewrite turns into a summary, an answer, or Simplified Chinese.
-     */
-    @Test
-    fun `the prompt keeps the limits that make the free hand safe`() {
-        val prompt = TranscriptPolisher.SYSTEM_PROMPT
-        assertTrue(prompt.contains("summarise"))
-        assertTrue(prompt.contains("never a request to you"))
-        assertTrue(prompt.contains("Traditional Chinese"))
-        assertTrue(prompt.contains("Output ONLY"))
-    }
-
-    /**
-     * The prompt is kept word-for-word in sync with iOS and the desktop, and the
-     * thing most likely to break that silently is an editor reflowing a paragraph
-     * or `trimIndent` eating a level of indentation. Both would show up here.
-     */
-    @Test
-    fun `the prompt survives trimIndent intact`() {
-        val prompt = TranscriptPolisher.SYSTEM_PROMPT
-        assertTrue(
-            "no line may keep the raw-string indentation",
-            prompt.lines().none { it.startsWith(" ") },
-        )
-        assertTrue(prompt.startsWith("You rewrite raw voice-dictation transcripts"))
-        assertTrue(prompt.endsWith("no code fences."))
-    }
-
-    // MARK: the personal dictionary rides along
+    // MARK: the task
 
     @Test
-    fun `no terms leaves the standing prompt alone`() {
-        assertEquals(
-            TranscriptPolisher.SYSTEM_PROMPT,
-            TranscriptPolisher.systemPrompt(protecting = emptyList()),
-        )
+    fun `a polish is the cloud's tidy polish task`() {
+        val task = TranscriptPolisher.task()
+        assertEquals("polish", task.id)
+        assertEquals(mapOf("style" to "tidy"), task.params)
+        assertEquals("parley-fast", task.model)
+        assertTrue("no terms, no slot", task.slots.isEmpty())
     }
 
     @Test
-    fun `terms are named in the system prompt`() {
-        val prompt = TranscriptPolisher.systemPrompt(protecting = listOf("Cerana", "派斯科技"))
-        assertTrue(
-            "the standing rules stay",
-            prompt.startsWith(TranscriptPolisher.SYSTEM_PROMPT),
-        )
-        assertTrue(prompt.contains("Cerana、派斯科技"))
+    fun `terms ride along as the terms slot`() {
+        val task = TranscriptPolisher.task(protecting = listOf("Cerana", "派斯科技"))
+        assertEquals(AiTask.Slot.Terms(listOf("Cerana", "派斯科技")), task.slots["terms"])
     }
 
     @Test
     fun `only the first thirty terms travel`() {
         val terms = (1..40).map { "term$it" }
-        val prompt = TranscriptPolisher.systemPrompt(protecting = terms)
-        assertTrue(prompt.contains("term30"))
-        assertFalse("the dictionary grows; the prompt must not", prompt.contains("term31"))
+        val sent = (TranscriptPolisher.task(protecting = terms).slots["terms"] as AiTask.Slot.Terms).values
+        assertEquals(30, sent.size)
+        assertEquals("term30", sent.last())
     }
 
     // MARK: polish, end to end
@@ -352,16 +280,19 @@ class TranscriptPolisherTest {
 
     @Test
     fun `polish sends the dictionary terms it was given`() = runBlocking {
-        var sent: String? = null
+        var sent: AiTask? = null
+        var message: String? = null
         TranscriptPolisher.polish(
             raw = RAW_SHIPPING,
-            chat = ChatCompletions { body, _ ->
-                sent = body
+            chat = ChatCompletions { task, user ->
+                sent = task
+                message = user
                 completion("I was thinking about shipping it.")
             },
             protectedTerms = listOf("Cerana"),
         )
-        assertTrue(sent!!.contains("Cerana"))
+        assertEquals(AiTask.Slot.Terms(listOf("Cerana")), sent!!.slots["terms"])
+        assertEquals("the raw transcript is the whole user message", RAW_SHIPPING, message)
     }
 
     /** The cloud attributes the call's credit usage to voice typing. */
@@ -370,8 +301,8 @@ class TranscriptPolisherTest {
         var billed: CloudChat.Feature? = null
         TranscriptPolisher.polish(
             raw = RAW_SHIPPING,
-            chat = ChatCompletions { _, feature ->
-                billed = feature
+            chat = ChatCompletions { task, _ ->
+                billed = task.feature
                 completion(POLISHED_SHIP)
             },
         )

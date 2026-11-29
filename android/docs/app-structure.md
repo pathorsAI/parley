@@ -260,7 +260,8 @@ ParleyInputMethodService.onMicClick
             stop (key / cap / keyboard hidden / notification)
               └─▶ relay finish + drain ─▶ fold the tail
                     └─▶ TranscriptPolisher via CloudClient.chatCompletion
-                          (if on, ≥ 8 chars, 6 s budget; any failure keeps the raw text)
+                          (cloud task `polish`, style=tidy; if on, ≥ 8 chars,
+                          6 s budget; any failure keeps the raw text)
                           └─▶ DictationState.Done ─▶ commitText ─▶ DictationService.clear
 ```
 
@@ -364,7 +365,7 @@ A port of iOS onboarding v2 (#450; Android's first cut was the v1 checklist of
   the iOS keys). The welcome demo (`IntroStage`) is driven by one frame clock
   against parleykit's `LapMotion.WelcomeSchedule`; with "Remove animations" on
   it shows the final frame. The microphone check streams to the relay, tidies
-  the sentence with `MicIntro` and the hosted model, appends it to the speaker
+  the sentence with `MicIntro` and the cloud's `summarize_intro` task, appends it to the speaker
   background (`onboarding.userBackground`) and adds the names it heard to the
   personal dictionary; testing again undoes the previous run first.
 - **Checklist.** Above the personal library, not while searching: record, put
@@ -572,25 +573,32 @@ screenshot run.
   findings done, `analyzed` or action items → action items done,
   `deliveryAssessment` → done, `brief` → done, `briefFailed` → error) are
   parleykit's pure `StudyPipeline`, unit-tested with the desktop's cases.
-- **Prompts.** `shared/prompts/study.json` is the single source for every
-  study prompt and the built-in evaluation presets; the desktop imports it,
-  Android compiles the generated `kit/StudyPrompts.kt`
-  (`node scripts/gen-study-prompt.mjs`; `tests/studyPromptCopy.test.ts` fails
-  when it is stale). `kit/StudyPromptBuilder` assembles the pieces in the
-  desktop's order, and `StudyPromptsGoldenTest` checks it against
-  `shared/prompts/study.golden.json` — the prompts the desktop really builds
-  for fixed inputs. An unnamed speaker is labelled in a prompt with the
-  desktop's English labels ("You" / "Them" / "Remote N" / "Speaker N",
-  `SpeakerLabel.prompt`), never the screen's localized ones. The phone sends no `response_format`: it appends the JSON
-  shape in words (`phone.schema`) and reads the first JSON object out of the
-  reply (`kit/StudyMapping`, the desktop's mapping rules: clock parsing,
-  snapping to a transcript line, the `maxMs + 5000` drop, eval ids checked
-  against the configured set).
-- **Models and limits.** `parley-fast` for the meeting kind and delivery,
-  `parley-smart` for findings, action items and the brief — the desktop's
-  realtime / deep lanes. 240 s per call for findings and the brief, 120 s for
-  the others (`withTimeoutOrNull`), over `CloudClient.studyChat`, whose socket
-  read timeout is longer than the shared client's 60 s.
+- **Prompts.** Each stage is one Parley Cloud task
+  (`POST v1/ai/<task>/chat/completions`, `kit/AiTask`): `meeting_kind`,
+  `timeline` (lens, `mode=replay`, language), `action_items` and `report`
+  (lens, language), `delivery` (`mode=post`, language). The **system prompt
+  and the output schema live on the server**, built from the task registry
+  (`shared/ai-tasks/tasks.generated.json`); the phone sends only the user
+  message. That message is assembled from `shared/prompts/study.json` (the
+  generated `kit/StudyPrompts.kt`, `node scripts/gen-study-prompt.mjs`) by
+  `kit/StudyPromptBuilder` in the desktop's order, and
+  `StudyPromptsGoldenTest` checks it against `shared/prompts/study.golden.json`
+  — the prompts the desktop really builds for fixed inputs.
+  `AiTaskContractTest` checks every task and param combination the phone can
+  send against the registry. An unnamed speaker is labelled in a prompt with
+  the desktop's English labels ("You" / "Them" / "Remote N" / "Speaker N",
+  `SpeakerLabel.prompt`), never the screen's localized ones. The reply is read
+  for its first JSON object (`kit/StudyMapping`, the desktop's mapping rules:
+  clock parsing, snapping to a transcript line, the `maxMs + 5000` drop, eval
+  ids checked against the configured set).
+- **Models and limits.** The lane is the task's: `fast` for the meeting kind
+  and delivery, `smart` for findings, action items and the brief — the
+  desktop's realtime / deep lanes; the server picks the model and the output
+  cap. 240 s per call for findings and the brief, 120 s for the others
+  (`withTimeoutOrNull`), over `CloudClient.studyChat`, whose socket read
+  timeout is longer than the shared client's 60 s. A task the server refuses
+  (`unknown_task`, `task_version_retired`, `invalid_task_params`,
+  `payload_too_large`, `task_daily_limit`) fails the stage as `SERVER`.
 - **Spend once, persist at once, back off.** Each stage re-reads the meta and
   adopts a result already there (unless regenerated by hand), asks the model,
   then writes through `editRecordingIf`, which re-reads again and declines when

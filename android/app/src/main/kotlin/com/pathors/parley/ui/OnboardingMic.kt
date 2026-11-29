@@ -608,7 +608,7 @@ class MicCheckModel(private val context: Context, private val container: AppCont
 
     /** The hosted model's tidy-up; the sentence itself when there is no answer. */
     private suspend fun summarize(said: String): MicIntro.Summary = try {
-        val response = container.cloud.chatCompletion(MicIntro.requestJson(said, chinese()), CloudChat.Feature.MEETING)
+        val response = container.cloud.chatCompletion(MicIntro.task(chinese()), MicIntro.userMessage(said))
         MicIntro.parse(CloudChat.content(response) ?: "", said) ?: MicIntro.Summary.plain(said)
     } catch (e: CancellationException) {
         throw e

@@ -1,5 +1,6 @@
 package com.pathors.parley.cloud
 
+import com.pathors.parley.kit.AiTask
 import com.pathors.parley.kit.BatchJobStatus
 import com.pathors.parley.kit.BatchTranscriptResponse
 import com.pathors.parley.kit.BatchTranscriptionService
@@ -113,6 +114,7 @@ class CloudException(
     override val retryAfterMs: Long? = null,
 ) : IOException(message), HttpStatusFailure {
     override val httpStatus: Int get() = status
+    override val errorCode: String? get() = code
 
     val isAuthExpired: Boolean get() = status == 401
     val isForbidden: Boolean get() = status == 403
@@ -851,14 +853,23 @@ class CloudClient(
     // ── chat (the one-shot LLM passes) ───────────────────────────────────────
 
     /**
-     * `POST v1/chat/completions` — the cloud's OpenAI-compatible chat endpoint,
+     * `POST v1/ai/<task>/chat/completions` — Parley Cloud's task endpoint,
      * with the same bearer token as every other call, and `X-Parley-Feature`
-     * naming what the call bills to. The request and response shapes live in
-     * `kit/CloudChat.kt`; this is only the transport, so the passes built on it
-     * (the filing suggestion) are testable without a server.
+     * naming what the task bills to. The server builds the system prompt and
+     * the output schema from the task; the phone sends only the user message
+     * and `parley_task`. The request and response shapes live in
+     * `kit/CloudChat.kt` and `kit/AiTask.kt`; this is only the transport, so
+     * the passes built on it (the filing suggestion) are testable without a
+     * server.
+     *
+     * The task API's own refusals (404 `unknown_task`, 410
+     * `task_version_retired`, 400 `invalid_task_params`, 413
+     * `payload_too_large`, 429 `task_daily_limit`) arrive as a
+     * [CloudException] with that [CloudException.code], like any other error;
+     * none of them is retried.
      */
-    override suspend fun chatCompletion(requestJson: String, feature: CloudChat.Feature): String =
-        chatGate.run { execute(chatRequest(requestJson, feature)) { response -> bodyText(response) } }
+    override suspend fun chatCompletion(task: AiTask, userMessage: String): String =
+        chatGate.run { execute(chatRequest(task, userMessage)) { response -> bodyText(response) } }
 
     /**
      * At most two short chat calls in flight (the filing suggestion, voice
@@ -878,15 +889,15 @@ class CloudClient(
      * is done. The stage's own coroutine timeout bounds the wait; this only
      * stops the socket giving up first.
      */
-    val studyChat: ChatCompletions = ChatCompletions { requestJson, feature ->
-        execute(chatRequest(requestJson, feature), client = studyHttp) { response -> bodyText(response) }
+    val studyChat: ChatCompletions = ChatCompletions { task, userMessage ->
+        execute(chatRequest(task, userMessage), client = studyHttp) { response -> bodyText(response) }
     }
 
-    private fun chatRequest(requestJson: String, feature: CloudChat.Feature): Request.Builder =
+    private fun chatRequest(task: AiTask, userMessage: String): Request.Builder =
         Request.Builder()
-            .url(url(*CloudChat.PATH.split('/').toTypedArray()))
-            .header(CloudChat.FEATURE_HEADER, feature.wire)
-            .post(requestJson.toRequestBody(APPLICATION_JSON))
+            .url(url(*task.path.split('/').toTypedArray()))
+            .header(CloudChat.FEATURE_HEADER, task.feature.wire)
+            .post(CloudChat.requestBody(task, userMessage).toRequestBody(APPLICATION_JSON))
 
     private val studyHttp: OkHttpClient by lazy {
         http.newBuilder()
