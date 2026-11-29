@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -178,7 +179,15 @@ private fun ParleyNavHost(container: AppContainer) {
     val language = LocalConfiguration.current.locales[0].language
 
     DemoNavigation(navController, container)
-    QuickRecordNavigation(navController)
+    // A quick-record request (shortcut, tile, widget) is the user asking to
+    // record now: it leaves the wizard rather than starting a meeting the
+    // wizard hides, with the microphone check maybe still holding the mic.
+    QuickRecordNavigation(navController) {
+        if (onboardingStart != null) {
+            container.onboarding.finish()
+            DemoMode.clearOnboarding()
+        }
+    }
 
     var pendingSplit by remember { mutableStateOf<PendingSplitImport?>(null) }
 
@@ -373,10 +382,12 @@ private fun DemoNavigation(navController: NavHostController, container: AppConta
  * [QuickRecord.shouldOpenMeeting] for why a live meeting is only brought up.
  */
 @Composable
-private fun QuickRecordNavigation(navController: NavHostController) {
+private fun QuickRecordNavigation(navController: NavHostController, beforeOpening: () -> Unit) {
     val requested by QuickRecordInbox.shared.requestedAt.collectAsState()
+    val leaveOnboarding by rememberUpdatedState(beforeOpening)
     LaunchedEffect(requested) {
         if (requested == null || !QuickRecordInbox.shared.take()) return@LaunchedEffect
+        leaveOnboarding()
         val onMeetingScreen = navController.currentDestination?.route == Route.MEETING
         val meeting = MeetingService.activeSession.value?.state?.value
         if (QuickRecord.shouldOpenMeeting(onMeetingScreen, meeting)) {

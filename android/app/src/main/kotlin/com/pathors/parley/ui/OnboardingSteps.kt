@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -489,6 +490,10 @@ internal fun OnboardingOrgStep(model: OnboardingOrgModel, onBack: () -> Unit, on
         if (model.phase == OnboardingOrgModel.Phase.LOADING || DemoMode.isActive) model.load()
     }
     val create = { scope.launch { model.create(orgName) } }
+    // Create and Join run in this step's scope: leaving mid-request would
+    // cancel the coroutine after the server may already have done it, and a
+    // second tap on return would make a second organization.
+    BackHandler(enabled = model.busy) {}
 
     // Joined: the confirmation fills the page, as the signed-in one does.
     if (model.phase == OnboardingOrgModel.Phase.JOINED) {
@@ -587,7 +592,7 @@ internal fun OnboardingOrgStep(model: OnboardingOrgModel, onBack: () -> Unit, on
                 OnboardingGhostButton(
                     text = stringResource(R.string.onboarding_back),
                     leadingIcon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    onClick = onBack,
+                    onClick = { if (!model.busy) onBack() },
                 )
             }
         }

@@ -619,6 +619,9 @@ class MicCheckModel(private val context: Context, private val container: AppCont
 
     /** Adds [terms] to the dictionary; returns the ones that were not there before. */
     private fun addTerms(terms: List<String>): List<String> {
+        // The demo's made-up company and name stay out of the real, synced
+        // dictionary (the flags themselves are memory-only in the demo).
+        if (DemoMode.isActive) return emptyList()
         val lexicon = container.lexicon
         val had = lexicon.load().terms.map { it.text }.toSet()
         val created = mutableListOf<String>()
