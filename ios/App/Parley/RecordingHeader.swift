@@ -273,20 +273,23 @@ struct FilingRow: View {
         }
     }
 
-    /// The desktop's one wrapping row, set in three lines for a phone, every
-    /// line on the same leading edge: what this is, the folders to tap, and
-    /// the two ways out. Wrapped as one row, the lead and the chips split
+    /// The desktop's one wrapping row, set in two lines for a phone, both on
+    /// the same leading edge: what this is with the folders to tap, then the
+    /// two ways out. Wrapped as one row, the lead and the chips split
     /// wherever the width fell and the ways out landed under them ragged.
     private var suggestion: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label {
-                Text("File under")
-            } icon: {
-                Image(systemName: "folder")
-            }
-            .labelStyle(.titleAndIcon)
-            .foregroundStyle(Color(.secondaryLabel))
+            // The lead and the folders on one line, wrapping only when the
+            // folders run out of room.
             FlowLayout(spacing: 8, lineSpacing: 8) {
+                Label {
+                    Text("File under")
+                } icon: {
+                    Image(systemName: "folder")
+                }
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(Color(.secondaryLabel))
+                .frame(minHeight: 30)
                 ForEach(Array(model.proposedFolders.enumerated()), id: \.element.name) { index, folder in
                     chip(folder, primary: index == 0)
                 }

@@ -280,6 +280,24 @@ final class FilingSuggestionModel: ObservableObject {
     /// One read-modify-write, which also resolves the suggestion.
     @discardableResult
     func file(into folder: FilingFolderSuggestion, app: AppState) async -> Bool {
+        #if DEBUG
+            // The demo has no recording to write to: file it on screen only,
+            // so a chip still does what it says when tapped.
+            if ScreenshotDemo.servesFixtures, target == nil {
+                let made = folder.folderId == nil
+                    ? CloudFolder(
+                        id: "demo-new-\(folder.name)", name: folder.name, orgId: nil,
+                        createdAt: nil, updatedAt: nil)
+                    : nil
+                if let made { existingFolders.append(made) }
+                let folderId = folder.folderId ?? made!.id
+                currentFolderId = folderId
+                folderAnswered = true
+                onApplied?(nil, .current(orgId: nil, folderId: folderId), made)
+                onRetired?()
+                return true
+            }
+        #endif
         guard !isWriting, let target else { return false }
         isWriting = true
         writeFailed = false
