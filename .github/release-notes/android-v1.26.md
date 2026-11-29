@@ -1,0 +1,7 @@
+The Library, the Record screen and the result page now work like the desktop app's, and new users get a guided setup.
+
+- **Library overview** (#743). The Library opens on an overview: your folders, the four most recent recordings, and See all for the full list. Account settings moved into the scope menu.
+- **Meeting drafts** (#775). Drafts you set up on the desktop appear as Starting soon and Meeting drafts. A draft opens read-only, and Start records a meeting with its name, folder, background and agenda; agenda items can be ticked during the meeting. The phone never changes or deletes a draft in the cloud; a draft you recorded from is only hidden on this phone, so the desktop still lists it.
+- **Record screen like the desktop's meeting window** (#761). Name the meeting and pick its folder before you start. End waits for the recording to be saved and queued, then opens its result page with the filing suggestion at the top.
+- **Result page like the desktop report** (#785). Summary, Actions, Delivery and Replay tabs, with More for notes and the meeting background. Delivery shows speaking pace, pauses and filler words per speaker and lets you mark which speaker is you. Tap a speaker's name to rename them everywhere on the page and in the cloud. Actions are grouped by owner.
+- **Guided setup** (#732). Signed-out users get the same onboarding as iOS and the desktop: welcome, Cloud or on-device, organization, permissions, a microphone check, and speaker background. The account sheet can re-run it.
