@@ -155,27 +155,15 @@ class MicIntroTest {
     }
 
     @Test
-    fun `the request carries the desktop prompt and language`() {
-        val body = Json.parseToJsonElement(MicIntro.requestJson("我是小明", chinese = true)).jsonObject
-        assertEquals(FilingPrompt.MODEL, body["model"]?.jsonPrimitive?.content)
-        assertEquals("400", body["max_tokens"]?.jsonPrimitive?.content)
-        val messages = body["messages"]!!.jsonArray.map { it.jsonObject }
-        assertEquals("system", messages[0]["role"]?.jsonPrimitive?.content)
-        val system = messages[0]["content"]!!.jsonPrimitive.content
-        assertTrue(system.startsWith("The user introduced themself out loud"))
-        assertTrue(system.contains("Traditional Chinese (繁體中文)"))
-        assertTrue(system.contains("Use the schema's property names EXACTLY"))
-        assertEquals("TRANSCRIPT:\n我是小明", messages[1]["content"]?.jsonPrimitive?.content)
-
-        val english = MicIntro.request(transcript = "x", chinese = false)
-        assertTrue(english.messages[0].content.contains("in English"))
+    fun `the summary is the cloud's summarize_intro task in the UI language`() {
+        assertEquals(AiTask.summarizeIntro(FilingLanguage.ZH_TW), MicIntro.task(chinese = true))
+        assertEquals(mapOf("language" to "en"), MicIntro.task(chinese = false).params)
+        assertEquals(CloudChat.Feature.MEETING, MicIntro.task(chinese = true).feature)
     }
 
     @Test
-    fun `the request body has exactly the fields the cloud expects`() {
-        val body = Json.parseToJsonElement(MicIntro.requestJson("x", chinese = false)) as JsonObject
-        assertEquals(setOf("model", "temperature", "max_tokens", "messages"), body.keys)
-        assertEquals(2, (body["messages"] as JsonArray).size)
-        assertEquals("0.2", (body["temperature"] as JsonPrimitive).content)
+    fun `the user message is the desktop's`() {
+        assertEquals("TRANSCRIPT:\n我是小明", MicIntro.userMessage("  我是小明 "))
     }
 }
+

@@ -24,7 +24,7 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * Pure JVM: the Simplified→Traditional transform is `android.icu`, so the app
  * passes it in to [normalize]; the network call is the app's, which sends
- * [requestJson] and hands the answer's content to [parse].
+ * [userMessage] as [task] and hands the answer's content to [parse].
  */
 object MicIntro {
 
@@ -168,42 +168,19 @@ object MicIntro {
         }
     }
 
-    /** The desktop's `SYSTEM` prompt in `micCheck.ts`, word for word. */
-    private const val SYSTEM_PROMPT: String =
-        "The user introduced themself out loud to a meeting assistant; you get the speech-to-text " +
-            "transcript, which may contain recognition errors. Return JSON:\n" +
-            "- \"name\", \"company\", \"role\": as stated, or \"\" when not said.\n" +
-            "- \"background\": 1 to 3 short factual lines about the user (who they are, what they use the " +
-            "assistant for). No bullet characters, no line over 80 characters.\n" +
-            "- \"terms\": the names said, for a speech recogniser: company names, people's names (the user's " +
-            "included) and product names, each spelled as the user most likely writes it; one name per entry.\n" +
-            "Never invent anything that wasn't said.\n"
-
-    /** The system message: the prompt, the JSON-mode suffix and the output language (`shared/prompts/study.json`). */
-    internal fun systemPrompt(chinese: Boolean): String {
-        val language = if (chinese) StudyPrompts.OUTPUT_LANGUAGE_NAME_ZH_TW else StudyPrompts.OUTPUT_LANGUAGE_NAME_EN
-        return SYSTEM_PROMPT + StudyPrompts.JSON_MODE_INSTRUCTION +
-            StudyPrompts.OUTPUT_LANGUAGE_TEMPLATE.replace("{{language}}", language)
-    }
-
-    internal fun request(transcript: String, chinese: Boolean): CloudChat.Request =
-        CloudChat.Request(
-            model = FilingPrompt.MODEL,
-            temperature = 0.2,
-            maxTokens = 400,
-            messages = listOf(
-                CloudChat.Message(role = "system", content = systemPrompt(chinese)),
-                CloudChat.Message(role = "user", content = "TRANSCRIPT:\n$transcript"),
-            ),
-        )
+    /**
+     * The task the summary is asked as: Parley Cloud's `summarize_intro`, whose
+     * system prompt (the desktop's `SYSTEM` in `micCheck.ts`, plus the output
+     * language) lives on the server.
+     */
+    fun task(chinese: Boolean): AiTask =
+        AiTask.summarizeIntro(if (chinese) FilingLanguage.ZH_TW else FilingLanguage.EN)
 
     /**
-     * The whole `chat/completions` request body as JSON, same prompt as the
-     * desktop. Billed as [CloudChat.Feature.MEETING]. An empty transcript has
+     * The user message, the same as the desktop's. An empty transcript has
      * nothing to ask about: the caller uses [Summary.plain] instead.
      */
-    fun requestJson(transcript: String, chinese: Boolean): String =
-        CloudChat.encode(request(transcript.trim(), chinese))
+    fun userMessage(transcript: String): String = "TRANSCRIPT:\n${transcript.trim()}"
 
     private val json = Json { ignoreUnknownKeys = true }
 

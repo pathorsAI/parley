@@ -105,7 +105,7 @@ class FilingSuggestionModelTest {
                     path == "/recordings/$RECORDING/meta" -> ok(stored.toString())
                     path == "/folders" && request.method == "GET" -> ok(FOLDERS_JSON)
                     path == "/folders" -> ok("{}")
-                    path == "/v1/chat/completions" -> {
+                    path == "/v1/ai/filing/chat/completions" -> {
                         chats += CloudJson.parseToJsonElement(request.body.readUtf8()).jsonObject
                         duringChat()
                         ok(chatResponse(answer))
@@ -317,9 +317,10 @@ class FilingSuggestionModelTest {
         offer()
 
         val messages = chats.single().getValue("messages") as JsonArray
-        val system = messages[0].jsonObject.getValue("content").jsonPrimitive.content
-        val user = messages[1].jsonObject.getValue("content").jsonPrimitive.content
-        assertEquals(FilingSuggester.systemPrompt(FilingLanguage.ZH_TW), system)
+        assertEquals("only the user message travels", 1, messages.size)
+        val user = messages[0].jsonObject.getValue("content").jsonPrimitive.content
+        val params = chats.single().getValue("parley_task").jsonObject.getValue("params").jsonObject
+        assertEquals("the UI language picks the cloud's prompt", "zh-TW", params.getValue("language").jsonPrimitive.content)
         assertEquals(
             "Meeting context: Renewal with Acme\n\n" +
                 "The recording is currently called: $CLOCK_TITLE\n\n" +
@@ -327,7 +328,7 @@ class FilingSuggestionModelTest {
                 "Transcript:\n[1:05] [Jack] Stored line.\n[1:10] [Speaker 2] Nobody named me.",
             user,
         )
-        assertEquals(FilingPrompt.MODEL, chats.single().getValue("model").jsonPrimitive.content)
+        assertEquals("parley-fast", chats.single().getValue("model").jsonPrimitive.content)
     }
 
     @Test
@@ -757,7 +758,7 @@ class FilingSuggestionModelTest {
         const val ACME = "Acme Corp"
         const val ACME_ID = "f-acme"
         const val FOLDER_ID = "folderId"
-        const val CHAT = "POST /v1/chat/completions"
+        const val CHAT = "POST /v1/ai/filing/chat/completions"
         const val CREATE_FOLDER = "POST /folders"
         const val OTHER_ID = "f-other"
         const val FOLDERS_JSON = """{"folders":[{"id":"f-acme","name":"Acme Corp"},{"id":"f-shared","name":"Sales","orgId":"org-1"}]}"""
