@@ -917,9 +917,10 @@
         }
 
         /// The pass's answer for the featured recording: the title the library
-        /// fixtures already carry, the folder it belongs in, and one folder that
-        /// does not exist yet — which is the case worth showing, because
-        /// accepting it is what brings the folder into being.
+        /// fixtures already carry, the folder it belongs in, and a runner-up
+        /// from the user's own folders — what the shared filing prompt asks
+        /// for (`shared/prompts/filing.json`): existing folders first, and a
+        /// new one only when none of them fits, so never beside a good fit.
         static var filingSuggestion: FilingSuggestion {
             FilingSuggestion(
                 title: featured.title,
@@ -930,10 +931,10 @@
                             "The renewal terms for an account you already have — seat count and a price hold.",
                             "既有客戶的續約條件討論——席次與鎖價。")),
                     FilingFolderSuggestion(
-                        folderId: nil, name: t("Northwind", "北風工業"),
+                        folderId: "f-new", name: t("New business", "新客戶"),
                         reason: t(
-                            "Northwind comes up in three recordings and has no folder of its own yet.",
-                            "北風工業出現在三場錄音裡，但還沒有自己的資料夾。")),
+                            "Pricing for a larger seat tier, the way a new deal is scoped.",
+                            "談到更高席次的報價，像新案的範圍評估。")),
                 ])
         }
 
