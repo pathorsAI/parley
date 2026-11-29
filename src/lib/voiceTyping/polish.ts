@@ -211,7 +211,7 @@ Output ONLY the cleaned text: no preamble, no explanation, no code fences.`;
 
 /**
  * The standing instruction for the `faithful` style: the lightest touch. The
- * most common complaint about AI dictation (Typeless's included) is that it
+ * most common complaint about AI dictation is that it
  * rewrites what was said — paraphrases, condenses, reorders. Faithful keeps
  * the speaker's own words in their own order and only cleans what speech
  * leaves behind: fillers, stutters, the part before a self-correction, an

@@ -155,7 +155,7 @@ const MIN_RETRANSCRIBE_MS = 700;
  *  besides once shortly after launch. */
 const MAINTAIN_EVERY_MS = 6 * 60 * 60 * 1000;
 /** How long before the hosted per-dictation cap the overlay starts counting
- *  down (Typeless shows the same minute). Short dictations never see it. */
+ *  down. Short dictations never see it. */
 export const CAP_WARN_MS = 60_000;
 
 /** Toggle mode: a press only toggles while "armed"; each release re-arms. So a

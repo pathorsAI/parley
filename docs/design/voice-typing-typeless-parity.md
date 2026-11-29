@@ -5,7 +5,7 @@ Status (Nov 2026, branch `feature/dictation-never-lost`, not yet field-tested):
 | | Item | Where |
 |---|---|---|
 | Done | Phase 1: recordings, transcribing the recording when the stream fails, history retry, crash recovery, start-cue guard | `voice_typing/audio.rs`, `cue_guard.rs`, `audioStore.ts`, `host.ts` |
-| Done | History *Download audio* | `VoiceTypingHistory.tsx` |
+| Dropped | History *Download audio*, and the history's *edit & learn* pencil: *Transcribe again* covers a misheard line, and a word is fixed wherever the text was pasted | `VoiceTypingHistory.tsx` |
 | Done | 2.2 App-aware polish (polish half) | `appContext.ts` |
 | Done | 2.3 Spoken punctuation | `spokenPunctuation.ts` |
 | Done | 2.4 Silent auto-learn on the second identical correction | `dictionary/index.ts` (`noteCorrection`) |

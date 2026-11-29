@@ -197,22 +197,11 @@ export async function listVoiceEntries(): Promise<VoiceEntry[]> {
   }
 }
 
-/** Replace one entry's text, keeping its id, timestamp and app label — the
- *  "correct & learn" edit in the history list. */
-export async function updateVoiceEntryText(id: string, text: string): Promise<void> {
-  if (!isTauri()) return;
-  const entries = await listVoiceEntries();
-  if (!entries.some((e) => e.id === id)) return;
-  if (await writeAll(entries.map((e) => (e.id === id ? { ...e, text } : e)))) {
-    await emitVoiceHistoryChanged({ kind: "update", id });
-  }
-}
-
 /** Remove one entry by id. */
 export async function deleteVoiceEntry(id: string): Promise<void> {
   if (!isTauri()) return;
   const entries = await listVoiceEntries();
-  // Same guard as the edit: an id that isn't there (already gone, or a read
+  // An id that isn't there (already gone, or a read
   // that failed and came back as []) must not rewrite the file — writing back
   // that empty read would erase every other dictation.
   if (!entries.some((e) => e.id === id)) return;

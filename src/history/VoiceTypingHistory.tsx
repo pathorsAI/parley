@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Download, Loader2, Mic, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Copy, Loader2, Mic, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { log } from "../lib/log";
 import { useStore } from "../lib/store";
@@ -8,38 +8,22 @@ import { useCommandShortcut } from "../lib/commands/bind";
 import { shortcutCaps } from "../lib/voiceTyping/caps";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  dictationAudioFileName,
-  keptRecordings,
-  retryVoiceEntry,
-} from "../lib/voiceTyping/audioStore";
-import * as ipc from "../lib/ipc/commands";
+import { keptRecordings, retryVoiceEntry } from "../lib/voiceTyping/audioStore";
 import {
   awaitsRetry,
   clearVoiceEntries,
   deleteVoiceEntry,
   listenForVoiceHistoryChanged,
   listVoiceEntries,
-  updateVoiceEntryText,
   type VoiceEntry,
 } from "../lib/voiceTyping/history";
-import { detectCorrection } from "../lib/dictionary/diffCorrection";
-import {
-  addEntry,
-  isIgnoredTwice,
-  noteCorrection,
-  removeEntry,
-  removeVariant,
-  recognitionTerms,
-  whenDictionaryReady,
-} from "../lib/dictionary";
 import { type UnlistenFn } from "../lib/ipc/events";
 
 /**
- * Past voice-typing dictations: search, copy, delete one, clear all — and fix
- * one after the fact. An edit here runs the same diff the overlay does when the
- * user corrects a word in place, so a mishearing noticed later still teaches
- * the dictionary.
+ * Past voice-typing dictations: search, copy, delete one, clear all — and
+ * transcribe one again from its recording while that is still kept. Fixing a
+ * word is left to wherever the text is pasted; the overlay still learns from a
+ * correction made in place.
  */
 export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
   const { t } = useI18n();
@@ -52,28 +36,16 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
     searchRef.current?.focus();
     searchRef.current?.select();
   });
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  /** The correction an edit just revealed, offered on the row that produced it. */
-  const [learn, setLearn] = useState<{ entryId: string; from: string; to: string } | null>(null);
   /** The recordings still on disk (audioStore.ts prunes old ones): only a
    *  line whose recording is here can be transcribed again. */
   const [kept, setKept] = useState<ReadonlyMap<string, string>>(() => new Map());
   /** The lines being transcribed again right now. */
   const [retrying, setRetrying] = useState<ReadonlySet<string>>(() => new Set());
 
-  // Re-reads can overlap (a broadcast and this component's own post-edit
-  // refresh both fire for one change), so only the newest read may land: an
-  // older one resolving last must not put a stale list back.
+  // Re-reads can overlap (a broadcast and this component's own refresh after
+  // a delete or retry both fire for one change), so only the newest read may
+  // land: an older one resolving last must not put a stale list back.
   const listSeq = useRef(0);
-  // A refresh never clobbers an edit in progress. It only replaces `entries`
-  // (plus dropping state that points at a row that no longer exists); it never
-  // touches `draft` or `query`. The edit <Input> is controlled by `draft`,
-  // seeded once in startEdit, not by `e.text`. Rows are keyed by the stable
-  // `e.id`, so a new dictation prepending a row inserts a sibling and React
-  // keeps the edited row mounted — focus and caret survive. And the onBlur
-  // closure is rebuilt every render with the fresh `e`, so commitEdit still
-  // diffs against the stored text. No "pause while editing" flag is needed.
   const refresh = useCallback(() => {
     const seq = ++listSeq.current;
     Promise.all([listVoiceEntries(), keptRecordings()])
@@ -81,10 +53,6 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
         if (seq !== listSeq.current) return;
         setEntries(list);
         setKept(new Map([...recordings].map(([id, a]) => [id, a.path])));
-        // The row being edited (or offering "learn") is gone — deleted, or
-        // cleared — so drop the state that would otherwise dangle.
-        setEditingId((id) => (id && !list.some((e) => e.id === id) ? null : id));
-        setLearn((l) => (l && !list.some((e) => e.id === l.entryId) ? null : l));
       })
       .catch((error) =>
         log.warn("voice typing history: list failed", { error: String(error) }),
@@ -155,56 +123,9 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
     }
   }
 
-  function startEdit(e: VoiceEntry) {
-    setLearn(null);
-    setDraft(e.text);
-    setEditingId(e.id);
-  }
-
-  /** Save the edited text, then ask whether the change was a mishearing worth
-   *  learning. The dictated text is both the baseline and what was "inserted" —
-   *  the whole entry is ours, so the diff may land anywhere in it. */
-  async function commitEdit(e: VoiceEntry) {
-    const next = draft.trim();
-    setEditingId(null);
-    if (!next || next === e.text) return;
-    await updateVoiceEntryText(e.id, next);
-    // The change broadcast re-reads as well; these direct refreshes (here, in
-    // remove and in clearAll) cover a broadcast that never arrives, and the
-    // sequence guard in refresh makes the duplicate read harmless.
-    refresh();
-    // Both the "already declined this" check and the add that may follow need
-    // the real dictionary, not this window's pre-hydration blank.
-    await whenDictionaryReady();
-    const hit = detectCorrection(
-      e.text,
-      next,
-      e.text,
-      recognitionTerms(useStore.getState().settings),
-    );
-    if (!hit || isIgnoredTwice(hit.from, hit.to)) return;
-    // The same fix a second time: learn it, and offer an undo instead of a
-    // question (the overlay does the same for in-place corrections).
-    if (noteCorrection(hit.from, hit.to) === "learn") {
-      const added = addEntry({ phrase: hit.to, variants: [hit.from], source: "correction" });
-      if (!added) return;
-      toast.success(t("dict.suggest.learned", { from: hit.from, to: hit.to }), {
-        action: {
-          label: t("dict.suggest.undo"),
-          onClick: () => {
-            if (added.kind === "entry") removeEntry(added.entryId);
-            else removeVariant(added.entryId, added.variant);
-          },
-        },
-      });
-      return;
-    }
-    setLearn({ entryId: e.id, ...hit });
-  }
-
-  /** Transcribe a line again from its recording (Typeless's "Retry"): the
-   *  result replaces the line and goes on the clipboard, since the field it
-   *  was dictated into is long gone. */
+  /** Transcribe a line again from its recording: the result replaces the
+   *  line and goes on the clipboard, since the field it was dictated into is
+   *  long gone. */
   async function retry(e: VoiceEntry) {
     setRetrying((s) => new Set(s).add(e.id));
     try {
@@ -225,31 +146,6 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
         return next;
       });
       refresh();
-    }
-  }
-
-  /** Save a line's recording where the user picks (Typeless's "Download
-   *  audio"), then show it in Finder / Explorer — the same path the replay
-   *  screen's export takes. */
-  async function downloadAudio(e: VoiceEntry) {
-    const src = e.audioId ? kept.get(e.audioId) : undefined;
-    if (!src) {
-      toast.error(t("history.voiceTyping.retryMissing"));
-      return;
-    }
-    try {
-      const { save } = await import("@tauri-apps/plugin-dialog");
-      const dst = await save({
-        defaultPath: dictationAudioFileName(e.ts),
-        filters: [{ name: "Audio", extensions: ["ogg"] }],
-      });
-      if (!dst) return;
-      await ipc.exportRecording({ src, dst });
-      const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
-      await revealItemInDir(dst);
-    } catch (error) {
-      log.warn("voice typing history: audio download failed", { error: String(error) });
-      toast.error(t("history.voiceTyping.downloadFailed"));
     }
   }
 
@@ -292,43 +188,17 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
         {filtered.map((e) => (
           <div key={e.id} className="group/row flex items-start gap-3 border-b border-border py-3 last:border-b-0">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              {editingId === e.id ? (
-                <Input
-                  autoFocus
-                  value={draft}
-                  onChange={(ev) => setDraft(ev.target.value)}
-                  onBlur={() => {
-                    commitEdit(e).catch((error) =>
-                      log.warn("voice typing history: edit commit failed", {
-                        id: e.id,
-                        error: String(error),
-                      }),
-                    );
-                  }}
-                  onKeyDown={(ev) => {
-                    if (ev.key === "Enter") {
-                      ev.preventDefault();
-                      ev.currentTarget.blur();
-                    } else if (ev.key === "Escape") {
-                      ev.preventDefault();
-                      setEditingId(null);
-                    }
-                  }}
-                  className="h-8 text-sm"
-                />
+              {e.text ? (
+                <p className="select-text whitespace-pre-wrap break-words text-sm leading-snug">
+                  {e.text}
+                </p>
               ) : (
-                e.text ? (
-                  <p className="select-text whitespace-pre-wrap break-words text-sm leading-snug">
-                    {e.text}
-                  </p>
-                ) : (
-                  // A recording nothing was transcribed from yet.
-                  <p className="text-sm italic leading-snug text-muted-foreground">
-                    {t("history.voiceTyping.untranscribed", {
-                      seconds: Math.max(1, Math.round((e.durationMs ?? 0) / 1000)),
-                    })}
-                  </p>
-                )
+                // A recording nothing was transcribed from yet.
+                <p className="text-sm italic leading-snug text-muted-foreground">
+                  {t("history.voiceTyping.untranscribed", {
+                    seconds: Math.max(1, Math.round((e.durationMs ?? 0) / 1000)),
+                  })}
+                </p>
               )}
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] tabular-nums text-muted-foreground">{stamp(e.ts)}</span>
@@ -392,57 +262,10 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
                   </span>
                 )}
               </div>
-              {/* The edit looked like a mishearing — offer it to the dictionary
-                  once, right where it happened. */}
-              {learn?.entryId === e.id && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20"
-                    onClick={() => {
-                      addEntry({
-                        phrase: learn.to,
-                        variants: [learn.from],
-                        source: "correction",
-                      });
-                      setLearn(null);
-                      toast.success(t("history.voiceTyping.learned"));
-                    }}
-                  >
-                    <Plus className="size-3" />
-                    {t("history.voiceTyping.learn", { from: learn.from, to: learn.to })}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t("history.voiceTyping.learnDismiss")}
-                    title={t("history.voiceTyping.learnDismiss")}
-                    className="grid size-5 place-items-center rounded-full text-muted-foreground hover:text-foreground"
-                    onClick={() => setLearn(null)}
-                  >
-                    <X className="size-3" />
-                  </button>
-                </div>
-              )}
             </div>
             <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/row:opacity-100">
               {/* Any line whose recording is still kept can be transcribed
                   again — a misheard one too, not only a failed one. */}
-              {e.audioId && kept.has(e.audioId) && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-7"
-                  aria-label={t("history.voiceTyping.downloadAudio")}
-                  title={t("history.voiceTyping.downloadAudio")}
-                  onClick={() => {
-                    downloadAudio(e).catch((error) =>
-                      log.warn("voice typing history: audio download failed", { error: String(error) }),
-                    );
-                  }}
-                >
-                  <Download className="size-3.5" />
-                </Button>
-              )}
               {!awaitsRetry(e) && e.audioId && kept.has(e.audioId) && (
                 <Button
                   size="icon"
@@ -464,16 +287,6 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
                   )}
                 </Button>
               )}
-              <Button
-                size="icon"
-                variant="ghost"
-                className="size-7"
-                aria-label={t("history.voiceTyping.edit")}
-                title={t("history.voiceTyping.edit")}
-                onClick={() => startEdit(e)}
-              >
-                <Pencil className="size-3.5" />
-              </Button>
               <Button
                 size="icon"
                 variant="ghost"

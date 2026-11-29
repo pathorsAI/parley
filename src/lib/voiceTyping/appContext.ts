@@ -1,6 +1,6 @@
 //! Which kind of app a dictation is going into, so the polish can write for
 //! it: an email reads differently from a chat message or a prompt typed into
-//! a terminal (Typeless adapts its tone per app the same way).
+//! a terminal.
 //!
 //! The app is known by the id Rust reads at the press — a macOS bundle id
 //! ("com.apple.mail") or a Windows executable name ("outlook.exe"). Only a

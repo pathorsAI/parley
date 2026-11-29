@@ -1,8 +1,8 @@
 //! Spoken punctuation names → the marks they name, for Chinese dictation.
 //!
 //! Saying 「逗號」 is how people put a comma where the recognizer would not,
-//! and Typeless turns 逗號 into ， and 破折號 into ——. Parley left the word in
-//! the text unless the LLM polish happened to fix it, and polish is optional,
+//! and they expect 逗號 to become ， and 破折號 to become ——. Parley left the
+//! word in the text unless the LLM polish happened to fix it, and polish is optional,
 //! skips short dictations, and never reaches the live preview. This pass is
 //! deterministic, offline and zero-latency, and runs on the joined transcript
 //! before softenPausePeriods (transcript.ts). So it works with polish off, and

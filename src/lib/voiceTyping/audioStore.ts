@@ -360,11 +360,3 @@ async function retryFromRecording(
   log.info("voice-typing: history retry done", { chars: text.length, polish: polished.outcome });
   return { kind: "done", text };
 }
-
-/** The file name a dictation's recording is saved under: when it was said, in
- *  local time ("dictation-2026-11-25-1342.ogg"). Exported for tests. */
-export function dictationAudioFileName(ts: number): string {
-  const d = new Date(ts);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `dictation-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.ogg`;
-}

@@ -31,7 +31,6 @@ import {
   clearVoiceEntries,
   deleteVoiceEntry,
   listenForVoiceHistoryChanged,
-  updateVoiceEntryText,
   VOICE_HISTORY_CHANGED_EVENT,
 } from "./history";
 
@@ -159,28 +158,6 @@ describe("appendVoiceEntry", () => {
       "voice typing history: change broadcast failed",
       expect.objectContaining({ kind: "append" }),
     );
-  });
-});
-
-describe("updateVoiceEntryText", () => {
-  it("rewrites the file with the new text, then broadcasts the update", async () => {
-    await updateVoiceEntryText("a1", "x");
-
-    const writes = calls("write_voice_history");
-    expect(writes).toHaveLength(1);
-    const lines = (writes[0][1] as { content: string }).content.trim().split("\n");
-    expect(lines.map((l) => (JSON.parse(l) as { text: string }).text)).toEqual(["x", "beta"]);
-    expect(mocks.emit).toHaveBeenCalledWith(VOICE_HISTORY_CHANGED_EVENT, {
-      kind: "update",
-      id: "a1",
-    });
-  });
-
-  it("neither writes nor broadcasts for an unknown id", async () => {
-    await updateVoiceEntryText("missing", "x");
-
-    expect(calls("write_voice_history")).toHaveLength(0);
-    expect(mocks.emit).not.toHaveBeenCalled();
   });
 });
 
