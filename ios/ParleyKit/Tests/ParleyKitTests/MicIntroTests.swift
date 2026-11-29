@@ -125,12 +125,13 @@ final class MicIntroTests: XCTestCase {
         XCTAssertEqual(MicIntro.Summary.plain("  ").background, [])
     }
 
-    func testTheRequestCarriesTheDesktopPromptAndLanguage() {
-        let r = MicIntro.request(transcript: "我是小明", chinese: true)
-        XCTAssertEqual(r.messages.first?.role, "system")
-        XCTAssertTrue(r.messages[0].content.hasPrefix("The user introduced themself out loud"))
-        XCTAssertTrue(r.messages[0].content.contains("Traditional Chinese (繁體中文)"))
-        XCTAssertEqual(r.messages[1].content, "TRANSCRIPT:\n我是小明")
-        XCTAssertTrue(MicIntro.request(transcript: "x", chinese: false).messages[0].content.contains("in English"))
+    /// The prompt is the server's; the phone names the language and sends the
+    /// desktop's user message.
+    func testTheRequestIsTheSummarizeIntroTaskInTheUILanguage() {
+        XCTAssertEqual(MicIntro.task(chinese: true).id, "summarize_intro")
+        XCTAssertEqual(MicIntro.task(chinese: true).params, ["language": "zh-TW"])
+        XCTAssertEqual(MicIntro.task(chinese: false).params, ["language": "en"])
+        let r = CloudChat.Request(task: MicIntro.task(chinese: true), input: MicIntro.userMessage(transcript: "我是小明"))
+        XCTAssertEqual(r.messages, [.init(role: "user", content: "TRANSCRIPT:\n我是小明")])
     }
 }
