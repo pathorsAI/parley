@@ -37,6 +37,10 @@ struct LibraryView: View {
     @State private var drafts: [CloudMeetingDraft] = []
     @State private var loading = false
     @State private var error: String?
+    /// Bumped by every `load()`; only the newest one writes what it fetched,
+    /// so an older load finishing late can't put stale rows or a stale error
+    /// back on screen.
+    @State private var loadGeneration = 0
     @State private var busyId: String?
     @State private var search = ""
     /// One importer for the whole screen, so every door — the toolbar button
@@ -126,7 +130,7 @@ struct LibraryView: View {
                     }
                     // Here rather than on the stack: pulling the voice-typing
                     // list must not reload the cloud library behind it.
-                    .refreshable { await load() }
+                    .refreshable { await Task { await load() }.value }
                 case .voiceTyping:
                     // Local to this phone, so it needs no account and no
                     // network — it is drawn signed out and offline too.
@@ -617,7 +621,7 @@ struct LibraryView: View {
             .navigationTitle(fullListTitle)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: Text("Search titles and snippets"))
-            .refreshable { await load() }
+            .refreshable { await Task { await load() }.value }
     }
 
     /// Named after the page the chips are on, so the title follows a swipe.
@@ -1641,21 +1645,28 @@ struct LibraryView: View {
                 return
             }
         #endif
+        loadGeneration += 1
+        let generation = loadGeneration
         loading = true
         error = nil
         do {
             if let orgId = scope {
                 async let r = app.cloud.orgRecordings(orgId: orgId)
                 async let f = app.cloud.orgFolders(orgId: orgId)
-                recordings = try await r
-                folders = try await f
+                let (loadedRecordings, loadedFolders) = try await (r, f)
+                guard generation == loadGeneration else { return }
+                recordings = loadedRecordings
+                folders = loadedFolders
             } else {
                 async let r = app.cloud.listRecordings()
                 async let f = app.cloud.listFolders()
                 async let d = loadDrafts()
-                recordings = try await r
-                folders = try await f.filter { $0.orgId == nil }
-                if let loaded = await d {
+                let (loadedRecordings, loadedFolders) = try await (r, f)
+                let loadedDrafts = await d
+                guard generation == loadGeneration else { return }
+                recordings = loadedRecordings
+                folders = loadedFolders.filter { $0.orgId == nil }
+                if let loaded = loadedDrafts {
                     drafts = loaded
                     // Hidden drafts the cloud no longer lists are forgotten.
                     router.pruneStartedDrafts(keeping: Set(loaded.map(\.id)))
@@ -1667,12 +1678,21 @@ struct LibraryView: View {
                 gettingStarted.noteLibraryLoaded(recordingCount: recordings.count)
                 personalLoaded = true
             }
+        } catch where isCancellation(error) {
+            // SwiftUI cancels a `.task` or `.refreshable` when the view redraws
+            // or goes away, and URLSession reports the torn-down request as
+            // `cancelled`. Nothing failed: keep what is on screen, and show no
+            // "offline" (1.41 did, on every such redraw).
+            if generation == loadGeneration { loading = false }
+            return
         } catch let e as CloudError {
+            guard generation == loadGeneration else { return }
             error =
                 e.isAuthExpired
                 ? String(localized: "Your session expired. Please sign in again.")
                 : String(localized: "Couldn't load (\(e.status))")
         } catch {
+            guard generation == loadGeneration else { return }
             self.error = String(localized: "Couldn't load — offline or the server isn't responding")
         }
         loading = false
