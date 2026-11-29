@@ -27,9 +27,9 @@ enum ResultTab: String, Hashable, CaseIterable {
 
 /// The recording's name, large, at the top of the page — the desktop's
 /// `RecordingTitle`. Tapping it turns it into a field in place; Return or
-/// tapping away saves, and an emptied field cancels. Next to it, while the
-/// name is still the one the filing pass gave it this session, a quiet
-/// 「自動命名」 tag: Parley named it, so the user knows it is theirs to change.
+/// tapping away saves, and an emptied field cancels. A name the filing pass
+/// gives it while the page is open types itself in; no tag says Parley named
+/// it — the pencil already says the name is the user's to change.
 ///
 /// Read-only recordings (an organization's) show the name as plain text.
 struct RecordingTitleView: View {
@@ -53,10 +53,7 @@ struct RecordingTitleView: View {
             if draft != nil {
                 field
             } else {
-                FlowLayout(spacing: 8, lineSpacing: 6) {
-                    name
-                    if autoNamed { tag }
-                }
+                name
             }
             if let failed {
                 Text(verbatim: failed)
@@ -117,20 +114,6 @@ struct RecordingTitleView: View {
         } else {
             text.accessibilityAddTraits(.isHeader)
         }
-    }
-
-    private var tag: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "sparkles")
-                .accessibilityHidden(true)
-            Text("Auto-named")
-        }
-        .font(.parley.caption2)
-        .foregroundStyle(Color(.secondaryLabel))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color(.tertiarySystemFill)))
-        .accessibilityHint(Text("Parley named this from the conversation. Tap the title to change it."))
     }
 
     private var field: some View {
@@ -273,14 +256,13 @@ struct FilingRow: View {
         }
     }
 
-    /// The desktop's one wrapping row, set in two lines for a phone, both on
-    /// the same leading edge: what this is with the folders to tap, then the
-    /// two ways out. Wrapped as one row, the lead and the chips split
+    /// The desktop's one wrapping row: what this is, the folder to tap, and
+    /// the two ways out. Wrapped as one row, the lead and the chips split
     /// wherever the width fell and the ways out landed under them ragged.
     private var suggestion: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // The lead and the folders on one line, wrapping only when the
-            // folders run out of room.
+            // One line, as the desktop's: the lead, the folder, and the two
+            // ways out — wrapping only when it runs out of room.
             FlowLayout(spacing: 8, lineSpacing: 8) {
                 Label {
                     Text("File under")
@@ -293,8 +275,6 @@ struct FilingRow: View {
                 ForEach(Array(model.proposedFolders.enumerated()), id: \.element.name) { index, folder in
                     chip(folder, primary: index == 0)
                 }
-            }
-            HStack(spacing: 16) {
                 textButton(Text("Choose another folder…"), action: openPicker)
                 textButton(Text("result.filing.notNow"), muted: true, action: dismiss)
             }
