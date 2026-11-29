@@ -1594,8 +1594,12 @@ final class MeetingUploader {
         // A recording that went up with nothing to read — a crash-adopted Ogg,
         // a live leg that never connected — had no filing pass at upload time.
         // Now it has a transcript. The pass skips itself if one already ran.
+        // What the user named or filed on the live screen is not proposed
+        // over here either, as on the upload path.
         if request.manualRetries == 0, !request.pending.defaultSave.isOrg {
-            FilingPass.shared.start(id: id, cloud: cloud)
+            FilingPass.shared.start(
+                id: id, cloud: cloud,
+                named: request.pending.namedByUser, filed: request.pending.filedByUser)
         }
     }
 
