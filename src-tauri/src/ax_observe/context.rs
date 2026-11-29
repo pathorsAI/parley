@@ -13,8 +13,9 @@
 pub(super) const BEFORE_CHARS: usize = 1000;
 
 /// A field value longer than this is not read at all (a whole document, an
-/// editor buffer, a terminal's scrollback). Counted in chars.
-#[cfg(any(target_os = "macos", test))]
+/// editor buffer, a terminal's scrollback). Counted in chars. Only macOS
+/// reads the whole value; Windows asks UI Automation for the tail alone.
+#[cfg(target_os = "macos")]
 pub(super) const MAX_SOURCE_CHARS: usize = 200_000;
 
 /// The last [`BEFORE_CHARS`] chars of `before`, starting at a line or
