@@ -90,6 +90,12 @@ object ParleyPalette {
     val LightWarningText = Color(0xFFE48233)
     val DarkWarningText = Color(0xFFF4A25C)
 
+    // iOS `Theme.card` (#788): the fill of a settings group, a quiet grey card
+    // on the page rather than a surface of its own. Neutral in light, a navy a
+    // step above the page in dark.
+    val LightSettingsCard = Color(0xFFF7F7F7)
+    val DarkSettingsCard = Color(0xFF1C2533)
+
     /** 12,not Material's 8 or 16: the same softer corner the iOS app rounds to. */
     const val RADIUS_DP = 12
 }
@@ -107,6 +113,8 @@ object ParleyPalette {
  *   transcript reconnecting. Not a failure, so not `error`.
  * @property warningText a reading worth a second look on 評分 (iOS
  *   `Theme.warningText`).
+ * @property settingsCard the fill of a group of rows in Settings and the
+ *   screens it opens (iOS `Theme.card`) — see `SettingsGroup`.
  */
 @androidx.compose.runtime.Immutable
 data class ParleyExtendedColors(
@@ -114,6 +122,7 @@ data class ParleyExtendedColors(
     val success: Color,
     val warning: Color,
     val warningText: Color = warning,
+    val settingsCard: Color = ParleyPalette.LightSettingsCard,
 )
 
 private val LightExtendedColors = ParleyExtendedColors(
@@ -121,12 +130,14 @@ private val LightExtendedColors = ParleyExtendedColors(
     success = ParleyPalette.LightSuccess,
     warning = ParleyPalette.LightWarning,
     warningText = ParleyPalette.LightWarningText,
+    settingsCard = ParleyPalette.LightSettingsCard,
 )
 private val DarkExtendedColors = ParleyExtendedColors(
     recording = ParleyPalette.DarkRecording,
     success = ParleyPalette.DarkSuccess,
     warning = ParleyPalette.DarkWarning,
     warningText = ParleyPalette.DarkWarningText,
+    settingsCard = ParleyPalette.DarkSettingsCard,
 )
 
 /**

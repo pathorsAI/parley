@@ -282,15 +282,9 @@
     <string name="batch_error_http_code">Hosted transcription failed (HTTP %1$d): %2$s</string>
 
     <!-- Audio on this phone -->
-    <string name="account_audio_title">Audio on this phone</string>
     <string name="account_keep_audio">Keep audio on this phone</string>
     <string name="account_keep_audio_detail">Recordings made here stay on the device, so they play back without downloading them again.</string>
-    <plurals name="account_audio_stored">
-        <item quantity="one">%1$d recording · %2$s</item>
-        <item quantity="other">%1$d recordings · %2$s</item>
-    </plurals>
-    <string name="account_audio_none">No audio stored on this phone.</string>
-    <string name="account_audio_remove_all">Remove stored audio</string>
+    <string name="account_audio_remove_all">Remove all</string>
     <string name="account_audio_remove_confirm_title">Remove the audio kept on this phone?</string>
     <string name="account_audio_remove_confirm_body">The recordings themselves stay in the cloud. You can download the audio again whenever you need it.</string>
     <string name="account_audio_remove_confirm_action">Remove all</string>
@@ -309,15 +303,11 @@
     </plurals>
     <string name="account_sync_done">Everything is synced</string>
     <string name="account_sync_retry">Retry sync now</string>
-    <string name="account_sync_detail">When the network drops, the server goes quiet, or you run out of quota, the phone holds on to finished recordings until they sync.</string>
 
     <!-- Language -->
     <string name="account_language">Language</string>
-    <string name="account_language_change">Change</string>
-    <string name="account_language_detail">Parley speaks English and Traditional Chinese, and follows your phone\'s language by default. Change it for Parley alone in the system settings.</string>
 
     <!-- Feedback & diagnostics (shared copy with iOS — spec §6) -->
-    <string name="feedback_section_title">Feedback &amp; diagnostics</string>
     <string name="feedback_report_problem">Report a problem</string>
     <string name="feedback_auto_crash">Send crash reports automatically</string>
     <string name="feedback_auto_crash_footnote">Only the app version, device model, and where it crashed. Never your recordings or transcripts.</string>
@@ -358,9 +348,6 @@
     <string name="feedback_screenshot_offer_action">Report</string>
 
     <!-- About -->
-    <string name="account_about_title">About</string>
-    <string name="account_version">Version %1$s (%2$d)</string>
-    <string name="account_about_detail">Live coaching and deep analysis live in the desktop app; the phone handles recording, transcribing, and reading back in-person meetings. On the Mac, Claude Code can also read your whole recording library over MCP.</string>
     <string name="link_desktop">Parley for desktop</string>
     <string name="link_privacy_policy">Privacy Policy</string>
 
@@ -544,8 +531,6 @@
     <string name="account_save_location_title">Default save location</string>
     <string name="account_save_location_personal_folder">Personal · %1$s</string>
     <string name="account_save_location_org">Organization</string>
-    <string name="account_save_location_change">Change</string>
-    <string name="account_save_location_footer">Picking an organization still saves the recording to your personal space and shares a copy there — same as the desktop app.</string>
 
     <!-- Filing suggestion (iOS FilingSuggestionCard) -->
     <string name="filing_heading">Suggestion</string>
@@ -651,7 +636,6 @@
     <string name="delivery_talk_high">High</string>
     <string name="delivery_talk_balanced">Balanced</string>
     <string name="delivery_talk_low">Low</string>
-    <string name="account_analysis_title">Analysis</string>
     <string name="account_auto_study">Analyze recordings automatically</string>
     <string name="account_auto_study_footnote">When on, opening a recording that has not been analyzed yet writes its timeline, action items, brief and delivery read with Parley AI (it uses your credits). When off, \"Regenerate\" in a recording\'s analysis menu still analyzes it on demand.</string>
 
@@ -720,20 +704,18 @@
 
     <!-- Personal dictionary (iOS PersonalDictionaryView) -->
     <string name="dictionary_title">Personal dictionary</string>
-    <string name="dictionary_account_detail">Names, jargon, and corrections Parley listens for when it transcribes. Synced with your account.</string>
-    <string name="dictionary_account_open">Open</string>
-    <string name="dictionary_corrections_header">Learned corrections</string>
-    <string name="dictionary_corrections_footer">What transcription heard, and what it should have been — added here or learned on your other devices. Parley listens for the right word when it transcribes.</string>
-    <string name="dictionary_corrections_empty">Nothing learned yet.</string>
+    <string name="dictionary_corrections_header">Auto-corrections</string>
+    <string name="dictionary_corrections_footer">Fix the same word twice and it\'s fixed for you from then on. Tap ⋮ to edit or remove one.</string>
+    <string name="dictionary_corrections_empty">None yet</string>
     <string name="dictionary_learning">Learning</string>
     <string name="dictionary_add_correction">Add correction</string>
-    <string name="dictionary_terms_header">Your terms</string>
-    <string name="dictionary_terms_footer">Names, jargon, and anything else you say often. Parley listens for them when it transcribes and keeps your spelling.</string>
+    <string name="dictionary_terms_header">Common words</string>
+    <string name="dictionary_terms_footer">Names and terms. Transcription spells them your way.</string>
     <string name="dictionary_add_term_hint">Add a name or term</string>
     <string name="dictionary_add">Add</string>
     <string name="dictionary_clear">Clear the dictionary</string>
     <string name="dictionary_clear_title">Clear your personal dictionary?</string>
-    <string name="dictionary_clear_message">Parley forgets every correction and every term you added — here and, while you\'re signed in, on your other devices.</string>
+    <string name="dictionary_clear_message">Removes every auto-correction and common word, on your other signed-in devices too.</string>
     <string name="dictionary_clear_confirm">Clear everything</string>
     <string name="dictionary_sync_syncing">Syncing…</string>
     <string name="dictionary_sync_synced">Synced · %1$s</string>
@@ -937,4 +919,19 @@
     <string name="delivery_speaker_unmark">Unmark</string>
     <string name="delivery_tone_desktop">The tone read appears once this meeting is analyzed on the desktop.</string>
     <string name="delivery_tone_others">The tone read covers only your own speech.</string>
+    <!-- Settings (iOS #788): the sheet's title and its groups -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_group_recordings">Recordings</string>
+    <string name="settings_group_general">General</string>
+    <string name="settings_group_support">Support</string>
+    <string name="account_orgs_title">Organizations</string>
+    <plurals name="account_org_count">
+        <item quantity="one">%1$d organization</item>
+        <item quantity="other">%1$d organizations</item>
+    </plurals>
+    <string name="account_audio_downloaded">Downloaded audio · %1$s</string>
+    <string name="account_sync_caption">Recordings stay on this phone until they sync.</string>
+    <string name="account_sync_retry_short">Retry</string>
+    <string name="account_version_label">Version</string>
+    <string name="account_version_value">%1$s (%2$d)</string>
 </resources>

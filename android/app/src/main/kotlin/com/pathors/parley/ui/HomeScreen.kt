@@ -178,6 +178,8 @@ fun HomeScreen(
     val audio by viewModel.audio.collectAsState()
     val importNotice by viewModel.importNotice.collectAsState()
     var showAccount by remember { mutableStateOf(false) }
+    // Where Settings opens: its main page, except for a demo frame of another page.
+    var accountStart by remember { mutableStateOf(SettingsStartPage.MAIN) }
     val overviewState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -291,6 +293,11 @@ fun HomeScreen(
 
     DemoLibraryRequest { target ->
         showAccount = target.screen == DemoMode.Screen.ACCOUNT
+        accountStart = when (target.settings?.page) {
+            DemoMode.SettingsPage.ACCOUNT -> SettingsStartPage.ACCOUNT
+            DemoMode.SettingsPage.DICTIONARY -> SettingsStartPage.DICTIONARY
+            DemoMode.SettingsPage.MAIN, null -> SettingsStartPage.MAIN
+        }
         if (showAccount) viewModel.loadAccount()
         viewModel.selectScope(if (target.library == DemoMode.LibraryPage.ORG) DemoMode.ORG_ID else null)
         // A lap route re-seeds the fixtures under a screen that may already be
@@ -431,6 +438,7 @@ fun HomeScreen(
                             viewModel.selectScope(orgId)
                         },
                         onAccount = {
+                            accountStart = SettingsStartPage.MAIN
                             showAccount = true
                             viewModel.loadAccount()
                         },
@@ -535,6 +543,7 @@ fun HomeScreen(
         AccountSheet(
             viewModel = viewModel,
             onDismiss = { showAccount = false },
+            startPage = accountStart,
             onRerunOnboarding = {
                 showAccount = false
                 openPage(LibraryPage.Overview)
