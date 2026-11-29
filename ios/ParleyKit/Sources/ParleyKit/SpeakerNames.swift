@@ -24,6 +24,9 @@ extension RecordingMeta {
         var names = speakerNames
         let previous = names[key]
         guard (previous ?? "") != now else { return false }
+        // Tie each action item to its speaker while the owner the model wrote
+        // still matches them, so 後續行動 follows the new name.
+        stampActionOwnerKeys()
         if now.isEmpty { names[key] = nil } else { names[key] = now }
         raw["speakerNames"] = names
 

@@ -89,6 +89,42 @@ extension RecordingMeta {
         return groups
     }
 
+    /// Write down which speaker each action item belongs to, while the owner
+    /// the model wrote still matches a speaker's name — the desktop's
+    /// `withOwnerKeys`. Run before a rename: once the speaker is renamed, an
+    /// owner written as their old label ("講者 A") no longer matches anyone,
+    /// and their items would fall out of their group on 後續行動. Items
+    /// already keyed, or naming nobody who spoke, are left as they are.
+    /// Returns whether anything was written.
+    @discardableResult
+    public mutating func stampActionOwnerKeys() -> Bool {
+        guard var arr = raw["actionItems"] as? [[String: Any]] else { return false }
+        let lines = Self.firstLines(segments)
+        let items = actionItems
+        var changed = false
+        for index in arr.indices {
+            let id = arr[index]["id"] as? String ?? "action-\(index)"
+            guard let item = items.first(where: { $0.id == id }), item.ownerKey == nil,
+                let key = ownerSpeakerKey(item, lines: lines)
+            else { continue }
+            arr[index]["ownerKey"] = key
+            changed = true
+        }
+        if changed { raw["actionItems"] = arr }
+        return changed
+    }
+
+    /// One line per speaker, keyed by speaker.
+    static func firstLines(_ segments: [TranscriptSegment]) -> [String: TranscriptSegment] {
+        var lineOf: [String: TranscriptSegment] = [:]
+        for seg in segments.sorted(by: { $0.startMs < $1.startMs })
+        where !seg.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let key = speakerKey(seg)
+            if lineOf[key] == nil { lineOf[key] = seg }
+        }
+        return lineOf
+    }
+
     /// The speaker an item's owner is: its `ownerKey` when that speaker is in
     /// the transcript, else the one speaker whose current name or one of whose
     /// default labels the owner is (`ownerSpeakerKey`). nil when it names no
@@ -102,6 +138,10 @@ extension RecordingMeta {
         let names = speakerNames
         let hits = lines.filter { key, line in
             if let custom = names[key], Self.norm(custom) == want { return true }
+            // A name this speaker had before a rename (on any device).
+            if speakerAliases[key]?.contains(where: { Self.norm($0) == want }) == true { return true }
+            // The label they had before anyone named them, in this language.
+            if Self.norm(Self.speakerLabel(for: line, names: [:])) == want { return true }
             // The label on screen now, in this language — a name the user saw
             // and the model may have been given.
             if Self.norm(speakerLabel(for: line)) == want { return true }
