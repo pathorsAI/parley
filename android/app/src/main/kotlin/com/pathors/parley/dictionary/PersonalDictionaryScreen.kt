@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -455,7 +456,10 @@ private fun CorrectionRow(pair: LexiconPair, onEdit: () -> Unit, onDelete: () ->
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            // Capped rather than weighted: a weight here splits the spare
+            // width with the replacement, which pushed the count and ⋮ inward
+            // by a different amount on every row.
+            modifier = Modifier.widthIn(max = 120.dp),
         )
         Icon(
             Icons.AutoMirrored.Filled.ArrowForward,

@@ -639,7 +639,7 @@
     <string name="delivery_talk_balanced">Balanced</string>
     <string name="delivery_talk_low">Low</string>
     <string name="account_auto_study">Analyze recordings automatically</string>
-    <string name="account_auto_study_footnote">When on, opening a recording that has not been analyzed yet writes its timeline, action items, brief and delivery read with Parley AI (it uses your credits). When off, \"Regenerate\" in a recording\'s analysis menu still analyzes it on demand.</string>
+    <string name="account_auto_study_footnote">Opening a recording that hasn\'t been analyzed writes its brief, action items and delivery read (uses credits).</string>
 
     <!-- Voice typing: the keyboard as the system lists it -->
     <string name="ime_label">Parley voice typing</string>

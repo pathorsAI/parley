@@ -618,7 +618,7 @@
     <string name="delivery_talk_balanced">均衡</string>
     <string name="delivery_talk_low">偏少</string>
     <string name="account_auto_study">自動分析錄音</string>
-    <string name="account_auto_study_footnote">開啟時，打開還沒分析過的錄音會用 Parley AI 產生時間軸、後續行動、重點與評分（會使用額度）。關閉後，仍可從錄音的分析選單點「重新產生」單獨分析。</string>
+    <string name="account_auto_study_footnote">打開還沒分析的錄音時，自動產生重點、後續行動和評分（會使用額度）。</string>
 
     <!-- Voice typing: the keyboard as the system lists it -->
     <string name="ime_label">Parley 語音輸入</string>
