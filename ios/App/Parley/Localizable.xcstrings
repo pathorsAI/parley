@@ -1081,23 +1081,6 @@
         }
       }
     },
-    "Auto-named" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auto-named"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動命名"
-          }
-        }
-      }
-    },
     "Back" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5938,23 +5921,6 @@
         }
       }
     },
-    "Parley named this from the conversation. Tap the title to change it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Parley named this from the conversation. Tap the title to change it."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Parley 依對話內容取的名字，點標題就能改"
-          }
-        }
-      }
-    },
     "Parley needs microphone access. Turn it on in Settings › Parley." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8819,23 +8785,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Parley 鍵盤上點麥克風，說的話就會打進游標處。"
-          }
-        }
-      }
-    },
-    "Tap to rename" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap to rename"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點一下可以改標題"
           }
         }
       }
