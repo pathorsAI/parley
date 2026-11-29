@@ -41,7 +41,7 @@ class CloudClientChatRetryTest {
     @Test
     fun `a 429 carries its Retry-After`() = runBlocking {
         server.enqueue(
-            MockResponse().setResponseCode(429).setHeader("Retry-After", "7")
+            MockResponse().setResponseCode(429).setHeader(RETRY_AFTER, "7")
                 .setBody("""{"error":"rate_limited"}"""),
         )
 
@@ -55,7 +55,7 @@ class CloudClientChatRetryTest {
 
     @Test
     fun `a chat call posts the user message to its task endpoint, billed to the task's feature`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"choices":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(EMPTY_CHOICES))
 
         client().chatCompletion(AiTask.report(AnalysisLens.DECISION, FilingLanguage.ZH_TW), "the transcript")
 
@@ -78,7 +78,7 @@ class CloudClientChatRetryTest {
 
     @Test
     fun `the study transport posts to the task endpoint too`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"choices":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(EMPTY_CHOICES))
 
         client().studyChat.chatCompletion(AiTask.meetingKind(), "x")
 
@@ -90,21 +90,21 @@ class CloudClientChatRetryTest {
     @Test
     fun `a rate-limited chat call is sent again after the wait`() = runBlocking {
         server.enqueue(
-            MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+            MockResponse().setResponseCode(429).setHeader(RETRY_AFTER, "0")
                 .setBody("""{"error":"rate_limited"}"""),
         )
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"choices":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(EMPTY_CHOICES))
 
         val body = client().chatCompletion(task, "hello")
 
-        assertEquals("""{"choices":[]}""", body)
+        assertEquals(EMPTY_CHOICES, body)
         assertEquals(2, server.requestCount)
     }
 
     @Test
     fun `a spent daily task budget is not retried`() = runBlocking {
         server.enqueue(
-            MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+            MockResponse().setResponseCode(429).setHeader(RETRY_AFTER, "0")
                 .setBody("""{"error":"task_daily_limit","message":"daily limit reached"}"""),
         )
 
@@ -146,3 +146,6 @@ class CloudClientChatRetryTest {
         assertEquals(1, server.requestCount)
     }
 }
+
+private const val RETRY_AFTER = "Retry-After"
+private const val EMPTY_CHOICES = """{"choices":[]}"""
