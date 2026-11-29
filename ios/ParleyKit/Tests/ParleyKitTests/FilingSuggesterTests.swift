@@ -390,28 +390,7 @@ final class FilingSuggesterTests: XCTestCase {
         XCTAssertEqual(FilingSuggester.capped(short), short)
     }
 
-    // MARK: the prompt and the request
-
-    /// Every piece of the system message comes out of the shared prompt
-    /// (`shared/prompts/filing.json` → `FilingPrompt`), in the one order all
-    /// three platforms use: rules, language, JSON shape.
-    func testTheSystemPromptIsTheSharedRulesThenLanguageThenJSON() {
-        XCTAssertEqual(
-            FilingSuggester.systemPrompt(language: .traditionalChinese),
-            FilingPrompt.rules + FilingPrompt.languageInstructionZhTW + FilingPrompt.jsonInstruction)
-        XCTAssertEqual(
-            FilingSuggester.systemPrompt(language: .english),
-            FilingPrompt.rules + FilingPrompt.languageInstructionEn + FilingPrompt.jsonInstruction)
-    }
-
-    func testThePromptCarriesTheSharedFilingRules() {
-        let prompt = FilingSuggester.systemPrompt(language: .english)
-        XCTAssertTrue(prompt.contains("No date and no time."))
-        XCTAssertTrue(prompt.contains("Copy an existing folder's name EXACTLY"))
-        XCTAssertTrue(prompt.contains("AT MOST ONE candidate"))
-        XCTAssertTrue(prompt.contains("\"isNew\": boolean"))
-        XCTAssertTrue(prompt.contains("no code fences"))
-    }
+    // MARK: the task and the request
 
     /// The title follows the app's UI language, resolved the way the rest of
     /// the app resolves it: any `zh` localization is Traditional Chinese.
@@ -465,27 +444,22 @@ final class FilingSuggesterTests: XCTestCase {
                 + FilingPrompt.transcriptHeader + "\nx")
     }
 
-    func testTheRequestReadsModelTemperatureAndTokensFromTheSharedPrompt() throws {
-        let request = FilingSuggester.request(
-            meetingContext: "", currentTitle: "t", folders: [], transcript: "x",
-            language: .traditionalChinese)
-        let body = try JSONEncoder().encode(request)
+    /// The rules, the language instruction and the JSON shape are the
+    /// server's: the phone names the language as the task's param and sends
+    /// the user message alone.
+    func testTheTaskIsFilingInTheUILanguage() throws {
+        XCTAssertEqual(FilingSuggester.task(language: .traditionalChinese).params, ["language": "zh-TW"])
+        XCTAssertEqual(FilingSuggester.task(language: .english).params, ["language": "en"])
+        let task = FilingSuggester.task(language: .english)
+        XCTAssertEqual(task.id, "filing")
+        XCTAssertEqual(task.feature, .meeting)
+        XCTAssertEqual(task.path, "v1/ai/filing/chat/completions")
+
+        let body = try JSONEncoder().encode(CloudChat.Request(task: task, input: "hi"))
         let obj = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(obj["model"] as? String, FilingPrompt.model)
-        XCTAssertEqual(obj["temperature"] as? Double, FilingPrompt.temperature)
-        XCTAssertEqual(obj["max_tokens"] as? Int, FilingPrompt.maxTokens, "snake_case, as the OpenAI shape wants")
-        XCTAssertNil(
-            obj["response_format"],
-            "unverified against the worker; a rejected request costs the whole pass")
-        let messages = try XCTUnwrap(obj["messages"] as? [[String: Any]])
-        XCTAssertEqual(messages.map { $0["role"] as? String }, ["system", "user"])
-        XCTAssertEqual(
-            messages[0]["content"] as? String,
-            FilingSuggester.systemPrompt(language: .traditionalChinese))
-        XCTAssertEqual(
-            messages[1]["content"] as? String,
-            FilingSuggester.userMessage(
-                meetingContext: "", currentTitle: "t", folders: [], transcript: "x"))
+        XCTAssertEqual(obj["messages"] as? [[String: String]], [["role": "user", "content": "hi"]])
+        XCTAssertNil(obj["temperature"])
+        XCTAssertNil(obj["max_tokens"])
     }
 
     // MARK: gating the whole answer

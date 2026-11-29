@@ -74,27 +74,24 @@ public enum FilingSuggester {
             Language(localization: Bundle.main.preferredLocalizations.first ?? "en")
         }
 
-        var instruction: String {
+        /// The `filing` task's `language` param.
+        var task: AiTask.Language {
             switch self {
-            case .traditionalChinese: return FilingPrompt.languageInstructionZhTW
-            case .english: return FilingPrompt.languageInstructionEn
+            case .traditionalChinese: return .zhTW
+            case .english: return .en
             }
         }
     }
 
-    /// The standing instruction: the shared rules, the language the answer is
-    /// written in, and the JSON shape asked for in words. Every piece comes out
-    /// of `FilingPrompt` (generated from `shared/prompts/filing.json`), which the
-    /// desktop and Android read too — drift between the platforms shows up as
-    /// the phone and the Mac disagreeing about what a meeting is called.
-    ///
-    /// The JSON shape is asked for in words rather than with an OpenAI
-    /// `response_format`: we have not verified that the worker in front of the
-    /// model passes it through, and a request rejected for an unknown field
-    /// costs the whole pass — while a model that answers in prose costs
-    /// nothing, because `parse` shrugs and the recording keeps its name.
-    static func systemPrompt(language: Language) -> String {
-        FilingPrompt.rules + language.instruction + FilingPrompt.jsonInstruction
+    /// The `filing` task: the shared rules, the language the answer is written
+    /// in and the JSON shape are the system prompt the cloud builds from the
+    /// registry (itself generated from `shared/prompts/filing.json`, which the
+    /// desktop and Android read too), so the phone sends only the language and
+    /// the user message. Drift between the platforms would show up as the phone
+    /// and the Mac disagreeing about what a meeting is called; there is now one
+    /// copy of the prompt to drift from.
+    static func task(language: Language) -> AiTask {
+        .filing(language: language.task)
     }
 
     // MARK: the call
@@ -137,35 +134,15 @@ public enum FilingSuggester {
         guard !transcript.isEmpty else { return nil }
         let excerpt = capped(transcript)
 
-        let body = try JSONEncoder().encode(
-            request(
+        let data = try await cloud.chatCompletion(
+            task(language: language),
+            input: userMessage(
                 meetingContext: meetingContext, currentTitle: currentTitle, folders: folders,
-                transcript: excerpt, language: language))
-        let data = try await cloud.chatCompletion(body, feature: .meeting)
+                transcript: excerpt))
         guard let content = CloudChat.content(from: data), let payload = parse(content) else {
             return nil
         }
         return gate(payload, currentTitle: currentTitle, folders: folders, transcript: excerpt)
-    }
-
-    /// The whole request, as it goes on the wire. `transcript` is the already
-    /// rendered and capped excerpt.
-    static func request(
-        meetingContext: String, currentTitle: String, folders: [CloudFolder],
-        transcript: String, language: Language
-    ) -> CloudChat.Request {
-        CloudChat.Request(
-            model: FilingPrompt.model,
-            temperature: FilingPrompt.temperature,
-            maxTokens: FilingPrompt.maxTokens,
-            messages: [
-                .init(role: "system", content: systemPrompt(language: language)),
-                .init(
-                    role: "user",
-                    content: userMessage(
-                        meetingContext: meetingContext, currentTitle: currentTitle,
-                        folders: folders, transcript: transcript)),
-            ])
     }
 
     /// What survives of the model's answer. A title we will not use does not
