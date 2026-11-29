@@ -66,7 +66,6 @@ struct LiveView: View {
     /// written on iOS 18, which can report scroll geometry; on 17 it stays
     /// false and the way back is the "Latest" control alone.
     @State private var transcriptAtBottom = false
-    /// The last `TabRouter.draftStartRequest` acted on.
     /// The 查看會議草稿 sheet is up.
     @State private var showingDraft = false
     #if DEBUG
@@ -74,6 +73,7 @@ struct LiveView: View {
         /// record screen comes back, e.g. after 開始 on a draft in the Library.
         @State private var demoOpenedDraft = false
     #endif
+    /// The last `TabRouter.draftStartRequest` acted on.
     @State private var handledDraftStart = 0
     /// The draft the meeting now starting was started from, until the
     /// microphone is open (then the draft is hidden) or the start fails.
