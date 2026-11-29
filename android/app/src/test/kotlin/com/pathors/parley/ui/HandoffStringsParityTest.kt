@@ -56,6 +56,61 @@ class HandoffStringsParityTest {
         "getting_started_walk_through" to "Walk through it with the sample recording",
         "getting_started_continue" to "Continue →",
         "getting_started_transcribing" to "Transcribing…",
+        // The onboarding wizard (iOS #731, Android #732): the same steps and the
+        // same sentences on both phones.
+        "onboarding_title_account" to "Choose how to run Parley",
+        "onboarding_welcome" to "Welcome to Parley!",
+        "intro_caption_overview" to "Four steps, from the meeting to your AI.",
+        "intro_caption_record" to "Parley records both sides of the conversation.",
+        "intro_caption_transcript" to "It transcribes live and labels who is speaking.",
+        "intro_caption_folder" to "Afterwards, one customer, one folder.",
+        "intro_caption_mcp" to "Then hand the record to Claude or ChatGPT to analyse.",
+        "intro_caption_ready" to "Setup takes a minute.",
+        "onboarding_cloud_body" to "Sign in and use Parley's transcription and AI models, free within a " +
+            "monthly allowance, no keys needed. Claude on the web or your phone can read your recordings through " +
+            "the MCP connector.",
+        "onboarding_local_body" to "Use your own API keys or a model on your computer; your data goes only to " +
+            "the providers you choose. Local is set up in the desktop app.",
+        "onboarding_desktop_only" to "Desktop app only",
+        "onboarding_on_cloud" to "You're on Cloud",
+        "onboarding_on_cloud_body" to "Parley provides the transcription and AI, with a free monthly " +
+            "allowance. Nothing to pay yourself.",
+        "onboarding_org_checking" to "Checking your organizations…",
+        "onboarding_org_failed" to "Couldn't load your organizations. Retry, or skip for now.",
+        "onboarding_org_joined" to "You're in an organization",
+        "onboarding_org_joined_body" to "Everyone in the organization can see the recordings shared to it.",
+        "onboarding_org_invited" to "“%@” invited you to join",
+        "onboarding_org_create" to "Create an organization",
+        "onboarding_org_create_note" to "Invite members by email later in the desktop app, under Settings › " +
+            "Organizations.",
+        "onboarding_org_solo" to "Use the personal edition",
+        "onboarding_org_solo_note" to "Create or join one later in the desktop app, under Settings › " +
+            "Organizations.",
+        "onboarding_org_error" to "That didn't work. Check your connection and try again.",
+        "onboarding_org_name_missing" to "Enter a name, or choose the personal edition.",
+        "onboarding_perms_body" to "Your voice needs microphone access. Parley records the room through the " +
+            "phone's microphone.",
+        "onboarding_perms_mic" to "Microphone (your voice)",
+        "onboarding_mic_intro" to "Tap “Start test” and read the sentence below to check the microphone picks " +
+            "you up.",
+        "onboarding_mic_input" to "Microphone (input device)",
+        "onboarding_mic_prompt" to "Introduce yourself in a sentence",
+        "onboarding_mic_script" to "I'm {role} at {company}, and I use Parley to {purpose}.",
+        "onboarding_mic_blank_role" to "name / title",
+        "onboarding_mic_blank_purpose" to "what you use it for",
+        "onboarding_mic_saving" to "Adding it to your background…",
+        "onboarding_mic_saved" to "Added to your background. You can edit it in the next step.",
+        "onboarding_mic_empty" to "Didn't catch anything. Try again, or check the microphone.",
+        "onboarding_mic_failed" to "Transcription didn't work: %@",
+        "onboarding_mic_permission" to "Microphone access is off. Allow it in Settings.",
+        "onboarding_mic_sign_in" to "Sign in first.",
+        "onboarding_about_you_hint" to "e.g. I'm a designer at Acme and often talk outbound-calling deals with " +
+            "Globex.",
+        "onboarding_done_title" to "You're all set!",
+        "onboarding_done_lead" to "Get to know Parley in five minutes:",
+        "onboarding_done_body" to "Start from a sample recording for a quick tour of filing, replay and AI " +
+            "analysis.",
+        "onboarding_try_sample" to "Try the sample",
         "recording_source_sample" to "SAMPLE",
         "sample_missing" to "The sample recording is no longer in the library.",
         // The account sheet, sign-in and What's New, ported from iOS Settings
