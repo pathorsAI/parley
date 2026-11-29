@@ -217,19 +217,25 @@ struct FilingRow: View {
     private var offering: Bool { offers && folderName == nil && model.hasSomethingToOffer }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            // Filed: the glyph rides inside each pill, with the name it marks.
-            // Unfiled: it leads the row, before the suggestion or the prompt.
-            if orgName == nil && folderName == nil {
-                Image(systemName: "folder")
-                    .font(.parley.footnote)
-                    .foregroundStyle(Color(.secondaryLabel))
-                    .accessibilityHidden(true)
+        Group {
+            if offering {
+                suggestion
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    // Filed: the glyph rides inside each pill, with the name it
+                    // marks. Unfiled: it leads the row, before the prompt.
+                    if orgName == nil && folderName == nil {
+                        Image(systemName: "folder")
+                            .font(.parley.footnote)
+                            .foregroundStyle(Color(.secondaryLabel))
+                            .accessibilityHidden(true)
+                    }
+                    FlowLayout(spacing: 8, lineSpacing: 8) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            FlowLayout(spacing: 8, lineSpacing: 8) {
-                content
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.parley.footnote)
         .padding(.vertical, 4)
@@ -260,34 +266,42 @@ struct FilingRow: View {
         } else if let folderName {
             pill(Text(verbatim: folderName), tinted: false, icon: "folder")
             if movable { textButton(Text("Change"), action: openPicker) }
-        } else if offering {
-            Text("File under")
-                .foregroundStyle(Color(.secondaryLabel))
-            ForEach(Array(model.proposedFolders.enumerated()), id: \.element.name) { index, folder in
-                chip(folder, primary: index == 0)
-            }
-            Button(action: openPicker) {
-                HStack(spacing: 4) {
-                    Image(systemName: "folder.badge.questionmark")
-                        .accessibilityHidden(true)
-                    Text("Choose another folder…")
-                }
-                .foregroundStyle(Color(.secondaryLabel))
-                .frame(minHeight: 30)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            textButton(Text("result.filing.notNow"), muted: true, action: dismiss)
-            if model.writeFailed {
-                Text("That didn't save. Try again.")
-                    .font(.parley.caption2)
-                    .foregroundStyle(Theme.destructive)
-            }
         } else {
             Text("Not filed yet")
                 .foregroundStyle(Color(.secondaryLabel))
             if movable { textButton(Text("Put it in a folder"), action: openPicker) }
         }
+    }
+
+    /// The desktop's one wrapping row, set in three lines for a phone, every
+    /// line on the same leading edge: what this is, the folders to tap, and
+    /// the two ways out. Wrapped as one row, the lead and the chips split
+    /// wherever the width fell and the ways out landed under them ragged.
+    private var suggestion: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text("File under")
+            } icon: {
+                Image(systemName: "folder")
+            }
+            .labelStyle(.titleAndIcon)
+            .foregroundStyle(Color(.secondaryLabel))
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(Array(model.proposedFolders.enumerated()), id: \.element.name) { index, folder in
+                    chip(folder, primary: index == 0)
+                }
+            }
+            HStack(spacing: 16) {
+                textButton(Text("Choose another folder…"), action: openPicker)
+                textButton(Text("result.filing.notNow"), muted: true, action: dismiss)
+            }
+            if model.writeFailed {
+                Text("That didn't save. Try again.")
+                    .font(.parley.caption2)
+                    .foregroundStyle(Theme.destructive)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// One suggested folder. The best guess is filled in; the rest are
