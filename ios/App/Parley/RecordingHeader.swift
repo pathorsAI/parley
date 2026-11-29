@@ -92,28 +92,37 @@ struct RecordingTitleView: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
         if editable {
-            Button {
-                failed = nil
-                draft = title
-                focused = true
-            } label: {
-                // The pencil says the name can be changed before anyone has to
-                // discover it, as the desktop's does.
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    text
+            // Two ways in: the pencil, on one tap, and the name itself on two —
+            // one tap on the name stays free for reading and scrolling.
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                text
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { startEditing() }
+                Button {
+                    startEditing()
+                } label: {
                     Image(systemName: "pencil")
-                        .font(.parley.footnote)
-                        .foregroundStyle(Color(.tertiaryLabel))
-                        .accessibilityHidden(true)
+                        .font(.parley.body.weight(.medium))
+                        .foregroundStyle(Color(.secondaryLabel))
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
+                .accessibilityLabel(Text("Rename"))
             }
-            .buttonStyle(.plain)
             .disabled(saving)
-            .accessibilityHint(Text("Tap to rename"))
+            .accessibilityElement(children: .combine)
+            .accessibilityAction(named: Text("Rename")) { startEditing() }
         } else {
             text.accessibilityAddTraits(.isHeader)
         }
+    }
+
+    private func startEditing() {
+        failed = nil
+        draft = title
+        focused = true
     }
 
     private var field: some View {
@@ -261,22 +270,21 @@ struct FilingRow: View {
     /// wherever the width fell and the ways out landed under them ragged.
     private var suggestion: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // One line, as the desktop's: the lead, the folder, and the two
-            // ways out — wrapping only when it runs out of room.
-            FlowLayout(spacing: 8, lineSpacing: 8) {
-                Label {
-                    Text("File under")
-                } icon: {
-                    Image(systemName: "folder")
+            // One line: the lead and the folder at the leading edge, the two
+            // ways out at the trailing one. Where that does not fit (a long
+            // folder name, a small phone), the ways out drop to their own line,
+            // still at the trailing edge.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    suggestionLead
+                    Spacer(minLength: 12)
+                    suggestionExits
                 }
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(Color(.secondaryLabel))
-                .frame(minHeight: 30)
-                ForEach(Array(model.proposedFolders.enumerated()), id: \.element.name) { index, folder in
-                    chip(folder, primary: index == 0)
+                VStack(alignment: .trailing, spacing: 4) {
+                    FlowLayout(spacing: 8, lineSpacing: 8) { suggestionLead }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    suggestionExits
                 }
-                textButton(Text("Choose another folder…"), action: openPicker)
-                textButton(Text("result.filing.notNow"), muted: true, action: dismiss)
             }
             if model.writeFailed {
                 Text("That didn't save. Try again.")
@@ -285,6 +293,34 @@ struct FilingRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 建議放進 and the folder to tap.
+    @ViewBuilder
+    private var suggestionLead: some View {
+        Label {
+            Text("File under")
+        } icon: {
+            Image(systemName: "folder")
+        }
+        .labelStyle(.titleAndIcon)
+        .foregroundStyle(Color(.secondaryLabel))
+        .lineLimit(1)
+        .fixedSize()
+        .frame(minHeight: 30)
+        ForEach(Array(model.proposedFolders.enumerated()), id: \.element.name) { index, folder in
+            chip(folder, primary: index == 0)
+        }
+    }
+
+    /// 選其他資料夾… and 先不歸檔.
+    private var suggestionExits: some View {
+        HStack(spacing: 12) {
+            textButton(Text("Choose another folder…"), action: openPicker)
+            textButton(Text("result.filing.notNow"), muted: true, action: dismiss)
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 
     /// One suggested folder. The best guess is filled in; the rest are

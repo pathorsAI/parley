@@ -8303,23 +8303,6 @@
         }
       }
     },
-    "Tap to rename" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap to rename"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點一下可以改標題"
-          }
-        }
-      }
-    },
     "Tap to rename the speaker" : {
       "localizations" : {
         "en" : {
