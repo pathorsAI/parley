@@ -336,6 +336,8 @@ private fun demoTab(): ResultTab? {
             DemoMode.ResultPage.ACTIONS -> ResultTab.ACTIONS
             DemoMode.ResultPage.DELIVERY -> ResultTab.DELIVERY
             DemoMode.ResultPage.REPLAY -> ResultTab.REPLAY
+            DemoMode.ResultPage.NOTES -> ResultTab.NOTES
+            DemoMode.ResultPage.CONTEXT -> ResultTab.CONTEXT
         }
     }
     return when (navigation.screen) {

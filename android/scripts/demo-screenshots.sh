@@ -42,10 +42,11 @@ LIBRARY_ROUTES=(
 RECORD_ROUTES=(record-idle record record-paused settled record-from-draft record-draft)
 # The result page, tab by tab (DemoMode.ResultScenario): 總結 filed, the
 # ended meeting's filing suggestion, 後續行動 by owner, 評分 for the user and
-# for a four-way call, 回放, and 回放's speaker rename dialog.
+# for a four-way call, 回放, 回放's speaker rename dialog, the 更多 ▾ menu
+# open, and the 筆記 and 會議背景 pages it leads to.
 RESULT_ROUTES=(
   result-summary settled result-actions result-delivery result-delivery-group
-  result-replay result-rename
+  result-replay result-rename result-more result-notes result-context
 )
 # Seconds after launch: one frame inside each welcome beat
 # (LapMotion.WelcomeSchedule starts: 0 / 1.8 / 3.4 / 6.4 / 8.3 / 11.0).

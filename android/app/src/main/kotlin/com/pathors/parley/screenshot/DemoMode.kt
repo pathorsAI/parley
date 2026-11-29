@@ -134,19 +134,21 @@ object DemoMode {
     }
 
     /** The result page's tabs a [ResultScenario] can open on. */
-    enum class ResultPage { SUMMARY, ACTIONS, DELIVERY, REPLAY }
+    enum class ResultPage { SUMMARY, ACTIONS, DELIVERY, REPLAY, NOTES, CONTEXT }
 
     /**
      * A frame of the result page — iOS `ScreenshotDemo`'s `summary`, `actions`,
      * `delivery`, `delivery-group`, `replay` and `rename-speaker`, under
      * `result-` names. [recordingId] is the fixture it opens; [renaming] opens
-     * 回放's rename dialog on the first speaker, since nothing can tap.
+     * 回放's rename dialog on the first speaker, since nothing can tap;
+     * [moreOpen] opens the 更多 ▾ menu the same way.
      */
     enum class ResultScenario(
         val route: String,
         val page: ResultPage,
         val recordingId: String = FEATURED_ID,
         val renaming: Boolean = false,
+        val moreOpen: Boolean = false,
     ) {
         /** 總結, filed in Renewals. */
         SUMMARY("result-summary", ResultPage.SUMMARY),
@@ -165,6 +167,15 @@ object DemoMode {
 
         /** 回放 with the rename dialog open on the first speaker. */
         RENAME("result-rename", ResultPage.REPLAY, renaming = true),
+
+        /** 總結 with the 更多 ▾ menu open: 筆記 and 會議背景. */
+        MORE("result-more", ResultPage.SUMMARY, moreOpen = true),
+
+        /** 筆記, picked from 更多 ▾: the menu wears its name. */
+        NOTES("result-notes", ResultPage.NOTES),
+
+        /** 會議背景, picked from 更多 ▾. */
+        CONTEXT("result-context", ResultPage.CONTEXT),
     }
 
     /**

@@ -84,6 +84,7 @@ import com.pathors.parley.filing.FilingPhase
 import com.pathors.parley.filing.FilingUiState
 import com.pathors.parley.kit.FilingFolderSuggestion
 import com.pathors.parley.kit.FilingMotion
+import com.pathors.parley.screenshot.DemoMode
 import com.pathors.parley.ui.theme.ParleyTextStyles
 import kotlin.math.max
 import kotlinx.coroutines.delay
@@ -688,7 +689,8 @@ private fun TabUnderline(active: Boolean) {
  */
 @Composable
 private fun MoreTab(secondary: List<ResultTab>, selection: ResultTab, onSelect: (ResultTab) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    // `parley://demo/result-more` opens it, since nothing can tap in a screenshot run.
+    var open by remember { mutableStateOf(DemoMode.navigation.value?.result?.moreOpen == true) }
     val chosen = selection.takeIf { it in secondary }
     Box {
         Column(
