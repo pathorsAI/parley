@@ -36,6 +36,42 @@
         }
       }
     },
+    "%lld hr" : {
+      "comment" : "A duration in the import split confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld hr"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小時"
+          }
+        }
+      }
+    },
+    "%lld hr %lld min" : {
+      "comment" : "A duration in the import split confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld hr %lld min"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 小時 %2$lld 分"
+          }
+        }
+      }
+    },
     "%lld hr ago" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49,6 +85,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 小時前"
+          }
+        }
+      }
+    },
+    "%lld min" : {
+      "comment" : "A duration in the import split confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分"
           }
         }
       }
@@ -100,6 +154,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已完成 %1$lld／%2$lld 項"
+          }
+        }
+      }
+    },
+    "%lld recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld recording"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld recordings"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 筆錄音"
+                }
+              }
+            }
           }
         }
       }
@@ -583,6 +672,23 @@
         }
       }
     },
+    "Add folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New folder"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增資料夾"
+          }
+        }
+      }
+    },
     "Add the Parley keyboard" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -731,6 +837,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部"
+          }
+        }
+      }
+    },
+    "All filed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All filed"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都歸檔好了"
+          }
+        }
+      }
+    },
+    "All recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All recordings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部錄音"
           }
         }
       }
@@ -2641,6 +2781,23 @@
         }
       }
     },
+    "Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "資料夾"
+          }
+        }
+      }
+    },
     "Four steps, from the meeting to your AI." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3015,6 +3172,40 @@
         }
       }
     },
+    "Imported “%@” as %lld recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported “%@” as %lld recordings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已匯入「%1$@」，分成 %2$lld 筆錄音"
+          }
+        }
+      }
+    },
+    "Imported “%@” as %lld recordings, shared to “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported “%@” as %lld recordings, shared to “%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已匯入「%1$@」，分成 %2$lld 筆錄音並分享到「%3$@」"
+          }
+        }
+      }
+    },
     "In Keyboards → Add New Keyboard, pick Parley Voice." : {
       "localizations" : {
         "en" : {
@@ -3129,6 +3320,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "即時轉成文字，標出誰在說話。"
+          }
+        }
+      }
+    },
+    "It's %@, and cloud transcription takes up to 6 hours at a time. Parley will split it into %lld equal parts of about %@ each and save each as its own recording: “%@”, “%@”…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's %@, and cloud transcription takes up to 6 hours at a time. Parley will split it into %lld equal parts of about %@ each and save each as its own recording: “%@”, “%@”…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長度 %1$@，雲端轉錄一次最多 6 小時。Parley 會把它平均分成 %2$lld 段，每段約 %3$@，各存成一筆錄音：「%4$@」、「%5$@」…"
           }
         }
       }
@@ -3587,6 +3795,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "地端版"
+          }
+        }
+      }
+    },
+    "Long-press a personal recording and choose Share to organization to copy it here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long-press a personal recording and choose Share to organization to copy it here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在個人錄音上長按，選「分享到組織」，就會複製一份到這裡。"
+          }
+        }
+      }
+    },
+    "Long-press a recording and choose Move to… to put it here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long-press a recording and choose Move to… to put it here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在錄音上長按，選「移到…」，就能把它放進來。"
           }
         }
       }
@@ -4221,6 +4463,23 @@
         }
       }
     },
+    "New recordings that aren't in a folder yet show up here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New recordings that aren't in a folder yet show up here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新的錄音沒歸檔時會出現在這裡。"
+          }
+        }
+      }
+    },
     "New saved info" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4289,6 +4548,23 @@
         }
       }
     },
+    "No dictations yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No dictations yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有語音輸入紀錄"
+          }
+        }
+      }
+    },
     "No folders match." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4323,36 +4599,104 @@
         }
       }
     },
-    "No matches." : {
+    "No matching dictations" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No matches."
+            "value" : "No matching dictations"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有符合的結果。"
+            "value" : "沒有符合的語音輸入"
           }
         }
       }
     },
-    "No recordings here yet." : {
+    "No matching recordings" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No recordings here yet."
+            "value" : "No matching recordings"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這裡還沒有錄音。"
+            "value" : "沒有符合的錄音"
+          }
+        }
+      }
+    },
+    "No recordings in this folder yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings in this folder yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個資料夾還沒有錄音"
+          }
+        }
+      }
+    },
+    "No recordings shared in this organization yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings shared in this organization yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個組織還沒有共享的錄音"
+          }
+        }
+      }
+    },
+    "No recordings yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有任何錄音"
+          }
+        }
+      }
+    },
+    "No recordings yet — start a meeting or import one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings yet — start a meeting or import one."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有錄音——開一場會議,或匯入一段錄音。"
           }
         }
       }
@@ -5199,6 +5543,41 @@
         }
       }
     },
+    "Part %lld of %lld" : {
+      "comment" : "Import progress while a long file is uploaded in parts",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part %lld of %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld/%2$lld 段"
+          }
+        }
+      }
+    },
+    "Part %lld of %lld failed: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part %lld of %lld failed: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld/%2$lld 段失敗：%3$@"
+          }
+        }
+      }
+    },
     "Pause" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5562,6 +5941,23 @@
         }
       }
     },
+    "Re-run onboarding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Re-run onboarding"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新執行引導設定"
+          }
+        }
+      }
+    },
     "Re-transcribe" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5643,6 +6039,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在讀取音訊檔…"
+          }
+        }
+      }
+    },
+    "Recent recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent recordings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近錄音"
           }
         }
       }
@@ -6553,6 +6966,23 @@
         }
       }
     },
+    "See all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部"
+          }
+        }
+      }
+    },
     "Send" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6940,23 +7370,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "看潤飾後"
-          }
-        }
-      }
-    },
-    "Show the getting-started list again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show the getting-started list again"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再顯示起步清單"
           }
         }
       }
@@ -7383,6 +7796,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始語音輸入"
+          }
+        }
+      }
+    },
+    "Start a meeting or import a recording, and each one lines up here by date." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a meeting or import a recording, and each one lines up here by date."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開一場會議或匯入一段錄音，之後每一場都會依日期排在這裡。"
           }
         }
       }
@@ -8422,6 +8852,23 @@
         }
       }
     },
+    "This file is long, so it will be uploaded in %lld parts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is long, so it will be uploaded in %lld parts"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案比較長，會分成 %lld 段上傳"
+          }
+        }
+      }
+    },
     "This permanently removes your Parley account, personal recordings, transcripts, folders, and usage data. Organizations you still own have to be transferred or deleted first." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8677,6 +9124,40 @@
         }
       }
     },
+    "Try another keyword, or clear the search to go back to folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try another keyword, or clear the search to go back to folders."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換個關鍵字，或清除搜尋回到資料夾。"
+          }
+        }
+      }
+    },
+    "Try another keyword, or clear the search." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try another keyword, or clear the search."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換個關鍵字，或清除搜尋。"
+          }
+        }
+      }
+    },
     "Try the sample" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8690,6 +9171,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "體驗範例"
+          }
+        }
+      }
+    },
+    "Turn it on in Settings › Voice typing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn it on in Settings › Voice typing."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可到「設定 › 語音輸入」開啟。"
           }
         }
       }
@@ -8779,6 +9277,23 @@
         }
       }
     },
+    "Upload in %lld parts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload in %lld parts"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分成 %lld 段上傳"
+          }
+        }
+      }
+    },
     "Uploading in the background. You can lock your phone; it finishes on its own." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8860,6 +9375,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以個人版使用"
+          }
+        }
+      }
+    },
+    "Use the sample" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the sample"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用範例錄音"
           }
         }
       }
@@ -9000,19 +9532,19 @@
         }
       }
     },
-    "Voice typing history is off. Turn it on in Settings › Voice typing." : {
+    "Voice typing history is off" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voice typing history is off. Turn it on in Settings › Voice typing."
+            "value" : "Voice typing history is off"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音輸入紀錄已關閉。可到「設定 › 語音輸入」開啟。"
+            "value" : "語音輸入紀錄已關閉"
           }
         }
       }
