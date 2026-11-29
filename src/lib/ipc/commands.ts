@@ -244,6 +244,17 @@ export const splitUploadAudio = (args: { path: string; parts: number }) =>
   invoke<string[]>("split_upload_audio", args);
 /** Delete the temp files {@link splitUploadAudio} made (nothing else). */
 export const discardUploadParts = (args: { paths: string[] }) => invoke<void>("discard_upload_parts", args);
+/** One run of source audio in an {@link extractAudioRanges} slice: where it came
+ *  from in the recording and where it sits in the slice (pieces are back to back). */
+export interface AudioPiece {
+  srcStartMs: number;
+  outStartMs: number;
+  durationMs: number;
+}
+/** Cut `[startMs, endMs]` ranges of a recording into one temp Opus file (gap-only
+ *  backfill); delete it with {@link discardUploadParts}. */
+export const extractAudioRanges = (args: { path: string; ranges: [number, number][] }) =>
+  invoke<{ path: string; pieces: AudioPiece[] }>("extract_audio_ranges", args);
 export const preparePlaybackFallback = (args: { audioPath: string }) =>
   invoke<string>("prepare_playback_fallback", args);
 

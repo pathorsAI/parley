@@ -6,6 +6,7 @@ import com.pathors.parley.cloud.CloudJson
 import com.pathors.parley.cloud.RecordingMeta
 import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.cloud.TranscriptSegmentDto
+import com.pathors.parley.audio.OggStreamWriter
 import com.pathors.parley.kit.BatchJobStatus
 import com.pathors.parley.kit.BatchToken
 import com.pathors.parley.kit.BatchTranscriber
@@ -776,7 +777,154 @@ class TranscriptBackfillerTest {
         assertEquals(0, queue.count())
     }
 
+    // ── gap-only automatic runs (pathorsAI/parley-internal#109) ────────────────
+
+    /** A real Ogg/Opus file of [seconds] one-second pages, as the recorder writes it. */
+    private fun oggAudio(name: String, seconds: Int): File {
+        val file = temporary.newFile(name)
+        file.outputStream().use { out ->
+            val writer = OggStreamWriter(sink = { out.write(it) }, serial = 7)
+            repeat(seconds * 50) { writer.append(byteArrayOf(0xFC.toByte(), 0, it.toByte())) }
+            writer.finish()
+        }
+        return file
+    }
+
+    /** One minute, live-covered except 20–40 s. */
+    private fun gappy(id: String) = PendingUpload(
+        id = id,
+        title = "Renewal terms",
+        startedAtMs = 1_700_000_000_000,
+        durationMs = 60_000.0,
+        segments = listOf(
+            TranscriptSegmentDto(id = "mix-0", speaker = 1, text = "live one", startMs = 0, endMs = 20_000),
+            TranscriptSegmentDto(id = "mix-1", speaker = 2, text = "live two", startMs = 40_000, endMs = 60_000),
+        ),
+    )
+
+    @Test
+    fun `an automatic run sends only the gap and merges the words back on the recording's clock`() =
+        runBlocking {
+            val queue = queue("gap")
+            cloudMeta["rec-gap"] = MeetingUploader.buildMeta(gappy("rec-gap")).raw
+            queue.enqueueMoving(BackfillRequest(pending = gappy("rec-gap")), oggAudio("g.ogg", 60))
+            // Slice-relative: the slice starts at 18 s (the page holding 18.5 s).
+            val service = FakeBatch(
+                BatchTranscriptResponse(
+                    listOf(
+                        BatchToken("Already heard live.", 500, 1_500, 1),
+                        BatchToken(RECOVERED, 3_000, 5_000, 2),
+                    )
+                )
+            )
+
+            val result = backfiller(queue, ledger("gap-l"), service).drain()
+
+            assertEquals(1, result.repaired)
+            assertEquals(listOf("rec-gap.gaps.ogg"), service.uploaded)
+            assertTrue(
+                "the slice is a fraction of the recording",
+                service.uploadedBytes.single().size < queueBytesFor(60) / 2,
+            )
+            val meta = RecordingMeta(pushedBody()["meta"] as JsonObject)
+            assertEquals(listOf("live one", RECOVERED, "live two"), meta.segments.map { it.text })
+            val recovered = meta.segments[1]
+            assertEquals(21_000L to 23_000L, recovered.startMs to recovered.endMs)
+            assertEquals("indexed before the dedup dropped the first", "gapfill-21000-1", recovered.id)
+            assertEquals("a fresh diarization's numbering is not trusted", 0, recovered.speaker)
+            assertEquals("live speakers untouched", listOf(1, 2), listOf(meta.segments[0].speaker, meta.segments[2].speaker))
+            assertEquals("the recording's duration, not the job's", 60_000.0, meta.durationMs, 0.0)
+            assertEquals("slice and audio are gone", 0L, queue.bytesOnDisk())
+            assertEquals(0, queue.count())
+        }
+
+    @Test
+    fun `an automatic run whose gaps are only pauses sends nothing and finishes`() = runBlocking {
+        val queue = queue("pauses")
+        val pending = gappy("rec-p").copy(
+            segments = listOf(
+                TranscriptSegmentDto(id = "mix-0", text = "a", startMs = 0, endMs = 30_000),
+                TranscriptSegmentDto(id = "mix-1", text = "b", startMs = 34_000, endMs = 60_000),
+            ),
+        )
+        queue.enqueueMoving(BackfillRequest(pending = pending), oggAudio("p.ogg", 60))
+        val service = FakeBatch(fullTranscript())
+
+        val result = backfiller(queue, ledger("pauses-l"), service).drain()
+
+        assertEquals(1, result.repaired)
+        assertTrue("no STT at all", service.uploaded.isEmpty())
+        assertEquals("no re-read, no push", 0, server.requestCount)
+        assertEquals(0, queue.count())
+        assertEquals(0L, queue.bytesOnDisk())
+    }
+
+    @Test
+    fun `gap words the live transcript already has push nothing`() = runBlocking {
+        val queue = queue("dup")
+        cloudMeta["rec-dup"] = MeetingUploader.buildMeta(gappy("rec-dup")).raw
+        queue.enqueueMoving(BackfillRequest(pending = gappy("rec-dup")), oggAudio("d.ogg", 60))
+        val service = FakeBatch(BatchTranscriptResponse(listOf(BatchToken("Heard live.", 500, 1_500, 1))))
+
+        val result = backfiller(queue, ledger("dup-l"), service).drain()
+
+        assertEquals(1, result.repaired)
+        assertEquals(1, service.uploaded.size)
+        assertEquals("nothing posted", 0, posts)
+        assertEquals(0, queue.count())
+    }
+
+    @Test
+    fun `a recording with no live transcript is transcribed whole`() = runBlocking {
+        val queue = queue("bare")
+        queue.enqueueMoving(
+            BackfillRequest(pending = gappy("rec-bare").copy(segments = emptyList())),
+            oggAudio("b.ogg", 10),
+        )
+        val service = FakeBatch(fullTranscript())
+
+        backfiller(queue, ledger("bare-l"), service).drain()
+
+        assertEquals(listOf("rec-bare.ogg"), service.uploaded)
+        val meta = RecordingMeta(pushedBody()["meta"] as JsonObject)
+        assertEquals(listOf(FIRST_LINE, SECOND_LINE), meta.segments.map { it.text })
+    }
+
+    @Test
+    fun `a manual run stays whole-file even with gaps to fill`() = runBlocking {
+        val queue = queue("manual-gap")
+        queue.enqueueCopying(
+            BackfillRequest(pending = gappy("rec-m"), manualRetries = 1),
+            oggAudio("m.ogg", 60),
+        )
+        val service = FakeBatch(fullTranscript())
+
+        backfiller(queue, ledger("manual-gap-l"), service).drain()
+
+        assertEquals(listOf("rec-m.ogg"), service.uploaded)
+    }
+
+    @Test
+    fun `forgetting a recording forgets its gap job too`() = runBlocking {
+        val jobs = FileBatchJobStore(temporary.newFolder("forget-gap-jobs"))
+        jobs.write(TranscriptBackfiller.gapJobKey("rec-1"), PersistedBatchJob("job-gap", 512, 1))
+        val backfiller = TranscriptBackfiller(
+            cloud = cloud(),
+            queue = queue("forget-gap"),
+            ledger = ledger("forget-gap-l"),
+            transcriber = BatchTranscriber(FakeBatch(fullTranscript()), jobs = jobs),
+        )
+
+        backfiller.forget("rec-1")
+
+        assertNull(jobs.read("rec-1#gaps"))
+    }
+
+    /** What a [seconds]-long recording of the test's packets weighs. */
+    private fun queueBytesFor(seconds: Int): Int = oggAudio("size-$seconds.ogg", seconds).length().toInt()
+
     private companion object {
+        const val RECOVERED = "Recovered words."
         const val ATTEMPT_AT = 1_700_000_123_000L
         const val RECORDING = "rec-renamed"
         const val RENAMED = "Acme renewal terms"
@@ -813,8 +961,14 @@ private class FakeBatch(
             throw CloudException(413, "payload too large", code = "payload_too_large")
         }
         startedWithTerms = terms
+        uploaded += audio.name
+        uploadedBytes += audio.readBytes()
         return "job-1"
     }
+
+    /** The name of every file a job was started from, and its bytes at the time. */
+    val uploaded = mutableListOf<String>()
+    val uploadedBytes = mutableListOf<ByteArray>()
 
     /** The `terms` the last job was created with. */
     var startedWithTerms: List<String>? = null

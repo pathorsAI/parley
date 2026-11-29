@@ -8,15 +8,21 @@
 // recording is still whole on disk, so once a meeting is saved its transcript
 // coverage is measured, and when it falls short — one gap of 30 s or more, or
 // gaps adding up to 10 % of the recording, iOS's `BackfillPolicy.standard` —
-// the whole file goes through the hosted batch lane (`transcribeRecording`)
-// and the new transcript replaces the live one, exactly as iOS does and as the
-// replay screen's 重新轉錄 button does by hand.
+// the stretches the live transcript missed are filled in.
+//
+// Gap-only (pathorsAI/parley-internal#109): sending the whole file billed a
+// recording a second time even when the live transcript had nearly all of it.
+// Now only the uncovered ranges (`planGapRanges`) are cut out of the recording
+// into one file (`extract_audio_ranges`), sent through the hosted batch lane as
+// one job, mapped back to recording time through the cut's piece table and
+// merged in next to the live lines, which stay untouched. A recording with no
+// live transcript at all is one gap from start to end, and still goes through
+// whole and replaces the transcript, as does a recording whose cut fails. The
+// replay screen's 重新轉錄 button stays whole-file.
 //
 // Hosted (Parley Cloud) only: a BYOK user's batch provider bills their own key,
 // and that is theirs to start (the re-transcribe button). The hosted batch
-// ceiling is six hours; a recording over 5 h 50 min is skipped with a log line
-// (cutting the gaps out of the file is not worth the second encoder for a case
-// that has not been seen).
+// ceiling is six hours; audio to send over 5 h 50 min is skipped with a log line.
 //
 // The queue lives in localStorage so a backfill owed when Parley quits is run
 // on the next launch. Each recording gets a few tries, then is dropped: a
@@ -35,6 +41,13 @@ export const BACKFILL_GAP_FRACTION = 0.1;
 export const BACKFILL_MAX_DURATION_MS = (5 * 60 + 50) * 60_000;
 /** Tries per recording before it is left to the re-transcribe button. */
 export const BACKFILL_MAX_ATTEMPTS = 3;
+/** Gaps shorter than this are ordinary pauses between lines, not missed audio. */
+export const GAP_MIN_MS = 5_000;
+/** Each kept gap is widened by this on both sides, so a word cut at the edge
+ *  of the live transcript is heard whole. */
+export const GAP_PAD_MS = 1_500;
+/** Padded gaps closer than this are sent as one range. */
+export const GAP_JOIN_MS = 2_000;
 
 export interface Span {
   startMs: number;
@@ -100,17 +113,109 @@ export function needsBackfill(report: CoverageReport): boolean {
   return report.gapMs >= report.totalMs * BACKFILL_GAP_FRACTION;
 }
 
+/**
+ * The ranges of the recording to re-transcribe (pathorsAI/parley-internal#109):
+ * the report's gaps of at least {@link GAP_MIN_MS}, padded by
+ * {@link GAP_PAD_MS} and clamped to the recording, with spans closer than
+ * {@link GAP_JOIN_MS} joined. Ordered, non-overlapping. Pure.
+ */
+export function planGapRanges(report: Pick<CoverageReport, "gaps" | "totalMs">): Span[] {
+  const total = report.totalMs;
+  const padded = report.gaps
+    .filter((g) => spanMs(g) >= GAP_MIN_MS)
+    .map((g) => ({ startMs: Math.max(0, g.startMs - GAP_PAD_MS), endMs: Math.min(total, g.endMs + GAP_PAD_MS) }))
+    .filter((g) => spanMs(g) > 0)
+    .sort((a, b) => a.startMs - b.startMs);
+  const joined: Span[] = [];
+  for (const span of padded) {
+    const last = joined[joined.length - 1];
+    if (last && span.startMs - last.endMs < GAP_JOIN_MS) last.endMs = Math.max(last.endMs, span.endMs);
+    else joined.push({ ...span });
+  }
+  return joined;
+}
+
 export type BackfillPlan =
   | { kind: "none" }
   | { kind: "whole"; report: CoverageReport }
+  | { kind: "gaps"; report: CoverageReport; ranges: Span[] }
   | { kind: "too-long"; report: CoverageReport };
 
 /** What to do about one saved recording's transcript. Pure. */
 export function planBackfill(entry: { segments: readonly TranscriptSegment[]; durationMs: number }): BackfillPlan {
   const report = coverageReport(entry.segments, entry.durationMs);
   if (!needsBackfill(report)) return { kind: "none" };
-  if (report.totalMs > BACKFILL_MAX_DURATION_MS) return { kind: "too-long", report };
-  return { kind: "whole", report };
+  const ranges = planGapRanges(report);
+  if (ranges.length === 0) return { kind: "none" };
+  // One span over the whole recording: nothing to merge with and nothing to cut.
+  if (ranges.length === 1 && ranges[0].startMs <= 0 && ranges[0].endMs >= report.totalMs) {
+    return report.totalMs > BACKFILL_MAX_DURATION_MS ? { kind: "too-long", report } : { kind: "whole", report };
+  }
+  const sendMs = ranges.reduce((n, r) => n + spanMs(r), 0);
+  if (sendMs > BACKFILL_MAX_DURATION_MS) return { kind: "too-long", report };
+  return { kind: "gaps", report, ranges };
+}
+
+/** One run of source audio in a gap slice (`extract_audio_ranges`). */
+export interface SlicePiece {
+  srcStartMs: number;
+  outStartMs: number;
+  durationMs: number;
+}
+
+/**
+ * The batch transcript of a gap slice, moved back to recording time through
+ * the slice's `pieces`. A line that runs across a splice is cut at the end of
+ * its own piece. Speaker 0 (unknown): the batch diarization numbers voices
+ * afresh, and its speaker 1 is not the live transcript's, so putting a live
+ * speaker's name on it would be worse than none. Pure.
+ */
+export function mapSliceSegments(
+  segments: readonly TranscriptSegment[],
+  pieces: readonly SlicePiece[],
+  totalMs: number,
+): TranscriptSegment[] {
+  if (pieces.length === 0) return [];
+  const clamp = (ms: number) => Math.min(Math.max(0, ms), totalMs);
+  const out: TranscriptSegment[] = [];
+  segments.forEach((seg, index) => {
+    if (!seg.isFinal || !seg.text.trim()) return;
+    let piece = pieces[0];
+    for (const p of pieces) if (p.outStartMs <= seg.startMs) piece = p;
+    const startMs = clamp(piece.srcStartMs + (seg.startMs - piece.outStartMs));
+    const endMs = clamp(piece.srcStartMs + Math.min(seg.endMs - piece.outStartMs, piece.durationMs));
+    if (endMs <= startMs) return;
+    out.push({
+      id: `gapfill-${Math.round(startMs)}-${index}`,
+      source: seg.source,
+      speaker: 0,
+      text: seg.text,
+      isFinal: true,
+      startMs,
+      endMs,
+    });
+  });
+  return out;
+}
+
+/**
+ * The live transcript with the gap lines added: every live segment as it was,
+ * plus each mapped line less than half of which the live transcript already
+ * covers (the padding re-hears the edges of live lines), sorted by start.
+ * `added` counts the gap lines that made it. Pure.
+ */
+export function mergeGapSegments(
+  live: readonly TranscriptSegment[],
+  mapped: readonly TranscriptSegment[],
+): { segments: TranscriptSegment[]; added: number } {
+  const covered = mergeSpans(
+    live.filter((s) => s.isFinal && !s.id.endsWith("-tail")).map((s) => ({ startMs: s.startMs, endMs: s.endMs })),
+  );
+  const overlapMs = (s: Span) =>
+    covered.reduce((n, c) => n + Math.max(0, Math.min(s.endMs, c.endMs) - Math.max(s.startMs, c.startMs)), 0);
+  const kept = mapped.filter((s) => overlapMs(s) * 2 < spanMs(s));
+  const segments = [...live, ...kept].sort((a, b) => a.startMs - b.startMs);
+  return { segments, added: kept.length };
 }
 
 /** Covered milliseconds of a transcript over a `totalMs` recording. */
@@ -201,8 +306,26 @@ async function backfillOne(id: string): Promise<Outcome> {
   if (plan.kind === "none" || !audioPath) return "done";
   const { totalMs, gapMs, longestGapMs } = plan.report;
   if (plan.kind === "too-long") {
-    log.warn("backfill: recording is past the batch ceiling, skipped", { id, totalMs, gapMs });
+    log.warn("backfill: audio to send is past the batch ceiling, skipped", { id, totalMs, gapMs });
     return "done";
+  }
+  if (plan.kind === "gaps") {
+    const slice = await ipc.extractAudioRanges({ path: audioPath, ranges: plan.ranges.map(toIpcRange) }).catch(
+      (e: unknown) => {
+        log.warn("backfill: could not cut the gaps out, re-transcribing the whole file", { id, error: String(e) });
+        return null;
+      },
+    );
+    if (slice) {
+      log.info("backfill: transcript misses parts of the recording, transcribing the gaps", {
+        id,
+        totalMs,
+        gapMs,
+        ranges: plan.ranges.length,
+        sendMs: slice.pieces.reduce((n, p) => n + p.durationMs, 0),
+      });
+      return fillGaps(id, slice, totalMs);
+    }
   }
   log.info("backfill: transcript covers too little of the recording, re-transcribing", {
     id,
@@ -222,13 +345,67 @@ async function backfillOne(id: string): Promise<Outcome> {
   return "done";
 }
 
+/** A planned range as whole milliseconds for the slicer, never narrower. */
+const toIpcRange = (r: Span): [number, number] => [Math.floor(r.startMs), Math.ceil(r.endMs)];
+
+/** Transcribe a gap slice and merge what it heard into the saved transcript. */
+async function fillGaps(
+  id: string,
+  slice: { path: string; pieces: SlicePiece[] },
+  totalMs: number,
+): Promise<Outcome> {
+  const ipc = await import("../ipc/commands");
+  const { transcribeRecording } = await import("../replay/ingest");
+  let fresh: import("../replay/types").ReplaySession;
+  try {
+    fresh = await transcribeRecording(useStore.getState().settings, slice.path, { fresh: true });
+  } finally {
+    await ipc.discardUploadParts({ paths: [slice.path] }).catch(() => {});
+  }
+  // The slice's own length is not the recording's: only the segments are used.
+  const mapped = mapSliceSegments(fresh.segments, slice.pieces, totalMs);
+  if (mapped.length === 0) {
+    log.info("backfill: nothing spoken in the gaps, keeping the live transcript", { id });
+    return "done";
+  }
+  await afterSpeakerCorrection(id);
+  const { rewriteEntry } = await import("../history/entryStore");
+  let added = 0;
+  // Merged into the entry as it is now, read inside its write chain.
+  const saved = await rewriteEntry(id, (m) => {
+    const merged = mergeGapSegments(m.segments ?? [], mapped);
+    added = merged.added;
+    return added > 0 ? gapFilledEntry(m, merged.segments) : null;
+  });
+  if (!saved) {
+    log.info("backfill: the gaps added nothing the live transcript lacks", { id });
+    return "done";
+  }
+  log.info("backfill: gaps filled", { id, added, segments: saved.segments.length });
+  await afterTranscriptSaved(id);
+  return "done";
+}
+
+/** The entry with gap lines merged into its transcript; everything else —
+ *  duration, speaker names, analysis — stays, since every live line it refers
+ *  to is still there. Pure + exported for tests. */
+export function gapFilledEntry<E extends { segments: TranscriptSegment[] }>(meta: E, segments: TranscriptSegment[]): E {
+  return { ...meta, segments };
+}
+
 /** Swap the batch transcript in, the way the re-transcribe button does. */
 async function replaceTranscript(id: string, fresh: import("../replay/types").ReplaySession): Promise<void> {
   const { retranscribedEntry } = await import("../replay/retranscribe");
-  const { rewriteEntry, emitHistoryUpdated } = await import("../history/entryStore");
-  const { pushToCloud } = await import("../history/cloudPush");
+  const { rewriteEntry } = await import("../history/entryStore");
   const saved = await rewriteEntry(id, (m) => retranscribedEntry(m, fresh));
   log.info("backfill: transcript replaced", { id, segments: saved.segments.length, durationMs: saved.durationMs });
+  await afterTranscriptSaved(id);
+}
+
+/** Tell the app, push the cloud copy and reopen the entry if it is on screen. */
+async function afterTranscriptSaved(id: string): Promise<void> {
+  const { emitHistoryUpdated } = await import("../history/entryStore");
+  const { pushToCloud } = await import("../history/cloudPush");
   await emitHistoryUpdated(id).catch(() => {});
   pushToCloud(id).catch((e) => log.warn("backfill: cloud push failed", { id, error: String(e) }));
   if (useStore.getState().loadedHistoryId === id) {

@@ -825,6 +825,111 @@ pub fn discard_part(path: &Path) -> bool {
     ours && std::fs::remove_file(path).is_ok()
 }
 
+/// One contiguous run of source audio copied into a gap slice
+/// ([`extract_ranges_for_upload`]): where it came from in the recording and
+/// where it sits in the slice. Pieces are back to back in the slice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Piece {
+    pub src_start_ms: u64,
+    pub out_start_ms: u64,
+    pub duration_ms: u64,
+}
+
+const SAMPLES_PER_MS: u64 = TARGET_RATE as u64 / 1000;
+
+/// Millisecond ranges as sorted, merged sample ranges `[start, end)` at 16 kHz.
+fn ranges_to_samples(ranges_ms: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    let mut spans: Vec<(u64, u64)> = ranges_ms
+        .iter()
+        .filter(|(s, e)| e > s)
+        .map(|&(s, e)| (s * SAMPLES_PER_MS, e * SAMPLES_PER_MS))
+        .collect();
+    spans.sort_unstable();
+    let mut merged: Vec<(u64, u64)> = Vec::with_capacity(spans.len());
+    for (s, e) in spans {
+        match merged.last_mut() {
+            Some(last) if s <= last.1 => last.1 = last.1.max(e),
+            _ => merged.push((s, e)),
+        }
+    }
+    merged
+}
+
+/// The parts of a decoded chunk (`len` samples starting at absolute sample
+/// `at`) that fall inside `ranges`, as offsets `[from, to)` into the chunk.
+/// Pure, so the sample-accurate cut is testable without audio.
+fn keep_in_chunk(at: u64, len: usize, ranges: &[(u64, u64)]) -> Vec<(usize, usize)> {
+    let end = at + len as u64;
+    ranges
+        .iter()
+        .filter(|(s, e)| *s < end && *e > at)
+        .map(|&(s, e)| ((s.max(at) - at) as usize, (e.min(end) - at) as usize))
+        .collect()
+}
+
+/// The piece table for `ranges` once the decode is known to be `total`
+/// samples long: each range clamped to it, empty ones dropped, laid back to
+/// back.
+fn pieces_for(ranges: &[(u64, u64)], total: u64) -> Vec<Piece> {
+    let mut out_samples = 0u64;
+    let mut pieces = Vec::new();
+    for &(s, e) in ranges {
+        let e = e.min(total);
+        if e <= s {
+            continue;
+        }
+        pieces.push(Piece {
+            src_start_ms: s / SAMPLES_PER_MS,
+            out_start_ms: out_samples / SAMPLES_PER_MS,
+            duration_ms: (e - s) / SAMPLES_PER_MS,
+        });
+        out_samples += e - s;
+    }
+    pieces
+}
+
+/// Cut `ranges_ms` out of `input` into one temp Opus/Ogg file, back to back, so
+/// only the stretches a live transcript missed go to batch transcription
+/// (pathorsAI/parley-internal#109). Decodes once, streaming. Returns the file
+/// (a split part, so [`discard_part`] deletes it) and the piece table that maps
+/// slice time back to recording time. Fails when nothing of the ranges is in
+/// the audio; the caller falls back to the whole file.
+pub fn extract_ranges_for_upload(
+    input: &Path,
+    ranges_ms: &[(u64, u64)],
+) -> Result<(PathBuf, Vec<Piece>)> {
+    let ranges = ranges_to_samples(ranges_ms);
+    if ranges.is_empty() {
+        return Err(anyhow!("no ranges to extract"));
+    }
+    let path = unique_part_path();
+    let mut writer = OpusOggWriter::create(&path).context("Opus/Ogg encode failed")?;
+    let mut at = 0u64;
+    let streamed = stream_16k_mono_i16(input, &mut |pcm| {
+        for (from, to) in keep_in_chunk(at, pcm.len(), &ranges) {
+            writer.write(&pcm[from..to])?;
+        }
+        at += pcm.len() as u64;
+        Ok(())
+    });
+    let pieces = pieces_for(&ranges, at);
+    let finished = streamed.and_then(|_| {
+        if pieces.is_empty() {
+            Err(anyhow!("the ranges lie past the end of the audio"))
+        } else {
+            writer.finish().context("Opus/Ogg encode failed")
+        }
+    });
+    match finished {
+        Ok(_) => Ok((path, pieces)),
+        Err(e) => {
+            let _ = std::fs::remove_file(&path);
+            Err(e)
+        }
+    }
+}
+
 /// One upload's compressed file, kept after transcription so saving the
 /// recording to history can move it into place instead of encoding the same
 /// source a second time. Remembered with the source's size and mtime so a
@@ -1236,6 +1341,108 @@ mod tests {
         assert_eq!(equal_part_samples(21_000_000, 2), 168_000_000);
         assert_eq!(equal_part_samples(1_000, 3), 5_334);
         assert_eq!(equal_part_samples(0, 3), FRAME_SAMPLES as u64);
+    }
+
+    #[test]
+    fn gap_ranges_become_sorted_merged_sample_ranges() {
+        assert_eq!(
+            ranges_to_samples(&[(3_000, 4_000), (0, 1_000), (900, 1_500), (5_000, 5_000)]),
+            vec![(0, 24_000), (48_000, 64_000)]
+        );
+    }
+
+    #[test]
+    fn a_chunk_keeps_only_the_samples_inside_the_ranges() {
+        let ranges = [(100, 200), (300, 400)];
+        // Wholly outside, straddling both ranges, and wholly inside one.
+        assert!(keep_in_chunk(0, 100, &ranges).is_empty());
+        assert!(keep_in_chunk(400, 50, &ranges).is_empty());
+        assert_eq!(keep_in_chunk(150, 200, &ranges), vec![(0, 50), (150, 200)]);
+        assert_eq!(keep_in_chunk(120, 10, &ranges), vec![(0, 10)]);
+        // Every sample is kept exactly once whatever the chunking.
+        let ranges = ranges_to_samples(&[(10, 30), (50, 51)]);
+        let want: u64 = ranges.iter().map(|(s, e)| e - s).sum();
+        for chunk in [1usize, 7, 320, 1_000, 10_000] {
+            let mut kept = 0u64;
+            let mut at = 0u64;
+            while at < 16_000 {
+                kept += keep_in_chunk(at, chunk, &ranges)
+                    .iter()
+                    .map(|(f, t)| (t - f) as u64)
+                    .sum::<u64>();
+                at += chunk as u64;
+            }
+            assert_eq!(kept, want, "chunk {chunk}");
+        }
+    }
+
+    #[test]
+    fn pieces_are_the_ranges_clamped_to_the_audio_back_to_back() {
+        let ranges = ranges_to_samples(&[(1_000, 3_000), (10_000, 12_000), (20_000, 25_000)]);
+        // The audio ends at 11.5 s: the second range is cut, the third dropped.
+        let pieces = pieces_for(&ranges, 11_500 * SAMPLES_PER_MS);
+        assert_eq!(
+            pieces,
+            vec![
+                Piece {
+                    src_start_ms: 1_000,
+                    out_start_ms: 0,
+                    duration_ms: 2_000
+                },
+                Piece {
+                    src_start_ms: 10_000,
+                    out_start_ms: 2_000,
+                    duration_ms: 1_500
+                },
+            ]
+        );
+    }
+
+    /// The cut file holds exactly the requested audio, and the piece table says
+    /// where each part came from.
+    #[test]
+    fn extract_ranges_writes_only_the_gaps() {
+        let src = temp("gaps-src", "ogg");
+        encode_opus_ogg(&sine_16k(10), &src).unwrap();
+        let (out, pieces) =
+            extract_ranges_for_upload(&src, &[(1_000, 2_000), (5_000, 7_500), (9_500, 60_000)])
+                .unwrap();
+        assert_eq!(pieces.len(), 3);
+        assert_eq!(
+            pieces[0],
+            Piece {
+                src_start_ms: 1_000,
+                out_start_ms: 0,
+                duration_ms: 1_000
+            }
+        );
+        assert_eq!(
+            pieces[1],
+            Piece {
+                src_start_ms: 5_000,
+                out_start_ms: 1_000,
+                duration_ms: 2_500
+            }
+        );
+        assert_eq!(pieces[2].src_start_ms, 9_500);
+        assert_eq!(pieces[2].out_start_ms, 3_500);
+        // The source decodes to ~10 s (codec pre-skip / padding aside).
+        assert!(pieces[2].duration_ms.abs_diff(500) <= 40, "{:?}", pieces[2]);
+        assert!(is_upload_ready(&out), "the slice uploads as is");
+        let decoded = decode_to_16k_mono(&out).unwrap().len() as u64;
+        let want: u64 = pieces.iter().map(|p| p.duration_ms * SAMPLES_PER_MS).sum();
+        assert!(
+            decoded.abs_diff(want) <= FRAME_SAMPLES as u64,
+            "{decoded} vs {want}"
+        );
+        assert!(
+            discard_part(&out),
+            "the slice is a part discard_part deletes"
+        );
+
+        assert!(extract_ranges_for_upload(&src, &[(20_000, 30_000)]).is_err());
+        assert!(extract_ranges_for_upload(&src, &[]).is_err());
+        let _ = std::fs::remove_file(&src);
     }
 
     #[test]

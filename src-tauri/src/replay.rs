@@ -528,6 +528,35 @@ pub async fn split_upload_audio(path: String, parts: u32) -> Result<Vec<String>,
     .map_err(|e| format!("split task panicked: {e}"))?
 }
 
+/// A recording's gaps cut into one temp Opus file, and where each piece came from.
+#[derive(serde::Serialize)]
+pub struct ExtractedRanges {
+    path: String,
+    pieces: Vec<crate::replay_audio::Piece>,
+}
+
+/// Cut `ranges` (`[startMs, endMs]` pairs) out of a recording into one temp
+/// Opus file for gap-only backfill (pathorsAI/parley-internal#109). The file is
+/// a split part, so [`discard_upload_parts`] deletes it.
+#[tauri::command]
+pub async fn extract_audio_ranges(
+    path: String,
+    ranges: Vec<(u64, u64)>,
+) -> Result<ExtractedRanges, String> {
+    tokio::task::spawn_blocking(move || {
+        let (out, pieces) =
+            crate::replay_audio::extract_ranges_for_upload(std::path::Path::new(&path), &ranges)
+                .map_err(|e| e.to_string())?;
+        log::info!("replay: extracted audio ranges pieces={}", pieces.len());
+        Ok(ExtractedRanges {
+            path: out.to_string_lossy().into_owned(),
+            pieces,
+        })
+    })
+    .await
+    .map_err(|e| format!("extract task panicked: {e}"))?
+}
+
 /// Delete the temp part files [`split_upload_audio`] made. Anything that isn't
 /// one of those parts is left alone.
 #[tauri::command]
