@@ -168,6 +168,10 @@ let toggleArmed = true;
 /** The app the current dictation is going into, as Rust read it at the press
  *  (a bundle id or an .exe name; null until the start returns, or unknown). */
 let currentTargetApp: string | null = null;
+/** The text before the caret in the field the current dictation is going
+ *  into, read at the press (`ipc.readFieldContext`) and awaited only by the
+ *  polish. null when the setting is off. Never logged. */
+let currentFieldContext: Promise<string | null> | null = null;
 /** The current dictation's recording id (null when it is not recorded). */
 let currentAudioId: string | null = null;
 /** Every recording a dictation still being delivered (or held for its Undo)
@@ -790,6 +794,15 @@ async function startSession() {
     maxDurationSecs: hosted ? HOSTED_VOICE_TYPING_MAX_SECONDS : null,
     audioId: currentAudioId,
   });
+  // The field as it is before anything is pasted, read behind the mic and
+  // off the main thread; nothing waits on it until the polish, seconds later.
+  currentFieldContext =
+    settings.voiceTypingFieldContext === false
+      ? null
+      : ipc.readFieldContext().catch((error) => {
+          log.warn("voice-typing: field context read failed", { error: String(error) });
+          return null;
+        });
   // Esc cancels from here on — claimed right behind the mic, never before it.
   armCancel(true);
   clearTimeout(bareEscTimer);
@@ -959,6 +972,8 @@ interface Delivery {
   failCode: string | null;
   /** The app it is going into (see `currentTargetApp`). */
   targetApp: string | null;
+  /** The field's text before the caret (see `currentFieldContext`). */
+  fieldContext: Promise<string | null> | null;
 }
 
 /**
@@ -980,6 +995,7 @@ function settleNow(reason: Delivery["reason"]): Delivery | null {
     audioId: currentAudioId,
     failCode: failed ? (failCode ?? "unknown") : null,
     targetApp: currentTargetApp,
+    fieldContext: currentFieldContext,
   };
   busy = false;
   clearTimeout(settleTimer);
@@ -1141,6 +1157,8 @@ async function polishForPaste(
     gateText?: string;
     /** The app the text is going into (`Delivery.targetApp`). */
     targetApp?: string | null;
+    /** The field's text before the caret (`Delivery.fieldContext`). */
+    fieldContext?: Promise<string | null> | null;
   } = {},
 ): Promise<{ text: string; outcome: PolishOutcome; polishStyle?: PolishedStyle }> {
   const { signal, recovering = false, gateText = raw, targetApp = null } = opts;
@@ -1165,6 +1183,8 @@ async function polishForPaste(
   // request that is not going out (ai/hostedAuth.ts). The note still says
   // the text went out as dictated.
   if (polishBlocked(settings)) return { text: raw, outcome: "authRejected" };
+  // Read at the press and long since back (Rust gives up on a slow app).
+  const fieldContext = opts.fieldContext ? await opts.fieldContext : null;
   // Read once, before the round trip: the history records the style that
   // produced the text even if the setting changes while the request is out.
   const style = settings.voiceTypingPolishStyle;
@@ -1181,6 +1201,7 @@ async function polishForPaste(
     protectedTerms: vocabularyTerms(),
     speakerTerms: profileTerms(settings),
     appContext: appCategory(targetApp),
+    fieldContext,
     signal,
     gateText,
   });
@@ -1279,6 +1300,7 @@ async function deliverSettled(d: Delivery): Promise<void> {
         signal: ctl.signal,
         gateText,
         targetApp: d.targetApp,
+        fieldContext: d.fieldContext,
       }));
     } finally {
       if (polishing?.ctl === ctl) polishing = null;

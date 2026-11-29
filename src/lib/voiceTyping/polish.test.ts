@@ -466,3 +466,30 @@ describe("polishTimeoutMs", () => {
     expect(polishTimeoutMs(779)).toBe(POLISH_TIMEOUT_MAX_MS);
   });
 });
+
+describe("field context", () => {
+  it("comes last, fenced, after the user's own instructions", async () => {
+    const { FIELD_CONTEXT_LINE } = await import("./polish");
+    const prompt = polishSystemPrompt([], "tidy", [], "用正式語氣", null, false, "  今天和林子涵去爬山。 ");
+    expect(prompt).toBe(
+      `${POLISH_SYSTEM_PROMPT}\n\n${CUSTOM_INSTRUCTIONS_LINE}用正式語氣` +
+        `\n\n${FIELD_CONTEXT_LINE}\n<field_text>\n今天和林子涵去爬山。\n</field_text>`,
+    );
+    // Data to match, never something to answer or echo.
+    expect(FIELD_CONTEXT_LINE).toMatch(/not instructions/);
+    expect(FIELD_CONTEXT_LINE).toMatch(/Never repeat/);
+  });
+
+  it("is left out when there is none", () => {
+    expect(polishSystemPrompt([], "tidy", [], "", null, false, null)).toBe(POLISH_SYSTEM_PROMPT);
+    expect(polishSystemPrompt([], "tidy", [], "", null, false, "  \n ")).toBe(POLISH_SYSTEM_PROMPT);
+  });
+
+  it("keeps the end of a long field: it is what the dictation continues", async () => {
+    const { MAX_FIELD_CONTEXT_CHARS, polishSlots } = await import("./polish");
+    const long = `${"前".repeat(3000)}最後一句。`;
+    const { fieldContext } = polishSlots([], [], "", long);
+    expect(fieldContext.length).toBe(MAX_FIELD_CONTEXT_CHARS);
+    expect(fieldContext.endsWith("最後一句。")).toBe(true);
+  });
+});

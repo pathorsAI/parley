@@ -271,6 +271,16 @@ const CASES: Case[] = [
           appContext: "email",
         }),
     },
+    {
+      name: `polish ${style}, continuing the text already in the field`,
+      task: "polish" as const,
+      run: () =>
+        polishTranscriptOutcome({
+          raw: "然後紫涵說她下禮拜還想再去一次，我們約了早上七點出發",
+          settings: hosted("zh-TW", { voiceTypingPolishStyle: style, voiceTypingCustomInstructions: "" }),
+          fieldContext: `${"前情提要。".repeat(300)}今天和林子涵去爬山，{{terms}} 天氣很好。`,
+        }),
+    },
   ]),
 ];
 

@@ -103,6 +103,8 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceTypingKeepRecordings: "7d",
   // The dictation stays on the clipboard. See Settings.voiceTypingRestoreClipboard.
   voiceTypingRestoreClipboard: false,
+  // The polish sees the field's text before the caret. See Settings.voiceTypingFieldContext.
+  voiceTypingFieldContext: true,
   evaluations: defaultEvalDefs(tDefault),
   evalTemplates: buildPresetEvalTemplates(tDefault),
   todoTemplates: buildPresetTodoTemplates(tDefault),

@@ -173,6 +173,8 @@ const backend = {
   audioMs: 3000,
   /** The frontmost app Rust reports at the start. */
   targetApp: null as string | null,
+  /** What `read_field_context` reads before the caret. */
+  fieldContext: null as string | null,
 };
 
 /** The history line points at the dictation's recording. */
@@ -201,6 +203,8 @@ function connect(session: number): void {
 function routeInvoke(): void {
   mocks.invoke.mockImplementation(async (cmd: string, args?: unknown) => {
     switch (cmd) {
+      case "read_field_context":
+        return backend.fieldContext;
       case "start_voice_typing":
         if (backend.startFailure) {
           await backend.startFailure.gate;
@@ -323,6 +327,7 @@ beforeEach(async () => {
   backend.audioIds = [];
   backend.audioMs = 3000;
   backend.targetApp = null;
+  backend.fieldContext = null;
   mocks.polish.on = false;
   mocks.polish.run.mockReset();
   mocks.polish.gate = null;
@@ -1714,6 +1719,33 @@ describe("voice-typing start gate", () => {
       }),
     );
     expect(inserted()).toEqual(["好的，明天見。"]);
+  });
+
+  it("hands the polish the text already before the caret", async () => {
+    backend.fieldContext = "今天和林子涵去爬山。";
+    mocks.polish.on = true;
+    mocks.polish.run.mockResolvedValue({ text: "然後子涵說還想再去。", outcome: "polished" });
+    await key(true);
+    await key(false);
+    finish(1, "0", "然後紫涵說還想再去");
+    await tick(300);
+    expect(calls("read_field_context")).toHaveLength(1);
+    expect(mocks.polish.run).toHaveBeenCalledWith(
+      expect.objectContaining({ fieldContext: "今天和林子涵去爬山。" }),
+    );
+  });
+
+  it("does not read the field when the setting is off", async () => {
+    backend.fieldContext = "不該被讀到";
+    mocks.settings.voiceTypingFieldContext = false;
+    mocks.polish.on = true;
+    mocks.polish.run.mockResolvedValue({ text: "好", outcome: "polished" });
+    await key(true);
+    await key(false);
+    finish(1, "0", "隨便說一句話");
+    await tick(300);
+    expect(calls("read_field_context")).toEqual([]);
+    expect(mocks.polish.run).toHaveBeenCalledWith(expect.objectContaining({ fieldContext: null }));
   });
 
   it("gives the polish no app hint when the app is unknown", async () => {

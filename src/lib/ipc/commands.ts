@@ -369,6 +369,9 @@ export const insertText = (args: { text: string; restoreClipboard: boolean }) =>
   invoke<PasteResult>("insert_text", args);
 export const copyToClipboard = (args: { text: string }) => invoke<void>("copy_to_clipboard", args);
 export const observePastedField = (args: { insertedText: string }) => invoke<boolean>("observe_pasted_field", args);
+/** The text just before the caret in the focused field (ax_observe.rs), at
+ *  most 1000 chars; null when it cannot be read. Never log it. */
+export const readFieldContext = () => invoke<string | null>("read_field_context");
 export const presentVoiceOverlay = () => invoke<void>("present_voice_overlay");
 export const dismissVoiceOverlay = () => invoke<void>("dismiss_voice_overlay");
 export const setVoiceOverlayHitRects = (args: { rects: HitRect[]; page: number; seq: number }) =>

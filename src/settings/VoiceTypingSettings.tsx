@@ -488,6 +488,7 @@ export const VoiceTypingSettings = () => {
   };
   const mode = settings.voiceTypingMode;
   const restoreClipboard = settings.voiceTypingRestoreClipboard;
+  const fieldContext = settings.voiceTypingFieldContext !== false;
 
   const setVoiceTypingPolishStyle = (style: VoiceTypingPolishStyle) => {
     updateSettings({ voiceTypingPolishStyle: style });
@@ -616,6 +617,30 @@ export const VoiceTypingSettings = () => {
               max: MAX_CUSTOM_INSTRUCTIONS_CHARS,
             })}
           </p>
+        </div>
+      )}
+
+      {polishStyle !== "off" && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+            {t("settings.voiceTyping.fieldContext")}
+            <InfoTip label={t("settings.info")}>{t("settings.voiceTyping.fieldContext.hint")}</InfoTip>
+          </span>
+          <div className="flex shrink-0 gap-1.5" role="radiogroup">
+            {([true, false] as const).map((on) => (
+              <Button
+                key={String(on)}
+                role="radio"
+                aria-checked={fieldContext === on}
+                variant={fieldContext === on ? "secondary" : "outline"}
+                size="sm"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={() => updateSettings({ voiceTypingFieldContext: on })}
+              >
+                {t(on ? "settings.voiceTyping.fieldContext.on" : "settings.voiceTyping.fieldContext.off")}
+              </Button>
+            ))}
+          </div>
         </div>
       )}
 

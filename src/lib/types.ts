@@ -459,6 +459,11 @@ export interface Settings {
    *  overlay any more). On borrows the clipboard only for the paste (see
    *  src-tauri/src/voice_typing/clipboard.rs). */
   voiceTypingRestoreClipboard: boolean;
+  /** Voice typing: let the polish see the text already before the caret in
+   *  the field being dictated into (at most 1000 chars, read at the press by
+   *  `ax_observe::read_field_context`), so names and terms match what the
+   *  dictation continues. Sent with the dictation, never stored. Default on. */
+  voiceTypingFieldContext: boolean;
   /** The active evaluation set used in meetings (the runtime copy lives in the store). */
   evaluations: EvalDef[];
   /** Library of evaluation templates (built-in + custom) you can apply. */

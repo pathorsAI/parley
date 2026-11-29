@@ -276,6 +276,7 @@ pub fn run() {
             voice_typing::overlay::dismiss_voice_overlay,
             voice_typing::hit_rects::set_voice_overlay_hit_rects,
             ax_observe::observe_pasted_field,
+            ax_observe::read_field_context,
             hotkey::ensure_fn_listener,
             hotkey::input_monitoring_status,
             hotkey::request_input_monitoring,

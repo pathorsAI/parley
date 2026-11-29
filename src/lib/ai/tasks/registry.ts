@@ -16,8 +16,10 @@ import {
   CUSTOM_INSTRUCTIONS_LINE,
   DICTIONARY_TERMS_LINE,
   MAX_CUSTOM_INSTRUCTIONS_CHARS,
+  MAX_FIELD_CONTEXT_CHARS,
   MAX_PROTECTED_TERMS,
   SPEAKER_TERMS_LINE,
+  fieldContextBlock,
   polishBasePrompt,
   polishContextLines,
 } from "../../voiceTyping/polish";
@@ -122,6 +124,13 @@ const POLISH_SLOTS: Record<string, SlotDef> = {
     maxChars: MAX_CUSTOM_INSTRUCTIONS_CHARS,
     template: `\n\n${CUSTOM_INSTRUCTIONS_LINE}{{value}}`,
   },
+  // The client sends the END of the field text, already cut to this bound
+  // (polishSlots); the cloud's head-first cut is then a no-op.
+  fieldContext: {
+    type: "string",
+    maxChars: MAX_FIELD_CONTEXT_CHARS,
+    template: fieldContextBlock("{{value}}"),
+  },
 };
 
 const SPECS: Record<AiTaskId, TaskSpec> = {
@@ -184,7 +193,7 @@ const SPECS: Record<AiTaskId, TaskSpec> = {
     variant: (p) => ({
       system:
         `${polishBasePrompt(p.style as VoiceTypingPolishStyle)}{{terms}}{{speakerTerms}}` +
-        `${polishContextLines(p.app === "none" ? null : (p.app as AppCategory), p.taiwan === "yes")}{{customInstructions}}`,
+        `${polishContextLines(p.app === "none" ? null : (p.app as AppCategory), p.taiwan === "yes")}{{customInstructions}}{{fieldContext}}`,
       responseFormat: TEXT,
       ...(p.style === "concise" ? { lane: "concise" as const } : {}),
     }),

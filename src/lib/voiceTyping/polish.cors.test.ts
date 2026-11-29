@@ -164,7 +164,7 @@ describe("polish against Parley Cloud from a WebKit webview", () => {
     expect(body.parley_task).toEqual({
       version: 2,
       params: { style: "tidy", app: "none", taiwan: "no" },
-      slots: { terms: [], speakerTerms: [], customInstructions: "" },
+      slots: { terms: [], speakerTerms: [], customInstructions: "", fieldContext: "" },
     });
     expect(log.info).toHaveBeenCalledWith("voice-typing: polished", expect.any(Object));
     expect(log.warn).not.toHaveBeenCalled();
