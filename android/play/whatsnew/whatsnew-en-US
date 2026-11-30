@@ -1,1 +1,1 @@
-The Library and meeting screens now match the desktop: an overview with folders, recent recordings and the meeting drafts you made on your computer, which you can record from. Name a meeting before you start; End opens its result page with Summary, Actions, Delivery and Replay, and you can rename speakers. New users get a guided setup.
+Meeting summaries, action items, delivery, filing suggestions and voice-typing cleanup now get their prompt and output format from Parley Cloud, so results are steadier and no longer occasionally fail to show.
