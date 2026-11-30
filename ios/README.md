@@ -24,10 +24,10 @@ AVAudioEngine ──16k mono s16le──▶ ParleyStreamClient ──▶ hosted 
                                         │
                                   SegmentBuilder ──▶ live transcript (SwiftUI)
                                         │
-                              45s live-coach loop ──▶ /v1/chat/completions
+                    filing · dictation polish · mic check ──▶ /v1/ai/<task>/chat/completions
 ```
 
-The phone records, transcribes live, and coaches live. Deep analysis (report, action items, brief, delivery, intelligence board) stays on the desktop — it runs automatically when the recording syncs there, and the results sync back.
+The phone records and transcribes live. Its hosted AI passes — the title and folder suggestion (`filing`), the voice-typing rewrite (`polish`) and the onboarding mic check (`summarize_intro`) — go to Parley Cloud's task endpoint (`AiTask` in ParleyKit). The phone sends only the pass's input text, the task's params (language, polish style) and the user's dictionary terms; the system prompts, output formats and models are the server's, from the shared registry in `shared/ai-tasks/tasks.generated.json`, so a prompt change ships without an app update. `AiTaskRegistryTests` holds every task the phone can send against that registry. Deep analysis (report, action items, brief, delivery, intelligence board) stays on the desktop — it runs automatically when the recording syncs there, and the results sync back.
 
 No API keys on the phone by default: signed-in users ride the hosted STT/LLM providers. BYOK keys, if entered, live in the Keychain and never sync.
 

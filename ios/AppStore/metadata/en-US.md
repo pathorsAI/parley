@@ -92,6 +92,22 @@ Account → Delete Account. The privacy policy has the full detail.
 
 Parley is Apache-2.0 licensed. Source: github.com/pathorsAI/parley
 
+## What's New — 1.43
+
+Filing suggestions, voice-typing cleanup and the microphone-check intro summary now get their prompt and output format from Parley Cloud, so results are steadier. The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
+
+## What's New — 1.42
+
+The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
+
+## What's New — 1.41
+
+The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
+
+## What's New — 1.40
+
+Very long recordings now reach the cloud: meetings longer than about 9 hours upload in parts instead of staying stuck on the phone. Importing a file longer than 5 h 50 min asks first, then splits it into equal parts, each saved as its own recording. Locking the phone right after Stop no longer pauses the upload. Also fixes a crash some devices hit when starting a meeting.
+
 ## What's New — 1.39
 
 The first-run setup is redesigned to match the desktop app. The welcome demo shows recording, the transcript and folders on the phone app's own screens. In the microphone check, introduce yourself in one sentence: Parley adds your company and name to your dictionary, so later transcripts get them right.

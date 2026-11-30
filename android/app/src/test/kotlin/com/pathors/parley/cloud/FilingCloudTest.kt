@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -24,7 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The filing pass on the wire — `POST v1/chat/completions` through the
+ * The filing pass on the wire — `POST v1/ai/filing/chat/completions` through the
  * authenticated client, against a mock server only — and the `filingSuggested`
  * flag every answer writes back into the recording's meta.
  */
@@ -74,13 +75,34 @@ class FilingCloudTest {
         )
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/v1/chat/completions", request.path)
+        assertEquals("/v1/ai/filing/chat/completions", request.path)
         assertEquals("Bearer session-token", request.getHeader("Authorization"))
         assertEquals("meeting", request.getHeader("X-Parley-Feature"))
         assertTrue(request.getHeader("Content-Type").orEmpty().startsWith("application/json"))
         val body = CloudJson.parseToJsonElement(request.body.readUtf8()).jsonObject
         assertEquals("parley-fast", body["model"]?.jsonPrimitive?.content)
-        assertTrue(body.toString().contains("[0:03] [Speaker 1] Let's go over the Acme renewal."))
+        val messages = body["messages"]!!.jsonArray
+        assertEquals("only the user message travels", 1, messages.size)
+        assertTrue(
+            messages[0].jsonObject["content"]!!.jsonPrimitive.content
+                .contains("[0:03] [Speaker 1] Let's go over the Acme renewal."),
+        )
+        val params = body["parley_task"]!!.jsonObject["params"]!!.jsonObject
+        assertEquals("en", params["language"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `a task the server refuses is a throw, which the pass reads as keep what we have`() {
+        for (code in listOf("unknown_task", "task_version_retired", "invalid_task_params")) {
+            val status = when (code) {
+                "unknown_task" -> 404
+                "task_version_retired" -> 410
+                else -> 400
+            }
+            server.enqueue(MockResponse().setResponseCode(status).setBody("""{"error":"$code"}"""))
+            val error = runCatching { suggest(client()) }.exceptionOrNull()
+            assertTrue(code, error is CloudException && error.code == code)
+        }
     }
 
     @Test

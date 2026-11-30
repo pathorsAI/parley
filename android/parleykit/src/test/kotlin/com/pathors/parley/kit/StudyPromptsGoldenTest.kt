@@ -17,13 +17,15 @@ import org.junit.Test
 /**
  * The phone asks the model exactly what the desktop asks it.
  *
- * `shared/prompts/study.golden.json` holds the system and user prompts the
- * DESKTOP builds (`tests/studyPrompts.test.ts` writes it from the real desktop
- * functions, and fails when it goes stale) for fixed inputs: every stage, the
- * three lenses, both UI languages. Here the phone builds the same prompts from
- * the same inputs and they must match character for character — so a change
- * to how either side assembles the pieces fails a test instead of quietly
- * analysing a recording differently on the phone.
+ * `shared/prompts/study.golden.json` holds the prompts the DESKTOP builds
+ * (`tests/studyPrompts.test.ts` writes it from the real desktop functions, and
+ * fails when it goes stale) for fixed inputs: every stage, the three lenses,
+ * both UI languages. The system prompt is now Parley Cloud's (the task
+ * endpoint builds it from the registry), so only the USER message is the
+ * phone's: here the phone builds it from the same inputs and it must match
+ * character for character — so a change to how either side assembles the
+ * pieces fails a test instead of quietly analysing a recording differently on
+ * the phone.
  *
  * The labels are the ones the phone's study pass uses ([SpeakerLabel.prompter]),
  * not its localized display copy: an unnamed speaker reads "You" / "Them" /
@@ -65,34 +67,17 @@ class StudyPromptsGoldenTest {
     private val timestamped = StudyPromptBuilder.transcriptWithTimestamps(segments, SpeakerLabel.prompter(segments, names))
     private val plain = StudyPromptBuilder.transcriptAsText(segments, SpeakerLabel.prompter(segments, names))
 
-    private data class Built(val system: String, val prompt: String)
-
-    private fun build(case: JsonObject): Built {
+    /** The user message the phone builds for [case]. The system prompt is the cloud's, not checked here. */
+    private fun build(case: JsonObject): String {
         val language = if (case.str("language") == "zh-TW") FilingLanguage.ZH_TW else FilingLanguage.EN
         val kind = case["kind"]?.jsonPrimitive?.content?.let { MeetingKind.fromWire(it) }
-        val lens = AnalysisLens.of(kind)
         val evals = EvalPresets.forKind(kind, language)
         return when (case.str("stage")) {
-            "meetingKind" -> Built(
-                StudyPromptBuilder.meetingKindSystem(),
-                StudyPromptBuilder.meetingKindPrompt(context, timestamped),
-            )
-            "timeline" -> Built(
-                StudyPromptBuilder.timelineSystem(lens, language),
-                StudyPromptBuilder.timelinePrompt(context, evals, timestamped),
-            )
-            "actionItems" -> Built(
-                StudyPromptBuilder.actionItemsSystem(lens, language),
-                StudyPromptBuilder.actionItemsPrompt(context, findings, timestamped),
-            )
-            "brief" -> Built(
-                StudyPromptBuilder.briefSystem(lens, language),
-                StudyPromptBuilder.briefPrompt(context, evals, actionItems, timestamped),
-            )
-            "delivery" -> Built(
-                StudyPromptBuilder.deliverySystem(language),
-                StudyPromptBuilder.deliveryPrompt(context, null, language, plain),
-            )
+            "meetingKind" -> StudyPromptBuilder.meetingKindPrompt(context, timestamped)
+            "timeline" -> StudyPromptBuilder.timelinePrompt(context, evals, timestamped)
+            "actionItems" -> StudyPromptBuilder.actionItemsPrompt(context, findings, timestamped)
+            "brief" -> StudyPromptBuilder.briefPrompt(context, evals, actionItems, timestamped)
+            "delivery" -> StudyPromptBuilder.deliveryPrompt(context, null, language, plain)
             else -> error("unknown stage ${case.str("stage")}")
         }
     }
@@ -105,9 +90,7 @@ class StudyPromptsGoldenTest {
             val case = element.jsonObject
             val label = listOfNotNull(case.str("stage"), case["kind"]?.jsonPrimitive?.content, case.str("language"))
                 .joinToString("/")
-            val built = build(case)
-            assertEquals("$label system", case.str("system"), built.system)
-            assertEquals("$label prompt", case.str("prompt"), built.prompt)
+            assertEquals("$label prompt", case.str("prompt"), build(case))
         }
     }
 
@@ -123,27 +106,20 @@ class StudyPromptsGoldenTest {
             val case = element.jsonObject
             val language = if (case.str("language") == "zh-TW") FilingLanguage.ZH_TW else FilingLanguage.EN
             val built = when (case.str("stage")) {
-                "meetingKind" -> Built(
-                    StudyPromptBuilder.meetingKindSystem(),
-                    StudyPromptBuilder.meetingKindPrompt(
-                        context,
-                        StudyPromptBuilder.transcriptWithTimestamps(unnamedSegments, label),
-                    ),
+                "meetingKind" -> StudyPromptBuilder.meetingKindPrompt(
+                    context,
+                    StudyPromptBuilder.transcriptWithTimestamps(unnamedSegments, label),
                 )
-                "delivery" -> Built(
-                    StudyPromptBuilder.deliverySystem(language),
-                    StudyPromptBuilder.deliveryPrompt(
-                        context,
-                        null,
-                        language,
-                        StudyPromptBuilder.transcriptAsText(unnamedSegments, label),
-                    ),
+                "delivery" -> StudyPromptBuilder.deliveryPrompt(
+                    context,
+                    null,
+                    language,
+                    StudyPromptBuilder.transcriptAsText(unnamedSegments, label),
                 )
                 else -> error("unknown stage ${case.str("stage")}")
             }
             val name = "${case.str("stage")}/${case.str("language")}"
-            assertEquals("$name system", case.str("system"), built.system)
-            assertEquals("$name prompt", case.str("prompt"), built.prompt)
+            assertEquals("$name prompt", case.str("prompt"), built)
         }
     }
 

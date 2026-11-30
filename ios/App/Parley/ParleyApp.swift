@@ -182,12 +182,15 @@ struct MainTabs: View {
     @AppStorage(OnboardingFlag.afterSignInKey) private var onboardingAfterSignIn = false
     @AppStorage(OnboardingFlag.completedKey) private var onboardingCompleted = false
     @AppStorage(OnboardingFlag.stepKey) private var onboardingSavedStep = ""
+    @AppStorage(OnboardingFlag.rerunKey) private var onboardingRerun = false
     #if DEBUG
         @ObservedObject private var demo = ScreenshotDemo.shared
     #endif
 
     var body: some View {
-        TabView(selection: $router.tab) {
+        TabView(
+            selection: Binding(get: { router.tab }, set: { router.selectFromTabBar($0) })
+        ) {
             LiveView()
                 .tabItem { Label("Record", systemImage: "record.circle") }
                 .tag(AppTab.record)
@@ -211,6 +214,11 @@ struct MainTabs: View {
         #if DEBUG
             // The DEBUG screenshot routes land on a tab without a tap.
             .onReceive(ScreenshotDemo.shared.$tab) { router.tab = $0 }
+            // `settled` / `adjust`: a meeting that has just landed goes through
+            // the same request a real one does.
+            .onReceive(ScreenshotDemo.shared.$endedMeeting) {
+                if let meeting = $0 { router.openEndedMeeting(meeting) }
+            }
         #endif
         .overlay {
             if let start = onboardingStart {
@@ -222,18 +230,22 @@ struct MainTabs: View {
     }
 
     /// Which step to open the wizard on, or nil when there is none to show:
-    /// where it was left, but never before the signed-in confirmation.
+    /// where it was left, but never before the signed-in confirmation — except
+    /// on a re-run from Settings, which starts from the welcome, as the
+    /// desktop's "Re-run onboarding" does.
     private var onboardingStart: OnboardingStep? {
         #if DEBUG
             if let scenario = demo.onboarding, scenario.isAfterSignIn { return scenario.step }
         #endif
         guard onboardingAfterSignIn else { return nil }
+        if onboardingRerun, onboardingSavedStep == OnboardingStep.intro.rawValue { return .intro }
         let saved = OnboardingStep(rawValue: onboardingSavedStep) ?? .account
         return saved.index < OnboardingStep.account.index ? .account : saved
     }
 
     private func finishOnboarding(_ exit: OnboardingExit) {
         onboardingAfterSignIn = false
+        onboardingRerun = false
         onboardingCompleted = true
         onboardingSavedStep = ""
         #if DEBUG

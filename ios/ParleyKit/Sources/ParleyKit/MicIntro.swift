@@ -155,38 +155,6 @@ public enum MicIntro {
         }
     }
 
-    /// The desktop's `SYSTEM` prompt in `micCheck.ts`, word for word, with its
-    /// JSON-mode and output-language suffixes (`shared/prompts/study.json`).
-    static let systemPrompt =
-        "The user introduced themself out loud to a meeting assistant; you get the speech-to-text "
-        + "transcript, which may contain recognition errors. Return JSON:\n"
-        + "- \"name\", \"company\", \"role\": as stated, or \"\" when not said.\n"
-        + "- \"background\": 1 to 3 short factual lines about the user (who they are, what they use the "
-        + "assistant for). No bullet characters, no line over 80 characters.\n"
-        + "- \"terms\": the names said, for a speech recogniser: company names, people's names (the user's "
-        + "included) and product names, each spelled as the user most likely writes it; one name per entry.\n"
-        + "Never invent anything that wasn't said.\n"
-        + "\n\nReturn your answer strictly as a single JSON object matching the provided schema. Use the "
-        + "schema's property names EXACTLY (verbatim) — do not rename, translate, or add top-level keys."
-
-    static func outputLanguage(chinese: Bool) -> String {
-        let language = chinese ? "Traditional Chinese (繁體中文)" : "English"
-        return "\n\nWrite ALL of your prose output (summaries, titles, explanations, advice) in \(language), "
-            + "regardless of the language spoken in the transcript. Keep any VERBATIM quotes you cite from "
-            + "the transcript in their original language."
-    }
-
-    static func request(transcript: String, chinese: Bool) -> CloudChat.Request {
-        CloudChat.Request(
-            model: FilingPrompt.model,
-            temperature: 0.2,
-            maxTokens: 400,
-            messages: [
-                .init(role: "system", content: systemPrompt + outputLanguage(chinese: chinese)),
-                .init(role: "user", content: "TRANSCRIPT:\n\(transcript)"),
-            ])
-    }
-
     /// The model's answer, cleaned as the desktop's `summarizeIntro` cleans it,
     /// or nil when it could not be read.
     static func parse(_ content: String, transcript: String) -> Summary? {
@@ -202,16 +170,30 @@ public enum MicIntro {
             role: raw.role.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// Ask the hosted model to tidy the introduction. Throws on transport
-    /// failure; an unreadable answer is the plain sentence. The caller falls
-    /// back to `Summary.plain` on a throw, as the desktop does.
+    /// The `summarize_intro` task. Its system prompt — the desktop's `SYSTEM`
+    /// in `micCheck.ts` with the JSON-mode and output-language suffixes — is
+    /// the cloud's, picked by `language`; the phone sends only the language and
+    /// the user message.
+    static func task(chinese: Bool) -> AiTask {
+        .summarizeIntro(language: chinese ? .zhTW : .en)
+    }
+
+    /// The user message, as the desktop's `summarizeIntro` sends it.
+    static func userMessage(transcript: String) -> String {
+        "TRANSCRIPT:\n\(transcript)"
+    }
+
+    /// Ask the hosted model to tidy the introduction. Throws on transport or
+    /// HTTP failure (the task API's refusals included); an unreadable answer is
+    /// the plain sentence. The caller falls back to `Summary.plain` on a throw,
+    /// as the desktop does.
     public static func summarize(
         _ transcript: String, chinese: Bool, cloud: CloudClient
     ) async throws -> Summary {
         let said = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !said.isEmpty else { return Summary.plain(said) }
-        let body = try JSONEncoder().encode(request(transcript: said, chinese: chinese))
-        let data = try await cloud.chatCompletion(body, feature: .meeting)
+        let data = try await cloud.chatCompletion(
+            task(chinese: chinese), input: userMessage(transcript: said))
         guard let content = CloudChat.content(from: data) else { return Summary.plain(said) }
         return parse(content, transcript: said) ?? Summary.plain(said)
     }

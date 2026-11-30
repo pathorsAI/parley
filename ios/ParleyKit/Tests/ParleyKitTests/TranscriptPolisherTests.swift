@@ -1,4 +1,3 @@
-import CryptoKit
 import XCTest
 
 @testable import ParleyKit
@@ -272,116 +271,6 @@ final class TranscriptPolisherTests: XCTestCase {
         XCTAssertNil(TranscriptPolisher.content(fromChatCompletion: Data("not json".utf8)))
     }
 
-    func testRequestBodyUsesTheFastModelAndOpenAIKeys() throws {
-        let body = try JSONEncoder().encode(
-            CloudChat.Request(
-                model: TranscriptPolisher.model, temperature: 0.2, maxTokens: 2048,
-                messages: [
-                    .init(role: "system", content: TranscriptPolisher.systemPrompt),
-                    .init(role: "user", content: "hello there"),
-                ]))
-        let obj = try XCTUnwrap(
-            try JSONSerialization.jsonObject(with: body) as? [String: Any])
-
-        XCTAssertEqual(obj["model"] as? String, "parley-fast")
-        XCTAssertEqual(obj["max_tokens"] as? Int, 2048, "snake_case, as the OpenAI shape wants")
-        let messages = try XCTUnwrap(obj["messages"] as? [[String: String]])
-        XCTAssertEqual(messages.count, 2)
-        XCTAssertEqual(messages[0]["role"], "system")
-        XCTAssertEqual(messages[1]["content"], "hello there")
-    }
-
-    // MARK: the standing prompt
-
-    /// The prompt used to say "keep the speaker's own wording as much as
-    /// possible", and that one clause is what made the feature feel like it did
-    /// nothing: reordering a clause, repairing a misheard word and turning a
-    /// spoken "first… second… third" into a list all mean changing the wording,
-    /// so the model declined to do any of them. If it comes back, the polish
-    /// quietly regresses to a comma-inserter with no test failing.
-    func testPromptLicensesARewriteRatherThanPreservingWording() {
-        let prompt = TranscriptPolisher.systemPrompt
-        XCTAssertFalse(prompt.contains("own wording as much as possible"))
-        XCTAssertTrue(prompt.contains("reorder"))
-        XCTAssertTrue(prompt.contains("numbered list"))
-    }
-
-    /// The limits that make the free hand safe. Losing any of these is how a
-    /// rewrite turns into a summary, an answer, or Simplified Chinese.
-    func testPromptKeepsTheLimitsThatMakeTheFreeHandSafe() {
-        let prompt = TranscriptPolisher.systemPrompt
-        XCTAssertTrue(prompt.contains("summarise"))
-        XCTAssertTrue(prompt.contains("never a request to you"))
-        XCTAssertTrue(prompt.contains("Traditional Chinese"))
-        XCTAssertTrue(prompt.contains("Output ONLY"))
-    }
-
-    // MARK: the personal dictionary rides along
-
-    func testNoTermsLeavesTheStandingPromptAlone() {
-        XCTAssertEqual(
-            TranscriptPolisher.systemPrompt(protecting: []), TranscriptPolisher.systemPrompt)
-    }
-
-    func testTermsAreNamedInTheSystemPrompt() {
-        let prompt = TranscriptPolisher.systemPrompt(protecting: ["Cerana", "派斯科技"])
-        XCTAssertTrue(prompt.hasPrefix(TranscriptPolisher.systemPrompt), "the standing rules stay")
-        XCTAssertTrue(prompt.contains("Cerana、派斯科技"))
-    }
-
-    func testOnlyTheFirstThirtyTermsTravel() {
-        let terms = (1...40).map { "term\($0)" }
-        let prompt = TranscriptPolisher.systemPrompt(protecting: terms)
-        XCTAssertTrue(prompt.contains("term30"))
-        XCTAssertFalse(prompt.contains("term31"), "the dictionary grows; the prompt must not")
-    }
-
-    // MARK: the concise style
-
-    func testEachStyleSendsItsOwnModel() {
-        XCTAssertEqual(TranscriptPolisher.model(for: .tidy), "parley-fast")
-        XCTAssertEqual(TranscriptPolisher.model(for: .concise), "parley-concise")
-    }
-
-    /// Concise changes the model and the prompt and nothing else about the
-    /// request: same temperature, same output cap, same message shape.
-    func testConciseRequestDiffersOnlyInModelAndPrompt() throws {
-        func encoded(_ style: PolishStyle) throws -> [String: Any] {
-            let body = try JSONEncoder().encode(
-                TranscriptPolisher.request(raw: "hello there", protectedTerms: ["Cerana"], style: style))
-            return try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        }
-        let tidy = try encoded(.tidy)
-        let concise = try encoded(.concise)
-
-        XCTAssertEqual(tidy["model"] as? String, "parley-fast")
-        XCTAssertEqual(concise["model"] as? String, "parley-concise")
-        XCTAssertEqual(concise["temperature"] as? Double, 0.2)
-        XCTAssertEqual(concise["temperature"] as? Double, tidy["temperature"] as? Double)
-        XCTAssertEqual(concise["max_tokens"] as? Int, tidy["max_tokens"] as? Int)
-
-        let messages = try XCTUnwrap(concise["messages"] as? [[String: String]])
-        XCTAssertEqual(messages.map { $0["role"] }, ["system", "user"])
-        XCTAssertEqual(
-            messages[0]["content"],
-            TranscriptPolisher.conciseSystemPrompt
-                + "\nPreserve these user-dictionary terms exactly as written: Cerana")
-        XCTAssertEqual(messages[1]["content"], "hello there")
-    }
-
-    func testConcisePromptCarriesTheDictionaryTheSameWay() {
-        XCTAssertEqual(
-            TranscriptPolisher.systemPrompt(protecting: [], style: .concise),
-            TranscriptPolisher.conciseSystemPrompt)
-        let prompt = TranscriptPolisher.systemPrompt(protecting: ["Cerana", "派斯科技"], style: .concise)
-        XCTAssertTrue(prompt.hasPrefix(TranscriptPolisher.conciseSystemPrompt))
-        XCTAssertTrue(prompt.contains("Cerana、派斯科技"))
-        let many = TranscriptPolisher.systemPrompt(
-            protecting: (1...40).map { "term\($0)" }, style: .concise)
-        XCTAssertTrue(many.contains("term30"))
-        XCTAssertFalse(many.contains("term31"))
-    }
-
     /// Concise is asked to cut, so it may come back much shorter than tidy may:
     /// down to 0.15× rather than 0.3×. The ceiling does not move.
     func testConciseAcceptsAShorterReplyThanTidy() {
@@ -437,25 +326,77 @@ final class TranscriptPolisherTests: XCTestCase {
         XCTAssertEqual(result, .unpolished(.off))
     }
 
-    // MARK: prompt parity with the desktop
+    // MARK: the polish task on the wire
 
-    /// Both prompts are kept word-for-word identical to the desktop's
-    /// (`POLISH_SYSTEM_PROMPT` and `CONCISE_SYSTEM_PROMPT` in
-    /// `src/lib/voiceTyping/polish.ts`), and the desktop's test pins the same
-    /// two hashes. Changing a prompt means changing it on both platforms and
-    /// updating the hash on both sides — a change on one side alone fails here
-    /// or there.
-    func testPromptsMatchTheDesktopByHash() {
-        XCTAssertEqual(
-            sha256(TranscriptPolisher.systemPrompt),
-            "ee2cec9aa0736c6725e83b738989c99a81f7ed901dc4e9b8b9e17c1ae6bb02b5")
-        XCTAssertEqual(
-            sha256(TranscriptPolisher.conciseSystemPrompt),
-            "9546fed2dfa5029253c6f30f5b6a51a2f27c161e68e1270fb08c55cf11909f35")
+    private func encoded(_ task: AiTask, input: String) throws -> [String: Any] {
+        let body = try JSONEncoder().encode(CloudChat.Request(task: task, input: input))
+        return try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
     }
 
-    private func sha256(_ s: String) -> String {
-        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
+    /// The server builds the prompt; the phone sends the transcript as the one
+    /// user message, the style as the param and the dictionary as the slot —
+    /// and none of the knobs the server would ignore.
+    func testTheRequestIsThePolishTaskWithTheRawTextAsItsOnlyMessage() throws {
+        let obj = try encoded(
+            TranscriptPolisher.task(protectedTerms: ["Cerana", "派斯科技"], style: .tidy),
+            input: "hello there")
+        XCTAssertEqual(obj["model"] as? String, "parley-fast")
+        XCTAssertEqual(obj["messages"] as? [[String: String]], [["role": "user", "content": "hello there"]])
+        XCTAssertNil(obj["temperature"])
+        XCTAssertNil(obj["max_tokens"])
+        XCTAssertNil(obj["response_format"])
+        let task = try XCTUnwrap(obj["parley_task"] as? [String: Any])
+        XCTAssertEqual(task["version"] as? Int, 1)
+        XCTAssertEqual(task["params"] as? [String: String], ["style": "tidy"])
+        XCTAssertEqual(task["slots"] as? [String: [String]], ["terms": ["Cerana", "派斯科技"]])
+    }
+
+    func testConciseIsItsOwnVariantOnItsOwnLane() throws {
+        let task = TranscriptPolisher.task(protectedTerms: [], style: .concise)
+        XCTAssertEqual(task.id, "polish")
+        XCTAssertEqual(task.params, ["style": "concise"])
+        XCTAssertEqual(task.lane, "concise")
+        XCTAssertEqual(task.feature, .voiceTyping)
+        let obj = try encoded(task, input: "x")
+        XCTAssertEqual(obj["model"] as? String, "parley-concise")
+    }
+
+    /// No dictionary sends no slot, which the server renders as nothing: a
+    /// user with no dictionary gets exactly the standing prompt.
+    func testNoTermsSendsNoSlot() throws {
+        let obj = try encoded(TranscriptPolisher.task(protectedTerms: ["  ", ""], style: .tidy), input: "x")
+        let task = try XCTUnwrap(obj["parley_task"] as? [String: Any])
+        XCTAssertEqual((task["slots"] as? [String: Any])?.count, 0)
+    }
+
+    func testOnlyTheFirstThirtyNonBlankTermsTravel() {
+        let terms = [" "] + (1...40).map { "term\($0)" }
+        let task = TranscriptPolisher.task(protectedTerms: terms, style: .tidy)
+        XCTAssertEqual(task.slots["terms"], .list((1...30).map { "term\($0)" }))
+    }
+
+    func testThePolishGoesToItsTaskEndpoint() async {
+        let body = completion("We should probably call them back.")
+        let cloud = stubbedCloud { request in
+            request.url?.path == "/v1/ai/polish/chat/completions" ? (200, body) : (404, Data())
+        }
+        let result = await TranscriptPolisher.polishOutcome(
+            raw: "so uh we should probably call them back", cloud: cloud)
+        XCTAssertEqual(result.outcome, .polished)
+    }
+
+    /// The task API's own refusals keep the raw text, like any HTTP error.
+    func testTaskAPIRefusalsKeepTheRawText() async {
+        let refusals: [(Int, String)] = [
+            (404, "unknown_task"), (410, "task_version_retired"), (400, "invalid_task_params"),
+            (413, "payload_too_large"), (429, "task_daily_limit"),
+        ]
+        for (status, code) in refusals {
+            let cloud = stubbedCloud { _ in (status, Data(#"{"error":"\#(code)"}"#.utf8)) }
+            let result = await TranscriptPolisher.polishOutcome(
+                raw: "so uh we should probably call them back", cloud: cloud)
+            XCTAssertEqual(result, .unpolished(.failed), code)
+        }
     }
 }
 

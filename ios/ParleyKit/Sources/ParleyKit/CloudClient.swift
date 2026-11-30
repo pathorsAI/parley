@@ -7,6 +7,15 @@ public struct CloudError: Error, Equatable {
     public var retryAfter: TimeInterval?
     public var isAuthExpired: Bool { status == 401 }
 
+    /// The machine-readable reason in a `{"error": "<code>"}` body, when the
+    /// body is one — `task_daily_limit`, `unknown_task` — and `nil` otherwise.
+    public var code: String? {
+        guard let data = message.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return obj["error"] as? String
+    }
+
     public init(status: Int, message: String, retryAfter: TimeInterval? = nil) {
         self.status = status
         self.message = message
@@ -170,6 +179,52 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
         makeRequest(
             "recordings/\(id)/audio", method: "PUT", contentType: "audio/ogg",
             timeout: AudioUploadTimeout.forBody(bytes: bytes))
+    }
+
+    // MARK: multipart audio (parley#755) — see `MultipartUploadPlan`
+
+    /// Open a multipart upload of recording `id`'s audio.
+    public func startMultipartUpload(id: String) async throws -> MultipartUploadPlan.Started {
+        let data = try await request("recordings/\(id)/audio/multipart", method: "POST")
+        do {
+            return try JSONDecoder().decode(MultipartUploadPlan.Started.self, from: data)
+        } catch {
+            throw CloudError(status: 0, message: "bad_multipart_start")
+        }
+    }
+
+    /// One part's PUT, built without a body for a background
+    /// `uploadTask(with:fromFile:)`, like `audioUploadRequest`.
+    public nonisolated func multipartPartRequest(
+        id: String, uploadId: String, partNumber: Int, bytes: Int
+    ) -> URLRequest {
+        var req = makeRequest(
+            "recordings/\(id)/audio/multipart/\(uploadId)/\(partNumber)", method: "PUT",
+            contentType: "application/octet-stream",
+            timeout: AudioUploadTimeout.forBody(bytes: bytes))
+        req.setValue(String(bytes), forHTTPHeaderField: "Content-Length")
+        return req
+    }
+
+    /// Stitch the landed parts into the recording's audio. Returns the size
+    /// the server reports for the finished object.
+    @discardableResult
+    public func completeMultipartUpload(
+        id: String, uploadId: String, parts: [MultipartUploadPlan.CompletedPart]
+    ) async throws -> Int? {
+        struct Body: Encodable { let parts: [MultipartUploadPlan.CompletedPart] }
+        struct Answer: Decodable { let ok: Bool?; let size: Int? }
+        let data = try await request(
+            "recordings/\(id)/audio/multipart/\(uploadId)/complete", method: "POST",
+            body: JSONEncoder().encode(Body(parts: parts)), contentType: "application/json",
+            timeout: Self.batchUploadTimeout)
+        return (try? JSONDecoder().decode(Answer.self, from: data))?.size
+    }
+
+    /// Abort a multipart upload. Best effort: an upload the server no longer
+    /// has is already as aborted as it gets.
+    public func abortMultipartUpload(id: String, uploadId: String) async {
+        _ = try? await request("recordings/\(id)/audio/multipart/\(uploadId)", method: "DELETE")
     }
 
     /// The Ogg back again — the same path `uploadAudio` writes to, which is also
@@ -407,24 +462,43 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
         return try JSONDecoder().decode(DictionaryPushResponse.self, from: data)
     }
 
+    // MARK: meeting drafts (read-only)
+
+    /// `GET /v1/drafts` — the account's meeting drafts, as the desktop's draft
+    /// sync (`src/lib/cloud/draftSync.ts`) pulls them with no cursor. Drafts
+    /// are the user's own, not an organization's. Tombstones may be in the
+    /// list; `MeetingDraftSchedule.live` leaves them out. The phone never
+    /// writes a draft back (#772).
+    public func listDrafts() async throws -> [CloudMeetingDraft] {
+        try await get("v1/drafts", as: DraftListResponse.self).drafts
+    }
+
     // MARK: chat
 
-    /// `POST v1/chat/completions` with a JSON body, handing back the raw
-    /// response body: the OpenAI-compatible endpoint the dictation polish and
-    /// filing passes use, which own their request/response shapes (`CloudChat`).
-    /// Tagged with the feature the call bills to (`X-Parley-Feature`). Same
+    /// `POST v1/ai/<task>/chat/completions` — one hosted AI task, with `input`
+    /// as its user message — handing back the raw chat-completion body, which
+    /// the caller reads (`CloudChat.content`). The server builds the prompt
+    /// from the task; see `AiTask`. Tagged with the feature the task bills to
+    /// (`X-Parley-Feature`), and, like every call, with `X-Parley-Client`. Same
     /// auth header and same 2xx-or-`CloudError` discipline as every call above.
     ///
     /// Every chat call in the process goes through one `ConcurrencyGate` (two
     /// at a time) and `ChatRetryPolicy` (429 honours `Retry-After`, 502 gets a
     /// couple of short retries), so a run of passes after a long meeting
     /// queues instead of hitting the provider's rate limit all at once.
-    func chatCompletion(_ body: Data, feature: CloudChat.Feature) async throws -> Data {
-        try await CloudChat.gate.withSlot {
+    ///
+    /// The task API's own refusals — 404 `unknown_task`, 410
+    /// `task_version_retired`, 400 `invalid_task_params`, 413
+    /// `payload_too_large`, 429 `task_daily_limit` — arrive as an ordinary
+    /// `CloudError` (`code` names which), and every caller already reads a
+    /// throw as "keep what the user has".
+    func chatCompletion(_ task: AiTask, input: String) async throws -> Data {
+        let body = try JSONEncoder().encode(CloudChat.Request(task: task, input: input))
+        return try await CloudChat.gate.withSlot {
             try await CloudChat.retryPolicy.run {
                 try await self.request(
-                    CloudChat.path, method: "POST", body: body, contentType: "application/json",
-                    headers: [CloudChat.featureHeader: feature.rawValue])
+                    task.path, method: "POST", body: body, contentType: "application/json",
+                    headers: [CloudChat.featureHeader: task.feature.rawValue])
             }
         }
     }

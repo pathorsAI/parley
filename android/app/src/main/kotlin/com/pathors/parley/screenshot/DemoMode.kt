@@ -3,6 +3,7 @@ package com.pathors.parley.screenshot
 import android.net.Uri
 import com.pathors.parley.BuildConfig
 import com.pathors.parley.cloud.CloudFolder
+import com.pathors.parley.cloud.CloudInvitation
 import com.pathors.parley.cloud.CloudOrg
 import com.pathors.parley.cloud.CloudUser
 import com.pathors.parley.cloud.HostedQuota
@@ -10,6 +11,8 @@ import com.pathors.parley.cloud.OrgRole
 import com.pathors.parley.cloud.RecordingMeta
 import com.pathors.parley.cloud.RecordingSource
 import com.pathors.parley.cloud.RecordingSummary
+import com.pathors.parley.kit.CloudDraftTodo
+import com.pathors.parley.kit.CloudMeetingDraft
 import com.pathors.parley.kit.FilingFolderSuggestion
 import com.pathors.parley.kit.FilingSuggestion
 import com.pathors.parley.kit.GettingStartedState
@@ -19,14 +22,22 @@ import com.pathors.parley.kit.StudyArtifact
 import com.pathors.parley.study.RecordingStudy
 import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.library.SaveDestination
+import com.pathors.parley.meeting.ChosenFolder
+import com.pathors.parley.meeting.DraftSnapshot
+import com.pathors.parley.meeting.EndedMeeting
 import com.pathors.parley.meeting.ImportFailure
 import com.pathors.parley.meeting.ImportState
 import com.pathors.parley.meeting.ImportTranscript
+import com.pathors.parley.meeting.MeetingAgenda
+import com.pathors.parley.meeting.MeetingChoices
+import com.pathors.parley.meeting.MeetingState
 import com.pathors.parley.onboarding.SampleRecordingStore
+import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -60,13 +71,29 @@ import kotlinx.serialization.json.putJsonObject
  * adb shell am start -a android.intent.action.VIEW -d "'parley://demo/library'"
  * ```
  *
- * Routes: `library`, `transcript`, `record` (alias `meeting`), `account`
- * (alias `settings`), `movetofolder` (the transcript with the folder picker
- * open over fifteen folders — a review frame, not a store frame, the same one
+ * Routes: `library` (the overview it opens on), `library-all` (the full list,
+ * as See all opens it), `library-folder-empty` (an empty folder's page, for its
+ * empty state), `library-org` (the organization's library), the meeting
+ * drafts (`library-overview-drafts`, the overview scrolled to them;
+ * `library-drafts`, the full list; `library-draft` and `library-draft-short`,
+ * a draft's read-only page), `transcript`,
+ * `record` (alias `meeting`; a meeting in progress), `record-idle` (the record
+ * screen before a meeting), `record-paused`, `record-draft` (a meeting started
+ * from the 北風 draft, its draft open in the sheet), `settled` (the result page an
+ * ended meeting opens, filing card on top), `adjust` (the same, its folder
+ * picker open), `account`
+ * (alias `settings`), the result page's tabs (`result-summary`,
+ * `result-actions`, `result-delivery`, `result-delivery-group`,
+ * `result-replay`, `result-rename` — see [ResultScenario]), `movetofolder` (the transcript with the folder picker
+ * open over sixteen folders — a review frame, not a store frame, the same one
  * iOS has), the import screen's endings (`import-partial`, `import-offline`,
  * `import-quota`, `import-signed-out`), the getting-started frames
  * (`checklist`, `checklist-partial`, `sample`, `share-menu` — see
- * [LAP_ROUTES]), and `off`.
+ * [LAP_ROUTES]), the onboarding wizard's steps (`welcome`,
+ * `onboarding-account`, `onboarding-signed-in`, `onboarding-org`,
+ * `onboarding-invited`, `onboarding-joined`, `onboarding-perms`,
+ * `onboarding-mic`, `onboarding-context`, `onboarding-done` — see
+ * [OnboardingScenario]), and `off`.
  *
  * The meeting route takes an optional `?scenario=` naming a [MeetingScenario] —
  * the states a real meeting only reaches when a microphone is taken away or the
@@ -101,6 +128,54 @@ object DemoMode {
 
         /** The featured recording on its report face — see [ReportScenario]. */
         REPORT,
+
+        /** The result page on one tab — see [ResultScenario]. */
+        RESULT,
+    }
+
+    /** The result page's tabs a [ResultScenario] can open on. */
+    enum class ResultPage { SUMMARY, ACTIONS, DELIVERY, REPLAY, NOTES, CONTEXT }
+
+    /**
+     * A frame of the result page — iOS `ScreenshotDemo`'s `summary`, `actions`,
+     * `delivery`, `delivery-group`, `replay` and `rename-speaker`, under
+     * `result-` names. [recordingId] is the fixture it opens; [renaming] opens
+     * 回放's rename dialog on the first speaker, since nothing can tap;
+     * [moreOpen] opens the 更多 ▾ menu the same way.
+     */
+    enum class ResultScenario(
+        val route: String,
+        val page: ResultPage,
+        val recordingId: String = FEATURED_ID,
+        val renaming: Boolean = false,
+        val moreOpen: Boolean = false,
+    ) {
+        /** 總結, filed in Renewals. */
+        SUMMARY("result-summary", ResultPage.SUMMARY),
+
+        /** 後續行動 grouped by owner: the user, the client, someone only named, and nobody. */
+        ACTIONS("result-actions", ResultPage.ACTIONS),
+
+        /** 評分 for the user (marked), every section filled, with the desktop's tone read. */
+        DELIVERY("result-delivery", ResultPage.DELIVERY),
+
+        /** 評分 on a four-way call with no names: the speaker dropdown full. */
+        DELIVERY_GROUP("result-delivery-group", ResultPage.DELIVERY, recordingId = GROUP_ID),
+
+        /** 回放: the player and the transcript. */
+        REPLAY("result-replay", ResultPage.REPLAY),
+
+        /** 回放 with the rename dialog open on the first speaker. */
+        RENAME("result-rename", ResultPage.REPLAY, renaming = true),
+
+        /** 總結 with the 更多 ▾ menu open: 筆記 and 會議背景. */
+        MORE("result-more", ResultPage.SUMMARY, moreOpen = true),
+
+        /** 筆記, picked from 更多 ▾: the menu wears its name. */
+        NOTES("result-notes", ResultPage.NOTES),
+
+        /** 會議背景, picked from 更多 ▾. */
+        CONTEXT("result-context", ResultPage.CONTEXT),
     }
 
     /**
@@ -162,6 +237,12 @@ object DemoMode {
      */
     enum class MeetingScenario(val route: String) {
         LIVE("live"),
+
+        /** The record screen before any meeting — iOS `parley://demo/record-idle`. Its own route, `record-idle`. */
+        IDLE("idle"),
+
+        /** [LIVE], paused — iOS `parley://demo/record-paused`. Its own route, `record-paused`. */
+        PAUSED("paused"),
         MIC_SILENCED("mic-silenced"),
         MIC_RECOVERING("mic-recovering"),
 
@@ -175,22 +256,94 @@ object DemoMode {
         INTERRUPTED("interrupted"),
 
         /**
-         * Stopped and uploaded, with the filing suggestion on offer — iOS
-         * `parley://demo/settled`. Also its own top-level route, `settled`.
+         * Ended and uploaded: the result page, with the filing suggestion on
+         * top — iOS `parley://demo/settled`. Also its own top-level route,
+         * `settled`.
          */
         SETTLED("settled"),
 
         /** [SETTLED] with the filing card's folder picker open — iOS `parley://demo/adjust`. */
         ADJUST("adjust"),
+
+        /**
+         * [LIVE], started from a meeting draft: named and filed after it, with
+         * the record screen's meeting-draft link. The draft is
+         * the one 開始 was pressed on ([Navigation.draftChoices]), or the 北風
+         * draft ([draftChoices]). `record-draft` also opens its sheet.
+         */
+        DRAFT("draft"),
         ;
 
-        /** The meeting is over and uploaded, and the filing offer is up. */
+        /** The meeting is over and uploaded: the result page, with the filing offer up. */
         val isSettled: Boolean get() = this == SETTLED || this == ADJUST
 
         companion object {
             fun fromRoute(route: String?): MeetingScenario =
                 entries.firstOrNull { it.route == route } ?: LIVE
         }
+    }
+
+    /**
+     * The onboarding wizard's frames — iOS `ScreenshotDemo.OnboardingScenario`,
+     * under the same route names. [signedOut] ones stand in front of the
+     * sign-in wall (the welcome and the account choice); the rest cover the
+     * signed-in library, as the wizard does after a sign-in. Each names its
+     * step explicitly, so the step saved on the device never overrides it.
+     */
+    enum class OnboardingScenario(val route: String, val signedOut: Boolean = false) {
+        WELCOME("welcome", signedOut = true),
+        ACCOUNT("onboarding-account", signedOut = true),
+        ACCOUNT_CONFIRMED("onboarding-signed-in"),
+        ORG("onboarding-org"),
+        ORG_INVITED("onboarding-invited"),
+        ORG_JOINED("onboarding-joined"),
+        PERMS("onboarding-perms"),
+        MIC("onboarding-mic"),
+        CONTEXT("onboarding-context"),
+        DONE("onboarding-done"),
+    }
+
+    private val _onboarding = MutableStateFlow<OnboardingScenario?>(null)
+
+    /** The onboarding frame the last `parley://demo/…` asked for, if it was one. */
+    val onboarding: StateFlow<OnboardingScenario?> = _onboarding.asStateFlow()
+
+    /** The wizard was left (Skip, or one of its last buttons): back to the library. */
+    fun clearOnboarding() {
+        _onboarding.value = null
+    }
+
+    /**
+     * Which page of the Library a request lands on — iOS's `library-…` routes.
+     * Every request lands on the library first; these say where on it.
+     */
+    enum class LibraryPage(val route: String?) {
+        /** The personal overview. */
+        OVERVIEW(null),
+
+        /** The full list, as See all opens it over the overview. */
+        ALL("library-all"),
+
+        /** [EMPTY_FOLDER_ID]'s page, as its card opens it: the empty folder state. */
+        FOLDER_EMPTY("library-folder-empty"),
+
+        /** The overview of the organization's library, as the scope switcher opens it. */
+        ORG("library-org"),
+
+        /**
+         * The personal overview scrolled down to its meeting drafts, so
+         * 即將開始的會議, the folders and 會議草稿 with its 查看全部 are in one frame.
+         */
+        OVERVIEW_DRAFTS("library-overview-drafts"),
+
+        /** Every 會議草稿, as 查看全部 opens it over the overview. */
+        DRAFTS("library-drafts"),
+
+        /** [DRAFT_FULL_ID]'s read-only page: a draft with context and an agenda. */
+        DRAFT("library-draft"),
+
+        /** [DRAFT_SHORT_ID]'s read-only page: a draft with only a time and a folder. */
+        DRAFT_SHORT("library-draft-short"),
     }
 
     /**
@@ -202,6 +355,12 @@ object DemoMode {
         val serial: Long,
         val scenario: MeetingScenario = MeetingScenario.LIVE,
         val report: ReportScenario? = null,
+        val library: LibraryPage = LibraryPage.OVERVIEW,
+        val result: ResultScenario? = null,
+        /** [MeetingScenario.DRAFT]: the draft's sheet opens on arrival (`record-draft`). */
+        val draftSheet: Boolean = false,
+        /** [MeetingScenario.DRAFT] started from a draft's 開始 ([startDraft]); null = the 北風 draft. */
+        val draftChoices: MeetingChoices? = null,
     )
 
     private val _enabled = MutableStateFlow(false)
@@ -239,13 +398,16 @@ object DemoMode {
         }
         // Every other frame is of the product, not of the lap: no checklist.
         if (route !in LAP_ROUTES) resetLap()
+        _onboarding.value = ONBOARDING_ROUTES[route]
         val screen = when (route) {
-            "library", "recordings" -> Screen.LIBRARY
+            in ONBOARDING_ROUTES -> Screen.LIBRARY
+            "library", "recordings", in LIBRARY_ROUTES -> Screen.LIBRARY
             "transcript", "recording" -> Screen.TRANSCRIPT
-            "record", "meeting", in FILING_ROUTES -> Screen.MEETING
+            "record", "meeting", in MEETING_ROUTES -> Screen.MEETING
             "account", "settings" -> Screen.ACCOUNT
             "movetofolder" -> Screen.MOVE_TO_FOLDER
             in REPORT_ROUTES -> Screen.REPORT
+            in RESULT_ROUTES -> Screen.RESULT
             in IMPORT_ROUTES -> {
                 _importEnding.value = IMPORT_ROUTES.getValue(route)
                 Screen.IMPORT
@@ -261,17 +423,39 @@ object DemoMode {
         _navigation.value = Navigation(
             screen = screen,
             serial = serial,
-            scenario = FILING_ROUTES[route]
+            scenario = MEETING_ROUTES[route]
                 ?: MeetingScenario.fromRoute(uri.getQueryParameter(QUERY_SCENARIO)),
             report = REPORT_ROUTES[route],
+            library = LIBRARY_ROUTES[route] ?: LibraryPage.OVERVIEW,
+            result = RESULT_ROUTES[route],
+            draftSheet = route == ROUTE_RECORD_DRAFT,
         )
         return true
+    }
+
+    /**
+     * A draft's 開始 in the demo: no microphone and no meeting service, so the
+     * demo record screen comes up as a meeting started from that draft
+     * ([MeetingScenario.DRAFT]) — named and filed after it, with its button.
+     * Nothing is taken into [com.pathors.parley.meeting.MeetingDraft] for a
+     * real meeting, and nothing is hidden.
+     */
+    fun startDraft(choices: MeetingChoices) {
+        if (!isActive) return
+        serial += 1
+        _navigation.value = Navigation(
+            screen = Screen.MEETING,
+            serial = serial,
+            scenario = MeetingScenario.DRAFT,
+            draftChoices = choices,
+        )
     }
 
     /** Leave demo mode. In-memory only, so this is the whole clean-up. */
     fun disable() {
         _enabled.value = false
         _navigation.value = null
+        _onboarding.value = null
         resetLap()
     }
 
@@ -363,6 +547,14 @@ object DemoMode {
     private const val RENEWALS_FOLDER_ID = "f-renewals"
     private const val NEW_BUSINESS_FOLDER_ID = "f-new"
     private const val PIPELINE_FOLDER_ID = "of-pipeline"
+    private const val ACCOUNTS_FOLDER_ID = "of-accounts"
+
+    /**
+     * The personal folder nothing is filed in, so the overview's folder row
+     * shows a card drawn without its papers, and `library-folder-empty` has an
+     * empty page to open.
+     */
+    const val EMPTY_FOLDER_ID = "f-team"
 
     fun orgs(locale: Locale = Locale.getDefault()): List<CloudOrg> = listOf(
         CloudOrg(
@@ -373,10 +565,38 @@ object DemoMode {
         ),
     )
 
-    /** The personal folders the library's chip row shows — iOS `ScreenshotDemo.folders`. */
+    /**
+     * The invitation the onboarding's organization step offers in its
+     * "invited" state — iOS `ScreenshotDemo.onboardingInvitation`. Pending with
+     * no expiry, so [CloudInvitation.isLive] keeps it whatever the clock says.
+     */
+    fun onboardingInvitation(locale: Locale = Locale.getDefault()): CloudInvitation = CloudInvitation(
+        id = "demo-invitation",
+        organizationId = "demo-org-invite",
+        organizationName = t(locale, "Northwind Sales", "北風業務部"),
+        role = OrgRole.MEMBER,
+        status = CloudInvitation.PENDING,
+        expiresAtMs = null,
+    )
+
+    /**
+     * What `CloudClient.myInvitations` would answer for the demo account: the
+     * one [onboardingInvitation]. The organization step's other states need no
+     * fixture of their own — "no invitations" is an empty list, and "joined"
+     * is the names of [orgs] (or, after a demo create, the name typed in).
+     */
+    fun invitations(locale: Locale = Locale.getDefault()): List<CloudInvitation> =
+        listOf(onboardingInvitation(locale))
+
+    /**
+     * The personal folders the overview's cards and the chip row show — iOS
+     * `ScreenshotDemo.folders`: two with recordings in them and [EMPTY_FOLDER_ID],
+     * which also makes the card row run past the screen's edge.
+     */
     fun folders(locale: Locale = Locale.getDefault()): List<CloudFolder> = listOf(
         CloudFolder(id = RENEWALS_FOLDER_ID, name = t(locale, "Renewals", "續約")),
         CloudFolder(id = NEW_BUSINESS_FOLDER_ID, name = t(locale, "New business", "新客戶")),
+        CloudFolder(id = EMPTY_FOLDER_ID, name = t(locale, "Team syncs", "團隊週會")),
     )
 
     /**
@@ -407,25 +627,73 @@ object DemoMode {
             listOf(
                 CloudFolder(
                     id = PIPELINE_FOLDER_ID,
-                    name = t(locale, "Pipeline", "商機追蹤"),
+                    name = t(locale, "Pipeline review", "業務檢討"),
                     orgId = ORG_ID,
                 ),
                 CloudFolder(
-                    id = "of-accounts",
+                    id = ACCOUNTS_FOLDER_ID,
                     name = t(locale, "Key accounts", "重點客戶"),
                     orgId = ORG_ID,
                 ),
             )
         }
 
-    /** What the team library holds: two of the recordings, shared in. */
+    /**
+     * The team library — iOS `ScreenshotDemo.orgRecordings`: a different set
+     * from the personal one, so switching the Library's scope to the
+     * organization visibly changes the page — filed in the org's own folders,
+     * one of them left outside a folder.
+     */
     fun orgRecordings(orgId: String, locale: Locale = Locale.getDefault()): List<RecordingSummary> =
         if (orgId != ORG_ID) {
             emptyList()
         } else {
-            recordings(locale)
-                .filter { it.id != FEATURED_ID }
-                .map { it.copy(folderId = if (it.id == DISCOVERY_ID) PIPELINE_FOLDER_ID else null) }
+            listOf(
+                RecordingSummary(
+                    id = "demo-org-pipeline",
+                    title = t(locale, "Weekly pipeline review", "每週業務檢討"),
+                    source = RecordingSource.LIVE,
+                    createdAt = EPOCH_MS - 2 * DAY_MS,
+                    durationMs = 2_410_000.0,
+                    speakerCount = 5,
+                    hasAudio = true,
+                    folderId = PIPELINE_FOLDER_ID,
+                    snippet = t(
+                        locale,
+                        "Three deals slip to next quarter; Northwind renewal is the priority.",
+                        "三個案子延到下一季；北風續約列為優先。",
+                    ),
+                ),
+                RecordingSummary(
+                    id = "demo-org-account",
+                    title = t(locale, "Account plan — Halcyon Labs", "客戶經營規劃 — 晴光實驗室"),
+                    source = RecordingSource.UPLOAD,
+                    createdAt = EPOCH_MS - 6 * DAY_MS,
+                    durationMs = 1_580_000.0,
+                    speakerCount = 3,
+                    hasAudio = true,
+                    folderId = ACCOUNTS_FOLDER_ID,
+                    snippet = t(
+                        locale,
+                        "Expand to the second business unit after the security review.",
+                        "資安審查通過後，擴展到第二個事業部。",
+                    ),
+                ),
+                RecordingSummary(
+                    id = "demo-org-kickoff",
+                    title = t(locale, "Quarter kickoff", "季度開工會議"),
+                    source = RecordingSource.LIVE,
+                    createdAt = EPOCH_MS - 15 * DAY_MS,
+                    durationMs = 3_120_000.0,
+                    speakerCount = 8,
+                    hasAudio = false,
+                    snippet = t(
+                        locale,
+                        "Targets set per region; weekly reviews move to Tuesdays.",
+                        "各區目標確定；每週檢討改到週二。",
+                    ),
+                ),
+            )
         }
 
     /**
@@ -436,12 +704,129 @@ object DemoMode {
     fun saveDestination(): SaveDestination =
         SaveDestination(orgId = ORG_ID, folderId = PIPELINE_FOLDER_ID)
 
+    // ── meeting drafts ───────────────────────────────────────────────────────
+
+    /** The draft `library-draft` opens: the meeting starting soon, with context and an agenda. */
+    const val DRAFT_FULL_ID = "demo-draft-northwind"
+
+    /** The draft `library-draft-short` opens: the weekly sync, only a time and a folder. */
+    const val DRAFT_SHORT_ID = "demo-draft-weekly"
+
+    /**
+     * The overview's meeting drafts — iOS `ScreenshotDemo.drafts`, draft for
+     * draft: one starting within the hour, so 即將開始的會議 shows, and five
+     * for 會議草稿 — tomorrow, later in the week, and one with no time yet —
+     * one more than the section shows, so 查看全部 is there to open.
+     *
+     * Relative to [nowMs] rather than to the fixed epoch the recordings use,
+     * because which section a draft sits in depends on the clock. Read-only,
+     * as on a real phone.
+     */
+    fun drafts(
+        locale: Locale = Locale.getDefault(),
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<CloudMeetingDraft> {
+        val minute = 60_000L
+        val day = 24 * 60 * minute
+        val now = nowMs / minute * minute
+        // Tomorrow and later on a round half hour, as the desktop's time
+        // picker offers them.
+        fun on(days: Int, hour: Int, minuteOfHour: Int): Long =
+            Calendar.getInstance().apply {
+                timeInMillis = now + days * day
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minuteOfHour)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        fun todo(id: String, en: String, zh: String) = CloudDraftTodo(id = id, text = t(locale, en, zh))
+        return listOf(
+            CloudMeetingDraft(
+                id = DRAFT_FULL_ID,
+                title = t(locale, "Northwind renewal — pricing call", "北風工業續約 — 報價會議"),
+                meetingAt = now + 25 * minute,
+                meetingEndAt = now + 85 * minute,
+                meetingContext = t(
+                    locale,
+                    "Lin Mei-hua (procurement lead) and Chen Wei (plant manager) from Northwind. Last month " +
+                        "they asked for a two-year term at this year's price; finance can go to a 4% discount on " +
+                        "two years, not more. Their main worry is delivery lead times after the Q3 delays.",
+                    "北風工業採購主管林美華、廠長陳偉。上個月他們提出想簽兩年約、價格維持今年的水準；" +
+                        "財務那邊兩年約最多能給 4% 折扣，再多不行。他們最在意的是第三季延遲之後的交期。",
+                ),
+                todos = listOf(
+                    todo("t1", "Confirm the two-year term and start date", "確認兩年約與起約日"),
+                    todo("t2", "Walk through the new delivery schedule", "說明新的交期安排"),
+                    todo("t3", "Ask what volume they expect next year", "詢問明年預估用量"),
+                ),
+                meetingFolderId = RENEWALS_FOLDER_ID,
+                updatedAt = now - 2 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-harbor",
+                title = t(locale, "Blue Harbor Hotels — first meeting", "藍港酒店 — 初次拜訪"),
+                meetingAt = on(1, 10, 30),
+                meetingEndAt = on(1, 11, 30),
+                meetingContext = t(
+                    locale,
+                    "Referred by Northwind. Twelve properties, front desk calls handled in-house. " +
+                        "Find out who signs off on new tools.",
+                    "北風工業介紹。旗下十二間飯店，櫃台電話目前自己接。先弄清楚導入新工具由誰拍板。",
+                ),
+                todos = listOf(todo("t1", "Who decides, and by when", "誰決定、何時決定")),
+                meetingFolderId = NEW_BUSINESS_FOLDER_ID,
+                updatedAt = now - day,
+            ),
+            CloudMeetingDraft(
+                id = DRAFT_SHORT_ID,
+                title = t(locale, "Sales weekly sync", "業務週會"),
+                meetingAt = on(3, 9, 0),
+                meetingEndAt = on(3, 10, 0),
+                meetingFolderId = EMPTY_FOLDER_ID,
+                updatedAt = now - 3 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-halcyon",
+                title = t(locale, "Halcyon Labs — security review", "晴光實驗室 — 資安審查"),
+                meetingAt = on(4, 14, 0),
+                meetingEndAt = on(4, 15, 0),
+                meetingFolderId = NEW_BUSINESS_FOLDER_ID,
+                updatedAt = now - 2 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-quarterly",
+                title = t(locale, "Quarterly planning", "季度規劃"),
+                meetingAt = on(6, 13, 30),
+                meetingEndAt = on(6, 15, 0),
+                meetingFolderId = EMPTY_FOLDER_ID,
+                updatedAt = now - 5 * day,
+            ),
+            CloudMeetingDraft(
+                id = "demo-draft-meridian",
+                title = t(locale, "Meridian — contract questions", "子午線 — 合約問題"),
+                meetingContext = t(
+                    locale,
+                    "They have questions on the data-retention clause. No date yet.",
+                    "對方對資料保存條款有疑問，時間還沒約。",
+                ),
+                updatedAt = now - 4 * day,
+            ),
+        )
+    }
+
     // ── library fixtures ─────────────────────────────────────────────────────
 
     /** The recording the `transcript` route opens: the fully analyzed one. */
     const val FEATURED_ID = "demo-renewal"
 
     private const val DISCOVERY_ID = "demo-discovery"
+
+    /**
+     * Not in the library: the featured meeting re-diarized over four unnamed
+     * speakers, the user marked as B — what 評分's switch looks like full
+     * (iOS `delivery-group`).
+     */
+    const val GROUP_ID = "demo-group"
     private const val REVIEW_ID = "demo-review"
 
     fun recordings(locale: Locale = Locale.getDefault()): List<RecordingSummary> = listOf(
@@ -453,7 +838,7 @@ object DemoMode {
             durationMs = 1_122_000.0,
             speakerCount = 2,
             findingsCount = 3,
-            actionItemsCount = 2,
+            actionItemsCount = 5,
             hasAudio = true,
             folderId = RENEWALS_FOLDER_ID,
             snippet = t(
@@ -495,11 +880,45 @@ object DemoMode {
                 "使用量季增 22%；兩項待辦順延到下一季。",
             ),
         ),
+        // Two more, as on iOS, so the overview's four recent rows are full and
+        // the full list behind See all has more than they show.
+        RecordingSummary(
+            id = "demo-pricing",
+            title = t(locale, "Pricing follow-up — Northwind", "報價追蹤 — 北風工業"),
+            source = RecordingSource.LIVE,
+            createdAt = EPOCH_MS - 8 * DAY_MS,
+            durationMs = 742_000.0,
+            speakerCount = 2,
+            findingsCount = 0,
+            actionItemsCount = 0,
+            hasAudio = true,
+            folderId = RENEWALS_FOLDER_ID,
+            snippet = t(locale, "Volume discount approved above sixty seats.", "六十席以上的量價折扣已核准。"),
+        ),
+        RecordingSummary(
+            id = "demo-intro",
+            title = t(locale, "Intro call — Blue Harbor Hotels", "初次接觸 — 藍港酒店"),
+            source = RecordingSource.UPLOAD,
+            createdAt = EPOCH_MS - 12 * DAY_MS,
+            durationMs = 1_310_000.0,
+            speakerCount = 2,
+            findingsCount = 0,
+            actionItemsCount = 0,
+            hasAudio = true,
+            folderId = NEW_BUSINESS_FOLDER_ID,
+            snippet = t(
+                locale,
+                "Twelve properties; front desk wants call summaries in the PMS.",
+                "旗下十二間飯店；櫃檯希望通話摘要能寫回 PMS。",
+            ),
+        ),
     )
 
     /** The meta the detail screen renders, or null for an id we don't have. */
     fun meta(id: String, locale: Locale = Locale.getDefault()): RecordingMeta? {
-        val summary = recordings(locale).firstOrNull { it.id == id } ?: return null
+        if (id == GROUP_ID) return groupMeta(locale)
+        val summary = (recordings(locale) + orgRecordings(ORG_ID, locale)).firstOrNull { it.id == id } ?: return null
+        val transcript = lines(id, locale) + if (id == FEATURED_ID) laterLines(locale) else emptyList()
         return RecordingMeta(
             buildJsonObject {
                 put("id", summary.id)
@@ -514,7 +933,7 @@ object DemoMode {
                     speakerNames(id, locale).forEach { (key, name) -> put(key, name) }
                 }
                 putJsonArray("segments") {
-                    lines(id, locale).forEach { line ->
+                    transcript.forEach { line ->
                         addJsonObject {
                             put("id", "mix-${line.index}")
                             put("source", "mix")
@@ -522,7 +941,7 @@ object DemoMode {
                             put("text", line.text)
                             put("isFinal", true)
                             put("startMs", line.atMs)
-                            put("endMs", line.atMs + LINE_LENGTH_MS)
+                            put("endMs", line.endMs ?: (line.atMs + LINE_LENGTH_MS))
                         }
                     }
                 }
@@ -551,6 +970,7 @@ object DemoMode {
                             put("rationale", item.rationale)
                             put("done", false)
                             item.atMs?.let { put("atMs", it) }
+                            item.owner?.let { put("owner", it) }
                         }
                     }
                 }
@@ -559,16 +979,19 @@ object DemoMode {
                     put("brief", analysis.brief)
                     put("briefFailed", false)
                     putJsonObject("deliveryAssessment") {
-                        put("tone", "firm")
+                        put("tone", analysis.tone)
                         put("toneEvidence", analysis.toneEvidence)
                         putJsonObject("fillers") {
-                            put("level", "ok")
-                            putJsonArray("examples") {}
-                            put("note", "")
+                            put("level", analysis.fillerLevel)
+                            putJsonArray("examples") { analysis.fillerExamples.forEach { add(JsonPrimitive(it)) } }
+                            put("note", analysis.fillerNote)
                         }
                         put("pace", "comfortable")
                         put("summary", analysis.deliverySummary)
                     }
+                    // The user is speaker B — 評分 opens on them, with this tone read.
+                    put("selfSpeaker", "mix-2")
+                    analysis.meetingContext?.let { put("meetingContext", it) }
                 }
             }
         )
@@ -589,7 +1012,14 @@ object DemoMode {
 
     // ── transcript fixtures ──────────────────────────────────────────────────
 
-    private data class Line(val index: Int, val speaker: Int, val atMs: Long, val text: String)
+    private data class Line(
+        val index: Int,
+        val speaker: Int,
+        val atMs: Long,
+        val text: String,
+        /** Where the line ends; [LINE_LENGTH_MS] after [atMs] when not given. */
+        val endMs: Long? = null,
+    )
 
     /**
      * The conversations, written the way B2B calls actually sound — a seat count
@@ -712,6 +1142,142 @@ object DemoMode {
         )
     }
 
+    /**
+     * How the renewal goes on past the six turns the live screen and the bundled
+     * audio speak — iOS `ScreenshotDemo.laterLines`: the walk through onboarding
+     * and pricing, with the user (speaker 2) talking in runs, so 評分 has a pace
+     * line with several points, pauses between the user's own lines, the fillers
+     * a real explanation carries (然後, 就是, 那個 / like, you know) and one
+     * stumble repeated back to back. Only the result page's meta carries them.
+     */
+    private fun laterLines(locale: Locale): List<Line> = listOf(
+        Line(
+            7, 1, 110_000,
+            t(
+                locale,
+                "Before you send it, can you walk me through what the first month looks like?",
+                "寄之前，可以先跟我講一下第一個月會怎麼進行嗎？",
+            ),
+            endMs = 118_000,
+        ),
+        Line(
+            8, 2, 120_000,
+            t(
+                locale,
+                "Sure. So the first week, like, we set up the accounts, and then we, you know, connect your Okta.",
+                "好，那個第一週我們會先開帳號，然後就是把你們的 Okta 接起來。",
+            ),
+            endMs = 134_000,
+        ),
+        Line(
+            9, 2, 137_000,
+            t(
+                locale,
+                "The second week is basically training. We can split it into two sessions so the the whole team fits in.",
+                "然後第二週其實就是教育訓練，我們可以我們可以分兩梯，讓不同部門都排得進來。",
+            ),
+            endMs = 150_000,
+        ),
+        Line(
+            10, 2, 154_000,
+            t(
+                locale,
+                "Week three is go-live, and basically anything that comes up, you come straight to me.",
+                "第三週開始就是正式上線，那個期間有問題都可以直接找我。",
+            ),
+            endMs = 166_000,
+        ),
+        Line(
+            11, 1, 168_000,
+            t(
+                locale,
+                "That works. What finance will ask is how you got from the eighty-seat number to forty.",
+                "聽起來可以。財務一定會問的是，八十席跟四十席的價差你們怎麼算。",
+            ),
+            endMs = 178_000,
+        ),
+        Line(
+            12, 2, 180_000,
+            t(
+                locale,
+                "Right, I actually have that ready. Forty is the enterprise unit price, and, like, the price hold goes in an addendum.",
+                "對，這個我其實有準備。就是四十席是用企業版的單價，然後鎖價的部分會寫在附約裡。",
+            ),
+            endMs = 196_000,
+        ),
+        Line(
+            13, 2, 198_500,
+            t(
+                locale,
+                "And if you add seats next year, it's this year's unit price, you know, no new quote.",
+                "然後如果明年你們要加席次，就是照今年的單價往上加，不會重新報價。",
+            ),
+            endMs = 212_000,
+        ),
+        Line(14, 1, 214_000, t(locale, "Good. That needs to be in writing.", "好，這個要寫清楚。"), endMs = 222_000),
+        Line(
+            15, 2, 224_000,
+            t(
+                locale,
+                "No problem. I'll put that clause in and, like, send it all over tomorrow.",
+                "沒問題，我會把那個條款寫進去，然後明天一起寄給你。",
+            ),
+            endMs = 236_000,
+        ),
+        Line(
+            16, 2, 241_000,
+            t(
+                locale,
+                "Actually, I can send a draft first so your legal team can take a look.",
+                "其實我也可以先寄一份草稿，你們法務可以先看。",
+            ),
+            endMs = 252_000,
+        ),
+        Line(17, 1, 254_000, t(locale, "Even better. Send the draft first.", "那更好，先寄草稿吧。"), endMs = 262_000),
+        Line(
+            18, 2, 264_000,
+            t(locale, "Great, so that's the plan. Thanks for your time today.", "好，那就這樣，謝謝你今天的時間。"),
+            endMs = 274_000,
+        ),
+    )
+
+    /**
+     * [GROUP_ID]: the featured meeting's lines spread over four diarized
+     * speakers with no names, the user marked as B, nothing analysed — iOS
+     * `delivery-group`.
+     */
+    private fun groupMeta(locale: Locale): RecordingMeta {
+        val pattern = listOf(2, 1, 2, 3, 4, 1, 2, 3, 4, 2, 1, 3)
+        val featured = recordings(locale).first { it.id == FEATURED_ID }
+        val transcript = lines(FEATURED_ID, locale) + laterLines(locale)
+        return RecordingMeta(
+            buildJsonObject {
+                put("id", GROUP_ID)
+                put("title", featured.title)
+                put("source", featured.source)
+                put("createdAt", featured.createdAt.toLong())
+                put("durationMs", featured.durationMs.toLong())
+                put("audio", "audio.ogg")
+                featured.folderId?.let { put("folderId", it) }
+                putJsonObject("speakerNames") {}
+                put("selfSpeaker", "mix-2")
+                putJsonArray("segments") {
+                    transcript.forEachIndexed { index, line ->
+                        addJsonObject {
+                            put("id", "mix-${line.index}")
+                            put("source", "mix")
+                            put("speaker", pattern[index % pattern.size])
+                            put("text", line.text)
+                            put("isFinal", true)
+                            put("startMs", line.atMs)
+                            put("endMs", line.endMs ?: (line.atMs + LINE_LENGTH_MS))
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     // ── analysis fixtures ────────────────────────────────────────────────────
 
     private data class Finding(
@@ -726,29 +1292,57 @@ object DemoMode {
         val resolution: String? = null,
     )
 
-    private data class ActionItem(val text: String, val rationale: String, val atMs: Long? = null)
+    private data class ActionItem(
+        val text: String,
+        val rationale: String,
+        val atMs: Long? = null,
+        /** Whose it is, by the name the meeting used; null when nobody was named. */
+        val owner: String? = null,
+    )
 
-    /** The rest of a fully analysed recording: its kind, brief and delivery read. */
+    /** The rest of a fully analysed recording: its kind, brief, delivery read and context. */
     private data class Analysis(
         val kind: String,
         val brief: String,
+        val tone: String,
         val toneEvidence: String,
+        val fillerLevel: String,
+        val fillerExamples: List<String>,
+        val fillerNote: String,
         val deliverySummary: String,
+        /** What the desktop synced before and during the meeting: the background, then the notes. */
+        val meetingContext: String? = null,
     )
 
     private fun analysis(id: String, locale: Locale): Analysis? = when (id) {
         FEATURED_ID -> Analysis(
             kind = "pricing",
+            // The desktop brief's shape: English `## ` headings the page
+            // translates (in either language — the model keeps the prompt's),
+            // and a "Next steps" section 後續行動 shows instead of 總結.
             brief = t(
                 locale,
-                "## Outcome\n**The renewal is agreed except for the seat count.** Northwind budgeted forty seats against an eighty-seat quote [0:12]; a price hold through the next renewal kept the talk moving without a discount [0:27].\n\n## What fell short\n- The seat gap was never priced as a tiered option, so it is still a yes-or-no question for finance [0:12].\n\n## How to improve\n- Bring a forty-seat tier with a path to eighty, so finance can say yes to something.\n\n## Key moments\n- [0:58] The onboarding estimate came with a condition; SSO on Okta was confirmed, so two weeks holds.",
-                "## 結果\n**除了席次，續約條件都談定了。** 北風編列四十席，報價卻是八十席 [0:12]；用鎖價到下次續約取代折扣，讓談判繼續往前 [0:27]。\n\n## 不足之處\n- 席次落差沒有包成分級方案，對財務來說仍是二選一 [0:12]。\n\n## 如何改進\n- 帶一個四十席、可升級到八十席的方案，讓財務有東西可以點頭。\n\n## 關鍵時刻\n- [0:58] 導入時程附帶條件；客戶已確認 SSO 在 Okta 上，兩週可行。",
+                "## Where this landed\nRenewal held at forty seats, the enterprise floor. The client budgeted forty against an eighty-seat quote [0:12]; forty is the minimum, so the lever became a price hold through the next renewal [0:27].\n\n## Their pain and objections\n- Eighty seats is double what finance approved [0:12]\n- Onboarding time decides whether they can go live this quarter [0:44]\n\n## Next steps\n- Send the revised quote with the price hold in writing [1:32]\n- Confirm onboarding is two weeks, since SSO is already on Okta [0:58]",
+                "## Where this landed\n續約鎖在四十席，企業版的底線。客戶編了四十席、報價是八十席 [0:12]；四十席已是最低門檻，可談的變成把價格鎖到下一次續約 [0:27]。\n\n## Their pain and objections\n- 八十席是財務核准的兩倍 [0:12]\n- 導入時間決定這一季能不能上線 [0:44]\n\n## Next steps\n- 寄出含鎖價條款的修訂報價 [1:32]\n- SSO 已在 Okta 上，確認導入兩週 [0:58]",
             ),
-            toneEvidence = t(locale, "We can hold this year's rate", "今年的價格可以鎖住"),
+            tone = "warm",
+            toneEvidence = t(locale, "No problem. I'll put that clause in", "沒問題，我會把那個條款寫進去"),
+            fillerLevel = "frequent",
+            fillerExamples = if (isChinese(locale)) listOf("然後", "就是") else listOf("like", "you know"),
+            fillerNote = t(
+                locale,
+                "“Like” and “you know” stack up while walking through onboarding.",
+                "說明導入流程時「然後」「就是」接連出現。",
+            ),
             deliverySummary = t(
                 locale,
-                "Calm and specific; you held the floor without sounding defensive.",
-                "沉穩而具體；守住底線，聽起來不防衛。",
+                "Warm and well prepared, with a clear account of the pricing. Fillers pile up when walking through the plan — a beat of silence between points would land better.",
+                "語氣親和、回答有準備，價格說明清楚；講流程時贅字偏多，可以在每一點之間先停一下再接下一點。",
+            ),
+            meetingContext = t(
+                locale,
+                "Northwind renewal. Their budget is forty seats; last year they churned a pilot over onboarding time.\n\nNotes taken during the meeting:\n- Forty seats is firm on their side\n- Ask for the price hold in writing\n- Okta confirmed [0:58]",
+                "北風工業續約。對方預算是四十席；去年有一個試用因為導入太久而流失。\n\n會議中的筆記：\n- 四十席是對方的底線\n- 鎖價要寫進報價\n- 已確認在 Okta 上 [0:58]",
             ),
         )
 
@@ -816,26 +1410,40 @@ object DemoMode {
     }
 
     private fun actionItems(id: String, locale: Locale): List<ActionItem> = when (id) {
+        // 後續行動 by owner: the user (speaker B, named 我 / You), the client
+        // lead who spoke, their legal team who only came up, and one nobody
+        // was named for — iOS `ScreenshotDemo.actionItems`, plus the named one.
         FEATURED_ID -> listOf(
             ActionItem(
-                t(
-                    locale,
-                    "Send the revised quote with the price hold in writing",
-                    "寄出含鎖價條款的修訂報價",
-                ),
+                t(locale, "Send the revised quote with the price hold in writing", "寄出含鎖價條款的修訂報價"),
                 t(
                     locale,
                     "Finance reviews it on Thursday, so it has to land Wednesday at the latest.",
                     "財務週四要審，最晚週三要送到。",
                 ),
-                atMs = 27_000,
+                atMs = 92_000,
+                owner = t(locale, "You", "我"),
             ),
             ActionItem(
-                t(
-                    locale,
-                    "Attach the security questionnaire to the same email",
-                    "同一封信附上資安問卷",
-                ),
+                t(locale, "Send a draft of the addendum first", "先寄附約草稿"),
+                t(locale, "So their legal team can start early.", "讓對方法務可以先看。"),
+                atMs = 241_000,
+                owner = t(locale, "You", "我"),
+            ),
+            ActionItem(
+                t(locale, "Take the revised quote to finance on Thursday", "週四把修訂報價交給財務"),
+                t(locale, "Their sign-off runs through finance.", "對方的核准要經過財務。"),
+                atMs = 76_000,
+                owner = t(locale, "Client lead", "客戶窗口"),
+            ),
+            ActionItem(
+                t(locale, "Review the draft addendum", "審閱附約草稿"),
+                t(locale, "Named as the next reader of the draft.", "被點名先看草稿。"),
+                atMs = 254_000,
+                owner = t(locale, "Legal team", "法務團隊"),
+            ),
+            ActionItem(
+                t(locale, "Attach the security questionnaire", "附上資安問卷"),
                 t(
                     locale,
                     "Their team asked for it directly, and it gates their internal sign-off.",
@@ -895,9 +1503,6 @@ object DemoMode {
 
     // ── filing suggestion fixture ────────────────────────────────────────────
 
-    /** The recording the settled meeting screen has just uploaded. */
-    const val SETTLED_ID = "demo-settled"
-
     /**
      * What the live meeting is called when it lands: the clock name every
      * phone recording starts with, and the thing the suggestion replaces.
@@ -907,8 +1512,10 @@ object DemoMode {
 
     /**
      * What the filing pass proposes for the live script: a name that says who
-     * and what, the Renewals folder with its reason, and a new folder as the
-     * runner-up for the second chip.
+     * and what, the Renewals folder with its reason, and a runner-up from the
+     * user's own folders — what the shared filing prompt asks for
+     * (`shared/prompts/filing.json`): a new folder only when none fits, so
+     * never beside a good fit.
      */
     fun filingSuggestion(locale: Locale = Locale.getDefault()): FilingSuggestion = FilingSuggestion(
         title = t(locale, "Northwind renewal — seat count and price hold", "北風工業續約：席次與鎖價"),
@@ -923,17 +1530,80 @@ object DemoMode {
                 ),
             ),
             FilingFolderSuggestion(
-                folderId = null,
-                name = t(locale, "Northwind", "北風工業"),
-                reason = t(locale, "Every call with this customer in one place.", "這個客戶的所有通話放在一起。"),
+                folderId = NEW_BUSINESS_FOLDER_ID,
+                name = t(locale, "New business", "新客戶"),
+                reason = t(
+                    locale,
+                    "Pricing for a larger seat tier, the way a new deal is scoped.",
+                    "談到更高席次的報價，像新案的範圍評估。",
+                ),
             ),
         ),
     )
 
-    /** The top-level routes that land on the meeting screen in a filing scenario. */
-    private val FILING_ROUTES = mapOf(
+    /**
+     * The top-level routes that name a meeting scenario: the record screen
+     * before a meeting and paused, and the result page an ended meeting opens.
+     */
+    private val MEETING_ROUTES = mapOf(
+        "record-idle" to MeetingScenario.IDLE,
+        "record-paused" to MeetingScenario.PAUSED,
+        ROUTE_RECORD_FROM_DRAFT to MeetingScenario.DRAFT,
+        ROUTE_RECORD_DRAFT to MeetingScenario.DRAFT,
         MeetingScenario.SETTLED.route to MeetingScenario.SETTLED,
         MeetingScenario.ADJUST.route to MeetingScenario.ADJUST,
+    )
+
+    /**
+     * The demo meeting as the record screen names and files it while it
+     * records — iOS `ScreenshotDemo.seedLive`: the featured recording's name,
+     * and its Renewals folder.
+     */
+    fun liveChoices(locale: Locale = Locale.getDefault()): MeetingChoices = MeetingChoices(
+        title = recordings(locale).first { it.id == FEATURED_ID }.title,
+        folder = ChosenFolder(
+            destination = SaveDestination(folderId = RENEWALS_FOLDER_ID),
+            label = t(locale, "Renewals", "續約"),
+        ),
+    )
+
+    /**
+     * The demo meeting started from the 北風 draft ([DRAFT_FULL_ID]), as a
+     * draft's 開始 loads it: the draft's name, its Renewals folder, its context
+     * and the draft itself, for the record screen's sheet.
+     */
+    fun draftChoices(locale: Locale = Locale.getDefault()): MeetingChoices {
+        val draft = drafts(locale).first { it.id == DRAFT_FULL_ID }
+        val renewals = t(locale, "Renewals", "續約")
+        return MeetingChoices(
+            title = draft.title.trim(),
+            folder = ChosenFolder(destination = SaveDestination(folderId = RENEWALS_FOLDER_ID), label = renewals),
+            meetingContext = draft.meetingContext,
+            draftId = draft.id,
+            draft = DraftSnapshot(draft, renewals),
+            // The first item already ticked, so the frames show a done item.
+            agenda = MeetingAgenda.fromDraft(draft.todos).let { agenda ->
+                agenda.firstOrNull()?.let { MeetingAgenda.toggle(agenda, it.id) } ?: agenda
+            },
+        )
+    }
+
+    /**
+     * The meeting that has just landed, as the record screen hands it to its
+     * result page: the featured recording, named on the record screen while it
+     * recorded but left without a folder (so the card offers folders, and no
+     * rename), every turn final. iOS `ScreenshotDemo.endedMeetingFixture`.
+     */
+    fun endedMeeting(locale: Locale = Locale.getDefault()): EndedMeeting = EndedMeeting(
+        recordingId = FEATURED_ID,
+        finished = MeetingState.Finished(
+            recordingId = FEATURED_ID,
+            pendingUpload = false,
+            dropped = false,
+            namedByUser = true,
+        ),
+        segments = liveScript(locale),
+        elapsedMs = 1_122_000L,
     )
 
     // ── import fixture ───────────────────────────────────────────────────────
@@ -959,6 +1629,10 @@ object DemoMode {
     }
 
     private val REPORT_ROUTES = ReportScenario.entries.associateBy { it.route }
+
+    private val RESULT_ROUTES = ResultScenario.entries.associateBy { it.route }
+
+    private val LIBRARY_ROUTES = LibraryPage.entries.filter { it.route != null }.associateBy { it.route!! }
 
     /**
      * The study as the report face of [id] shows it in a screenshot run: the
@@ -997,10 +1671,16 @@ object DemoMode {
         "share-menu" to (Screen.SHARE_MENU to Lap.SAMPLE),
     )
 
+    private val ONBOARDING_ROUTES = OnboardingScenario.entries.associateBy { it.route }
+
     private const val SCHEME = "parley"
     private const val HOST = "demo"
     private const val ROUTE_OFF = "off"
     private const val QUERY_SCENARIO = "scenario"
+    private const val ROUTE_RECORD_DRAFT = "record-draft"
+
+    /** The same meeting as [ROUTE_RECORD_DRAFT], its sheet closed: the record screen itself. */
+    private const val ROUTE_RECORD_FROM_DRAFT = "record-from-draft"
 
     /** A fixed clock, so a re-capture months later produces identical frames. */
     private const val EPOCH_MS = 1_786_498_800_000.0

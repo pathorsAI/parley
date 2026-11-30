@@ -27,8 +27,8 @@ class HandoffStringsParityTest {
     /**
      * Android key → the iOS catalogue key (which is also the English text).
      *
-     * The checklist and the sign-in page are onboarding v2 (#450) on both
-     * phones: v1's "Load sample" and the rows' detail lines are gone from each.
+     * The checklist is onboarding v2 (#450) on both phones: v1's "Load sample"
+     * and the rows' detail lines are gone from each.
      */
     private val shared = mapOf(
         "handoff_preamble" to "You are my meeting analyst. Below is the full transcript of a meeting. " +
@@ -44,32 +44,75 @@ class HandoffStringsParityTest {
         "handoff_speakers" to "Speakers: %@",
         "handoff_transcript_header" to "--- Transcript ---",
         "handoff_line" to "%1\$@: %2\$@",
-        "transcript_share_to_ai" to "Share to AI (with analysis prompt)",
-        "transcript_copy_with_prompt" to "Copy with analysis prompt",
+        // iOS #781 reworked its result page (report, filing card, guide bar) and
+        // dropped "Share to AI (with analysis prompt)", "Copy with analysis prompt",
+        // and some of the summary, filing-card and guide sentences listed here
+        // before; Android's port of that page (#785) is paired below.
         "getting_started_title" to "Do one lap, five minutes",
         "getting_started_not_now" to "Not now",
         "getting_started_recorded" to "Record your first meeting",
         "getting_started_filed" to "Put it in a folder",
         "getting_started_replayed" to "Replay: tap a line to jump",
         "getting_started_shared" to "Share it with your AI",
-        "getting_started_show_again" to "Show the getting-started list again",
         "getting_started_done" to "Done",
         "getting_started_walk_through" to "Walk through it with the sample recording",
         "getting_started_continue" to "Continue →",
         "getting_started_transcribing" to "Transcribing…",
-        // The sign-in page: the headline and the intro film (IntroStage).
-        "onboarding_headline" to "Record it. Hand it to the AI you already use.",
-        "onboarding_subline" to "Parley records in-person meetings, transcribes them live, and keeps them " +
-            "where your Mac and phone can both find them.",
-        "onboarding_sign_in_methods" to "Email and password, Google, and Apple all work.",
-        "intro_recording_now" to "Recording now",
-        "intro_caption_recording" to "Parley records both sides of the conversation.",
-        "intro_caption_transcript" to "It turns into text as you go, with who said what.",
-        "intro_caption_folder" to "Then one customer, one folder.",
-        "intro_caption_share" to "And share it with ChatGPT or Claude to analyse.",
-        "intro_point_record" to "Record and transcribe live, even from the lock screen",
-        "intro_point_folder" to "One customer, one folder, synced with your Mac",
-        "intro_point_share" to "Share to ChatGPT or Claude for analysis",
+        // The onboarding wizard (iOS #731, Android #732): the same steps and the
+        // same sentences on both phones.
+        "onboarding_title_account" to "Choose how to run Parley",
+        "onboarding_welcome" to "Welcome to Parley!",
+        "intro_caption_overview" to "Four steps, from the meeting to your AI.",
+        "intro_caption_record" to "Parley records both sides of the conversation.",
+        "intro_caption_transcript" to "It transcribes live and labels who is speaking.",
+        "intro_caption_folder" to "Afterwards, one customer, one folder.",
+        "intro_caption_mcp" to "Then hand the record to Claude or ChatGPT to analyse.",
+        "intro_caption_ready" to "Setup takes a minute.",
+        "onboarding_cloud_body" to "Sign in and use Parley's transcription and AI models, free within a " +
+            "monthly allowance, no keys needed. Claude on the web or your phone can read your recordings through " +
+            "the MCP connector.",
+        "onboarding_local_body" to "Use your own API keys or a model on your computer; your data goes only to " +
+            "the providers you choose. Local is set up in the desktop app.",
+        "onboarding_desktop_only" to "Desktop app only",
+        "onboarding_on_cloud" to "You're on Cloud",
+        "onboarding_on_cloud_body" to "Parley provides the transcription and AI, with a free monthly " +
+            "allowance. Nothing to pay yourself.",
+        "onboarding_org_checking" to "Checking your organizations…",
+        "onboarding_org_failed" to "Couldn't load your organizations. Retry, or skip for now.",
+        "onboarding_org_joined" to "You're in an organization",
+        "onboarding_org_joined_body" to "Everyone in the organization can see the recordings shared to it.",
+        "onboarding_org_invited" to "“%@” invited you to join",
+        "onboarding_org_create" to "Create an organization",
+        "onboarding_org_create_note" to "Invite members by email later in the desktop app, under Settings › " +
+            "Organizations.",
+        "onboarding_org_solo" to "Use the personal edition",
+        "onboarding_org_solo_note" to "Create or join one later in the desktop app, under Settings › " +
+            "Organizations.",
+        "onboarding_org_error" to "That didn't work. Check your connection and try again.",
+        "onboarding_org_name_missing" to "Enter a name, or choose the personal edition.",
+        "onboarding_perms_body" to "Your voice needs microphone access. Parley records the room through the " +
+            "phone's microphone.",
+        "onboarding_perms_mic" to "Microphone (your voice)",
+        "onboarding_mic_intro" to "Tap “Start test” and read the sentence below to check the microphone picks " +
+            "you up.",
+        "onboarding_mic_input" to "Microphone (input device)",
+        "onboarding_mic_prompt" to "Introduce yourself in a sentence",
+        "onboarding_mic_script" to "I'm {role} at {company}, and I use Parley to {purpose}.",
+        "onboarding_mic_blank_role" to "name / title",
+        "onboarding_mic_blank_purpose" to "what you use it for",
+        "onboarding_mic_saving" to "Adding it to your background…",
+        "onboarding_mic_saved" to "Added to your background. You can edit it in the next step.",
+        "onboarding_mic_empty" to "Didn't catch anything. Try again, or check the microphone.",
+        "onboarding_mic_failed" to "Transcription didn't work: %@",
+        "onboarding_mic_permission" to "Microphone access is off. Allow it in Settings.",
+        "onboarding_mic_sign_in" to "Sign in first.",
+        "onboarding_about_you_hint" to "e.g. I'm a designer at Acme and often talk outbound-calling deals with " +
+            "Globex.",
+        "onboarding_done_title" to "You're all set!",
+        "onboarding_done_lead" to "Get to know Parley in five minutes:",
+        "onboarding_done_body" to "Start from a sample recording for a quick tour of filing, replay and AI " +
+            "analysis.",
+        "onboarding_try_sample" to "Try the sample",
         "recording_source_sample" to "SAMPLE",
         "sample_missing" to "The sample recording is no longer in the library.",
         // The account sheet, sign-in and What's New, ported from iOS Settings
@@ -88,26 +131,17 @@ class HandoffStringsParityTest {
         "detail_no_transcript" to "This recording has no transcript.",
         "detail_load_failed_title" to "Couldn't load",
         "recording_untitled" to "Untitled recording",
-        "summary_speakers" to "Speakers",
         "summary_empty" to "No summary yet.",
         "summary_generate" to "Generate a summary with AI",
         "summary_done" to "Done",
-        "summary_go_to" to "Go to %@ in the transcript",
         "transcript_highlight" to "Highlight: %@",
         "transcript_two_x_zone" to "Playback speed",
         "transcript_two_x_hint" to "Hold for 2×",
         "transcript_search" to "Search transcript",
         // The filing card v2 (iOS #450) and the folder picker's suggested section.
-        "filing_heading" to "Suggestion",
-        "filing_skip" to "Skip suggestion",
         "filing_write_failed" to "That didn't save. Try again.",
-        "filing_was" to "Was: %@",
-        "filing_renamed" to "Renamed",
         "filing_save" to "Save",
-        "filing_choose_another" to "Choose another…",
         "filing_new_folder" to "New folder",
-        "filing_existing_folder" to "Existing folder",
-        "filing_edit_title" to "Edit the title",
         "filing_title" to "Title",
         "folder_picker_suggested" to "Suggested",
         // The folder picker's sections and its select-then-confirm header (iOS #667).
@@ -134,8 +168,6 @@ class HandoffStringsParityTest {
         "retranscribe_budget_spent" to "This recording has been re-transcribed as many times as allowed.",
         // The guided lap's guide bar and done card (iOS #450 GuideBar).
         "guide_file_title" to "1 / 3 · See what Parley did for you",
-        "guide_file_body" to "Every recording gets a name and a suggested folder when it's done. You can change the " +
-            "title or pick your own folder, then tap Save.",
         "guide_show_me" to "Show me",
         "guide_choose_folder" to "Choose a folder",
         "guide_filed" to "Filed. Every recording will get a suggestion like this.",
@@ -143,7 +175,6 @@ class HandoffStringsParityTest {
         "guide_renamed_filed_in" to "Renamed and filed in “%@”. Every recording will do this from now on.",
         "guide_replay_title" to "2 / 3 · Replay",
         "guide_replay_body" to "Tap any line and the audio jumps to that moment. Try it.",
-        "guide_open_transcript" to "Open the transcript",
         "guide_replay_confirmed" to "That's it. Search finds any word you remember.",
         "guide_share_title" to "3 / 3 · Hand it to your AI",
         "guide_share_body" to "Share it, paste it, and ask:",
@@ -157,6 +188,42 @@ class HandoffStringsParityTest {
         "guide_start_meeting" to "Start your first real meeting",
         "guide_mac_footnote" to "On a Mac, Claude Code can also read your whole recording library directly over MCP.",
         "action_close" to "Close",
+        // The result page, ported from iOS #781: its menu, header, filing row,
+        // brief sections and 後續行動 read the same on both phones.
+        "result_tab_more" to "More",
+        "result_connect_ai" to "Connect AI",
+        "result_copied" to "Copied",
+        "result_copy_summary" to "Copy Summary",
+        "result_copy_actions" to "Copy Actions",
+        "result_copy_transcript" to "Copy transcript",
+        "result_copy_notes" to "Copy Notes",
+        "result_copy_background" to "Copy Background",
+        "result_delete_title" to "Delete this recording?",
+        "result_delete_body" to "The recording, its transcript and its summary are deleted everywhere. This cannot be undone.",
+        "result_rename_speaker" to "Rename speaker",
+        "result_rename_speaker_body" to "Every line of this speaker takes the new name.",
+        "result_unassigned" to "Unassigned",
+        "result_items_count" to "%lld items",
+        "result_notes_caption" to "Notes you took in the floating window during the meeting",
+        "result_context_caption" to "Prepared before the meeting; the AI reads it with the transcript",
+        "result_play_from" to "Play from %@",
+        "result_brief_highlights" to "Highlights",
+        "result_brief_decisions" to "Decisions",
+        "result_brief_open_questions" to "Open questions",
+        "result_brief_next_agenda" to "For the next meeting",
+        "result_brief_where_landed" to "Where it landed",
+        "result_brief_pain_objections" to "Pain & objections",
+        "result_brief_unknowns" to "Still unknown",
+        "result_brief_next_steps" to "Moving it forward",
+        "result_brief_outcome" to "Outcome",
+        "result_brief_fell_short" to "Fell short",
+        "result_brief_improve" to "Do better",
+        "result_brief_key_moments" to "Key moments",
+        "result_filing_change" to "Change",
+        "result_filing_not_filed" to "Not filed yet",
+        "result_filing_file_under" to "File under",
+        "result_filing_choose" to "Choose another folder…",
+        "result_filing_new_folder" to "New folder “%@”",
     )
 
     /**

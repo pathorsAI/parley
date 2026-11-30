@@ -1,5 +1,7 @@
 package com.pathors.parley.screenshot
 
+import com.pathors.parley.kit.MeetingDraftSchedule
+import com.pathors.parley.ui.LibraryRules
 import com.pathors.parley.ui.RecordingDetailViewModel
 import java.util.Locale
 import org.junit.Assert.assertEquals
@@ -26,7 +28,8 @@ class DemoModeTest {
     fun `library is populated in both languages`() {
         listOf(en, zh).forEach { locale ->
             val recordings = DemoMode.recordings(locale)
-            assertEquals(3, recordings.size)
+            // Enough for the overview's four recent rows and a See all with more.
+            assertEquals(5, recordings.size)
             recordings.forEach { recording ->
                 assertTrue(recording.title.isNotBlank())
                 assertTrue(recording.snippet.orEmpty().isNotBlank())
@@ -54,7 +57,8 @@ class DemoModeTest {
             val meta = DemoMode.meta(DemoMode.FEATURED_ID, locale)
             assertNotNull(meta)
             requireNotNull(meta)
-            assertEquals(6, meta.segments.size)
+            // The six the live screen plays, and the rest of the meeting 評分 scores.
+            assertEquals(18, meta.segments.size)
             assertTrue(meta.analyzed)
             assertTrue(meta.segments.all { it.text.isNotBlank() && it.isFinal })
             // Two speakers, both named — the point of the transcript screenshot.
@@ -64,7 +68,7 @@ class DemoModeTest {
             val findings = RecordingDetailViewModel.readFindings(meta)
             val actions = RecordingDetailViewModel.readActionItems(meta)
             assertEquals(3, findings.size)
-            assertEquals(2, actions.size)
+            assertEquals(5, actions.size)
             assertTrue(findings.all { it.title.isNotBlank() && it.detail.isNotBlank() })
             assertTrue(findings.all { it.atMs > 0 })
             assertTrue(actions.all { it.text.isNotBlank() && !it.done })
@@ -94,6 +98,16 @@ class DemoModeTest {
     }
 
     @Test
+    fun `the four-way call has four unnamed speakers and the user marked`() {
+        listOf(en, zh).forEach { locale ->
+            val meta = requireNotNull(DemoMode.meta(DemoMode.GROUP_ID, locale))
+            assertEquals(4, meta.segments.map { meta.speakerKey(it) }.toSet().size)
+            assertTrue(meta.speakerNames.isEmpty())
+            assertEquals("mix-2", meta.selfSpeaker)
+        }
+    }
+
+    @Test
     fun `an unknown id has no fixture`() {
         assertNull(DemoMode.meta("not-a-demo-recording", en))
     }
@@ -112,6 +126,32 @@ class DemoModeTest {
             assertTrue(tail.id.endsWith("-tail"))
             assertTrue(tail.startMs > script.last().startMs)
         }
+    }
+
+    @Test
+    fun `the drafts fill both overview sections and a see-all, in both languages`() {
+        val now = 1_786_498_800_000L
+        val folderIds = DemoMode.folders(en).map { it.id }.toSet()
+        val english = DemoMode.drafts(en, now)
+        val chinese = DemoMode.drafts(zh, now)
+        assertEquals(6, english.size)
+        assertEquals(english.map { it.id }, chinese.map { it.id })
+        english.zip(chinese).forEach { (a, b) ->
+            assertTrue(a.title.isNotBlank())
+            assertNotEquals(a.title, b.title)
+            assertEquals(a.meetingContext.isBlank(), b.meetingContext.isBlank())
+            a.meetingFolderId?.let { assertTrue(it in folderIds) }
+        }
+        val split = MeetingDraftSchedule.split(english, now)
+        assertEquals(listOf(DemoMode.DRAFT_FULL_ID), split.startingSoon.map { it.id })
+        // More than the drafts section shows, so See all is there; the untimed one last.
+        assertTrue(split.later.size > LibraryRules.RECENT_COUNT)
+        assertEquals("demo-draft-meridian", split.later.last().id)
+        assertTrue(DemoMode.DRAFT_SHORT_ID in split.later.map { it.id })
+        val short = english.first { it.id == DemoMode.DRAFT_SHORT_ID }
+        assertTrue(short.meetingContext.isEmpty() && short.todos.isEmpty())
+        assertNotNull(short.meetingAt)
+        assertNotNull(short.meetingFolderId)
     }
 
     @Test
@@ -140,6 +180,23 @@ class DemoModeTest {
         }
     }
 
+    @Test
+    fun `the onboarding invitation is live and named in both languages`() {
+        val english = DemoMode.invitations(en)
+        val chinese = DemoMode.invitations(zh)
+        assertEquals(1, english.size)
+        assertEquals(english.map { it.id }, chinese.map { it.id })
+        english.zip(chinese).forEach { (a, b) ->
+            assertTrue(a.isLive())
+            assertTrue(a.organizationName.orEmpty().isNotBlank())
+            assertTrue(b.organizationName.orEmpty().isNotBlank())
+            assertNotEquals(a.organizationName, b.organizationName)
+        }
+        // A different org from the one the demo account is already in, so
+        // accepting it reads as joining something new.
+        assertFalse(english.any { it.organizationId == DemoMode.ORG_ID })
+    }
+
     /**
      * The library shows folder chips and a folder name on the cards, so the
      * fixtures must file some recordings and leave one at the root — every
@@ -147,6 +204,9 @@ class DemoModeTest {
      */
     @Test
     fun `the library has filed and unfiled recordings in live folders`() {
+        // One folder is left empty, for the empty card and its empty page.
+        assertTrue(DemoMode.recordings(en).none { it.folderId == DemoMode.EMPTY_FOLDER_ID })
+        assertTrue(DemoMode.folders(en).any { it.id == DemoMode.EMPTY_FOLDER_ID })
         val folderIds = DemoMode.folders(en).map { it.id }.toSet()
         val filed = DemoMode.recordings(en).mapNotNull { it.folderId }
         assertTrue(filed.isNotEmpty())
@@ -163,7 +223,7 @@ class DemoModeTest {
     fun `the picker folders are many, distinct, and include the library's`() {
         listOf(en, zh).forEach { locale ->
             val picker = DemoMode.pickerFolders(locale)
-            assertEquals(15, picker.size)
+            assertEquals(16, picker.size)
             assertEquals(picker.size, picker.map { it.id }.toSet().size)
             assertEquals(picker.size, picker.map { it.name }.toSet().size)
             assertTrue(picker.map { it.id }.containsAll(DemoMode.folders(locale).map { it.id }))
@@ -177,6 +237,10 @@ class DemoModeTest {
         assertTrue(shared.isNotEmpty())
         assertTrue(shared.mapNotNull { it.folderId }.all { it in orgFolderIds })
         assertTrue(DemoMode.orgRecordings("someone-else", en).isEmpty())
+        // Its own set, not the personal one shared in: switching scope has to
+        // change the page.
+        assertTrue(shared.none { org -> DemoMode.recordings(en).any { it.id == org.id } })
+        assertTrue(shared.all { DemoMode.meta(it.id, en) != null })
         assertEquals(DemoMode.ORG_ID, DemoMode.saveDestination().orgId)
         assertTrue(DemoMode.saveDestination().folderId in orgFolderIds)
     }
@@ -184,8 +248,9 @@ class DemoModeTest {
     /**
      * The `settled` and `adjust` frames: an offer worth capturing — a real name,
      * an existing folder first (so the one-tap accept files somewhere the user
-     * knows) and one new folder as the runner-up — over the clock name it
-     * replaces, in both languages.
+     * knows) and a runner-up that is one too — the shared prompt offers a new
+     * folder only when none fits — over the clock name it replaces, in both
+     * languages.
      */
     @Test
     fun `the filing suggestion files into a folder the picker knows`() {
@@ -194,7 +259,7 @@ class DemoModeTest {
             val pickerIds = DemoMode.pickerFolders(locale).map { it.id }
             assertTrue(suggestion.title.isNotBlank())
             assertTrue(suggestion.folders.first().folderId in pickerIds)
-            assertEquals("at most one new folder", 1, suggestion.folders.count { it.folderId == null })
+            assertTrue("every chip a folder the picker knows", suggestion.folders.all { it.folderId in pickerIds })
             assertTrue(suggestion.folders.all { it.reason.isNotBlank() })
             assertNotEquals(suggestion.title, DemoMode.settledTitle(locale))
         }

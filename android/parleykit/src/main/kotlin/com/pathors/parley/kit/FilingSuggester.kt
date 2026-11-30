@@ -43,15 +43,31 @@ data class FilingSuggestion(
     /** "" when the model had nothing better to propose than the current title. */
     val title: String,
     val folders: List<FilingFolderSuggestion>,
-)
+) {
+    /**
+     * What is still worth offering once the user has answered part of the
+     * question themselves — on the phone, by naming the meeting or picking its
+     * folder while it was still recording. A name they typed is never proposed
+     * over, and a folder they chose is never second-guessed; null when nothing
+     * is left. iOS `FilingSuggestion.answering(named:filed:)`.
+     */
+    fun answering(named: Boolean, filed: Boolean): FilingSuggestion? {
+        val kept = FilingSuggestion(
+            title = if (named) "" else title,
+            folders = if (filed) emptyList() else folders,
+        )
+        return kept.takeUnless { it.title.isEmpty() && it.folders.isEmpty() }
+    }
+}
 
 /**
  * The pass that runs once a recording has been transcribed: read the
  * conversation and say what the recording should be CALLED and where it should
  * be FILED. A port of iOS `ParleyKit/FilingSuggester.swift`, which is itself a
- * port of the desktop's `src/lib/ai/filing.ts`. The prompt text, the request
- * parameters and the limits all come from `shared/prompts/filing.json` via the
- * generated [FilingPrompt]; nothing prompt-shaped is defined here.
+ * port of the desktop's `src/lib/ai/filing.ts`. The user message's text and the
+ * limits come from `shared/prompts/filing.json` via the generated
+ * [FilingPrompt]; the system prompt is the cloud's (the `filing` task), so
+ * nothing prompt-shaped is defined here.
  *
  * Every door into a recording names it badly — on the phone a recording arrives
  * named after the clock — so this is usually the first honest title a recording
@@ -63,24 +79,12 @@ data class FilingSuggestion(
  * and [resolveFolders].
  */
 object FilingSuggester {
-    /**
-     * The standing instruction for [language]: the shared rules, the language
-     * the title must be written in, then the JSON shape. Every Parley client
-     * assembles exactly this from `shared/prompts/filing.json` (here via the
-     * generated [FilingPrompt]), so the phone and the Mac read the same
-     * conversation the same way and propose the same title.
-     *
-     * The desktop gets its JSON out of the provider's schema-constrained mode;
-     * the phones ask for it in words ([FilingPrompt.JSON_INSTRUCTION]) and
-     * deliberately send no OpenAI `response_format`: nobody has verified that
-     * the worker in front of the model passes it through, and a request
-     * rejected for an unknown field costs the whole pass — while a model that
-     * answers in prose costs nothing, because [parse] shrugs and the recording
-     * keeps its name. [resolveFolders] has to survive a disobedient model
-     * anyway, so the constraints are stated in the prompt and ENFORCED there.
-     */
-    fun systemPrompt(language: FilingLanguage): String =
-        FilingPrompt.RULES + language.instruction + FilingPrompt.JSON_INSTRUCTION
+    // The standing instruction (the shared rules, the language the title must
+    // be written in, the JSON shape) is not built here: Parley Cloud's `filing`
+    // task builds it from the same `shared/prompts/filing.json` the desktop
+    // reads, so every client reads the same conversation the same way. The
+    // phone sends only the user message. [resolveFolders] and [acceptTitle]
+    // still enforce the rules on whatever comes back.
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -114,8 +118,10 @@ object FilingSuggester {
         if (rendered.isEmpty()) return null
         val excerpt = capped(rendered)
 
-        val request = request(currentTitle, folders, excerpt, language, meetingContext)
-        val response = chat.chatCompletion(CloudChat.encode(request), CloudChat.Feature.MEETING)
+        val response = chat.chatCompletion(
+            AiTask.filing(language),
+            userMessage(currentTitle, folders, excerpt, meetingContext),
+        )
         val payload = CloudChat.content(response)?.let(::parse) ?: return null
 
         val resolved = resolveFolders(payload.folders, folders)
@@ -127,27 +133,6 @@ object FilingSuggester {
         if (title.isEmpty() && resolved.isEmpty()) return null
         return FilingSuggestion(title = title, folders = resolved)
     }
-
-    /** The request body, minus the transport. */
-    fun request(
-        currentTitle: String,
-        folders: List<FilingFolder>,
-        transcript: String,
-        language: FilingLanguage,
-        meetingContext: String = "",
-    ): CloudChat.Request =
-        CloudChat.Request(
-            model = FilingPrompt.MODEL,
-            temperature = FilingPrompt.TEMPERATURE,
-            maxTokens = FilingPrompt.MAX_TOKENS,
-            messages = listOf(
-                CloudChat.Message(role = "system", content = systemPrompt(language)),
-                CloudChat.Message(
-                    role = "user",
-                    content = userMessage(currentTitle, folders, transcript, meetingContext),
-                ),
-            ),
-        )
 
     /**
      * The context block, in the order every client sends it: the meeting

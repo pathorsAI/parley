@@ -95,6 +95,24 @@ Exactly what goes up, and what never does:
   what it learns goes up on the app's next sync.
 - Logs carry counts, never words. Deleting the account deletes the server copy.
 
+## Hosted AI passes do not add a row
+
+Three features send text to Parley Cloud's AI task endpoint
+(`POST /v1/ai/<task>/chat/completions`): the title and folder suggestion after
+a recording is transcribed (`filing`), the voice-typing rewrite (`polish`) and
+the onboarding mic check (`summarize_intro`). What goes up is covered by
+**User Content → Audio Data / Other User Content** above:
+
+- **Sent:** the pass's input — the transcript excerpt with the recording's
+  current title, meeting context and personal folder names (filing), the
+  dictated text (polish), or the spoken self-introduction (mic check) — plus
+  the task's settings (UI language, polish style) and, for polish, up to 30
+  personal-dictionary terms.
+- **Not sent:** any prompt. The instructions the model follows are the
+  server's; the phone carries no system prompt of its own.
+- Calls are counted per task and per day to enforce limits, which is the
+  **Usage Data → Product Interaction** row above.
+
 ## Crash reports and in-app feedback
 
 Since the feedback release the app is no longer "no telemetry" without

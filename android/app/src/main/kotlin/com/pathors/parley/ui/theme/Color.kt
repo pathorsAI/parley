@@ -84,6 +84,12 @@ object ParleyPalette {
     val LightWarning = Color(0xFFB25000)
     val DarkWarning = Color(0xFFFF9F0A)
 
+    // iOS `Theme.warningText`: a number or a line that deserves a second look
+    // on the result page's 評分 (too many fillers, talking over the room) —
+    // the desktop's amber text, not an alarm.
+    val LightWarningText = Color(0xFFE48233)
+    val DarkWarningText = Color(0xFFF4A25C)
+
     /** 12,not Material's 8 or 16: the same softer corner the iOS app rounds to. */
     const val RADIUS_DP = 12
 }
@@ -99,23 +105,28 @@ object ParleyPalette {
  *   getting-started item, and nothing louder than that.
  * @property warning a pause that is being recovered from — the live
  *   transcript reconnecting. Not a failure, so not `error`.
+ * @property warningText a reading worth a second look on 評分 (iOS
+ *   `Theme.warningText`).
  */
 @androidx.compose.runtime.Immutable
 data class ParleyExtendedColors(
     val recording: Color,
     val success: Color,
     val warning: Color,
+    val warningText: Color = warning,
 )
 
 private val LightExtendedColors = ParleyExtendedColors(
     recording = ParleyPalette.LightRecording,
     success = ParleyPalette.LightSuccess,
     warning = ParleyPalette.LightWarning,
+    warningText = ParleyPalette.LightWarningText,
 )
 private val DarkExtendedColors = ParleyExtendedColors(
     recording = ParleyPalette.DarkRecording,
     success = ParleyPalette.DarkSuccess,
     warning = ParleyPalette.DarkWarning,
+    warningText = ParleyPalette.DarkWarningText,
 )
 
 /**

@@ -19,6 +19,23 @@
         }
       }
     },
+    "%@ (them)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (them)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（對方）"
+          }
+        }
+      }
+    },
     "%lld d ago" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -36,6 +53,42 @@
         }
       }
     },
+    "%lld hr" : {
+      "comment" : "A duration in the import split confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld hr"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小時"
+          }
+        }
+      }
+    },
+    "%lld hr %lld min" : {
+      "comment" : "A duration in the import split confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld hr %lld min"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 小時 %2$lld 分"
+          }
+        }
+      }
+    },
     "%lld hr ago" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49,6 +102,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld 小時前"
+          }
+        }
+      }
+    },
+    "%lld items" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件"
+          }
+        }
+      }
+    },
+    "%lld min" : {
+      "comment" : "A duration in the import split confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分"
           }
         }
       }
@@ -100,6 +188,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已完成 %1$lld／%2$lld 項"
+          }
+        }
+      }
+    },
+    "%lld recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld recording"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld recordings"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 筆錄音"
+                }
+              }
+            }
           }
         }
       }
@@ -583,6 +706,23 @@
         }
       }
     },
+    "Add folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New folder"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增資料夾"
+          }
+        }
+      }
+    },
     "Add the Parley keyboard" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -612,6 +752,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入鍵盤"
+          }
+        }
+      }
+    },
+    "Add to folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to folder"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放進資料夾"
           }
         }
       }
@@ -701,6 +858,24 @@
         }
       }
     },
+    "Agenda" : {
+      "comment" : "Heading for a meeting draft's agenda",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agenda"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "議程"
+          }
+        }
+      }
+    },
     "All" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -714,6 +889,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部"
+          }
+        }
+      }
+    },
+    "All filed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All filed"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都歸檔好了"
+          }
+        }
+      }
+    },
+    "All recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All recordings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部錄音"
           }
         }
       }
@@ -855,23 +1064,6 @@
         }
       }
     },
-    "Asks you to confirm, then throws the audio and transcript away." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Asks you to confirm, then throws the audio and transcript away."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "會先請你確認，然後把錄音與逐字稿直接丟掉。"
-          }
-        }
-      }
-    },
     "Audio error: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -991,6 +1183,58 @@
         }
       }
     },
+    "Cancel meeting" : {
+      "comment" : "The live screen's close button: throws the meeting away after a confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消會議"
+          }
+        }
+      }
+    },
+    "Cancel this meeting?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel this meeting?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消這場會議？"
+          }
+        }
+      }
+    },
+    "Change" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "變更"
+          }
+        }
+      }
+    },
     "Checking your organizations…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1042,13 +1286,13 @@
         }
       }
     },
-    "Choose another…" : {
+    "Choose another folder…" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose another…"
+            "value" : "Choose another folder…"
           }
         },
         "zh-Hant" : {
@@ -1212,20 +1456,18 @@
         }
       }
     },
-    "Compact" : {
-      "comment" : "Accessibility value: the recording controls panel is folded to one row",
-      "extractionState" : "manual",
+    "Connect AI" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compact"
+            "value" : "Connect AI"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "精簡"
+            "value" : "連接 AI"
           }
         }
       }
@@ -1400,6 +1642,74 @@
         }
       }
     },
+    "Copy Actions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Actions"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製後續行動"
+          }
+        }
+      }
+    },
+    "Copy Background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Background"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製會議背景"
+          }
+        }
+      }
+    },
+    "Copy Notes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Notes"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製筆記"
+          }
+        }
+      }
+    },
+    "Copy Summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Summary"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製總結"
+          }
+        }
+      }
+    },
     "Copy instead" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1413,23 +1723,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "先複製"
-          }
-        }
-      }
-    },
-    "Copy to organization" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy to organization"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "副本到組織"
           }
         }
       }
@@ -1451,19 +1744,19 @@
         }
       }
     },
-    "Copy with analysis prompt" : {
+    "Copy transcript with analysis prompt" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copy with analysis prompt"
+            "value" : "Copy transcript with analysis prompt"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "複製（附分析提示）"
+            "value" : "複製逐字稿（附分析提示）"
           }
         }
       }
@@ -1757,6 +2050,23 @@
         }
       }
     },
+    "Decisions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decisions"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "決議"
+          }
+        }
+      }
+    },
     "Default save location" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2013,53 +2323,19 @@
         }
       }
     },
-    "Discard" : {
+    "Discard meeting" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discard"
+            "value" : "Discard meeting"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "捨棄"
-          }
-        }
-      }
-    },
-    "Discard recording" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard recording"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "捨棄錄音"
-          }
-        }
-      }
-    },
-    "Discard this recording?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Discard this recording?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "捨棄這次錄音？"
+            "value" : "捨棄會議"
           }
         }
       }
@@ -2093,6 +2369,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新客戶需求訪談 — 晴光實驗室"
+          }
+        }
+      }
+    },
+    "Do better" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do better"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以更好"
           }
         }
       }
@@ -2250,6 +2543,58 @@
         }
       }
     },
+    "Downloading… %lld%%" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading… %lld%%"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載中… %lld%%"
+          }
+        }
+      }
+    },
+    "Draft context" : {
+      "comment" : "Heading for the context prepared in a meeting draft",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "補充背景"
+          }
+        }
+      }
+    },
+    "Drafts are edited in Parley on the desktop." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drafts are edited in Parley on the desktop."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議草稿請在電腦版 Parley 編輯。"
+          }
+        }
+      }
+    },
     "Edit saved info" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2263,23 +2608,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "編輯常用資訊"
-          }
-        }
-      }
-    },
-    "Edit the title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit the title"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編輯標題"
           }
         }
       }
@@ -2369,19 +2697,35 @@
         }
       }
     },
-    "Every recording gets a name and a suggested folder when it's done. You can change the title or pick your own folder, then tap Save." : {
-      "extractionState" : "manual",
+    "Every line of this speaker takes the new name." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Every recording gets a name and a suggested folder when it's done. You can change the title or pick your own folder, then tap Save."
+            "value" : "Every line of this speaker takes the new name."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "錄完的會議會自動取名、建議放哪個資料夾。標題可以改，資料夾也能自己選，選好再按「儲存」。"
+            "value" : "這位講者的每一句都會換成新名字。"
+          }
+        }
+      }
+    },
+    "Every recording gets a name and a suggested folder. Tap the name to change it, or pick your own folder. Try any suggested folder above." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every recording gets a name and a suggested folder. Tap the name to change it, or pick your own folder. Try any suggested folder above."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄完的會議會自動取名，也會建議放哪個資料夾。標題點一下就能改，資料夾也能自己選。點上面任一個建議的資料夾試試。"
           }
         }
       }
@@ -2437,41 +2781,6 @@
         }
       }
     },
-    "Existing folder" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Existing folder"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "既有資料夾"
-          }
-        }
-      }
-    },
-    "Expanded" : {
-      "comment" : "Accessibility value: the recording controls panel is fully open",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expanded"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已展開"
-          }
-        }
-      }
-    },
     "FAQ" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2506,6 +2815,23 @@
         }
       }
     },
+    "Fell short" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fell short"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒做到的"
+          }
+        }
+      }
+    },
     "File" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2519,6 +2845,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "歸檔"
+          }
+        }
+      }
+    },
+    "File under" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File under"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建議放進"
           }
         }
       }
@@ -2659,19 +3002,36 @@
         }
       }
     },
-    "Folder: %@" : {
+    "Folders" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Folder: %@"
+            "value" : "Folders"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "資料夾：%@"
+            "value" : "資料夾"
+          }
+        }
+      }
+    },
+    "For the next meeting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For the next meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次會議可以談"
           }
         }
       }
@@ -2761,23 +3121,6 @@
         }
       }
     },
-    "Go to %@ in the transcript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go to %@ in the transcript"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "到逐字稿的 %@"
-          }
-        }
-      }
-    },
     "Grant" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2791,6 +3134,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "授權"
+          }
+        }
+      }
+    },
+    "Hand it to your AI" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hand it to your AI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "交給你的 AI"
           }
         }
       }
@@ -2880,19 +3240,19 @@
         }
       }
     },
-    "Highlights %lld" : {
+    "Highlights" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Highlights %lld"
+            "value" : "Highlights"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重點 %lld"
+            "value" : "重點"
           }
         }
       }
@@ -3050,6 +3410,40 @@
         }
       }
     },
+    "Imported “%@” as %lld recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported “%@” as %lld recordings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已匯入「%1$@」，分成 %2$lld 筆錄音"
+          }
+        }
+      }
+    },
+    "Imported “%@” as %lld recordings, shared to “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imported “%@” as %lld recordings, shared to “%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已匯入「%1$@」，分成 %2$lld 筆錄音並分享到「%3$@」"
+          }
+        }
+      }
+    },
     "In Keyboards → Add New Keyboard, pick Parley Voice." : {
       "localizations" : {
         "en" : {
@@ -3168,6 +3562,23 @@
         }
       }
     },
+    "It's %@, and cloud transcription takes up to 6 hours at a time. Parley will split it into %lld equal parts of about %@ each and save each as its own recording: “%@”, “%@”…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's %@, and cloud transcription takes up to 6 hours at a time. Parley will split it into %lld equal parts of about %@ each and save each as its own recording: “%@”, “%@”…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長度 %1$@，雲端轉錄一次最多 6 小時。Parley 會把它平均分成 %2$lld 段，每段約 %3$@，各存成一筆錄音：「%4$@」、「%5$@」…"
+          }
+        }
+      }
+    },
     "Join" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3215,6 +3626,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保留音檔在手機上"
+          }
+        }
+      }
+    },
+    "Keep meeting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續會議"
           }
         }
       }
@@ -3300,6 +3728,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "錄音會保存在手機上，直到上傳成功或你刪除它。"
+          }
+        }
+      }
+    },
+    "Key moments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key moments"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關鍵時刻"
           }
         }
       }
@@ -3609,6 +4054,40 @@
         }
       }
     },
+    "Long-press a personal recording and choose Share to organization to copy it here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long-press a personal recording and choose Share to organization to copy it here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在個人錄音上長按，選「分享到組織」，就會複製一份到這裡。"
+          }
+        }
+      }
+    },
+    "Long-press a recording and choose Move to… to put it here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long-press a recording and choose Move to… to put it here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在錄音上長按，選「移到…」，就能把它放進來。"
+          }
+        }
+      }
+    },
     "Lost the connection before anything could be typed. Tap the mic to try again." : {
       "localizations" : {
         "en" : {
@@ -3692,6 +4171,60 @@
         }
       }
     },
+    "Meeting draft" : {
+      "comment" : "Title of a meeting draft's read-only page",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting draft"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議草稿"
+          }
+        }
+      }
+    },
+    "Meeting drafts" : {
+      "comment" : "Library overview heading: the other meeting drafts",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting drafts"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議草稿"
+          }
+        }
+      }
+    },
+    "Meeting name" : {
+      "comment" : "Accessibility label of the live screen's title field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting name"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議名稱"
+          }
+        }
+      }
+    },
     "Meeting: %1$@ (%2$@)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3756,6 +4289,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "訊息"
+          }
+        }
+      }
+    },
+    "Microphone" : {
+      "comment" : "Fallback name of the recording input",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麥克風"
           }
         }
       }
@@ -3896,6 +4447,24 @@
         }
       }
     },
+    "Microphone: %@" : {
+      "comment" : "Accessibility label of the live screen's microphone chip; the input's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "麥克風：%@"
+          }
+        }
+      }
+    },
     "Misheard words" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3909,6 +4478,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聽錯字"
+          }
+        }
+      }
+    },
+    "Missed" : {
+      "comment" : "A meeting draft whose time slot is over",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missed"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已過期"
           }
         }
       }
@@ -3998,23 +4585,6 @@
         }
       }
     },
-    "Move to another folder" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move to another folder"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移到其他資料夾"
-          }
-        }
-      }
-    },
     "Move to folder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4028,23 +4598,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移到資料夾"
-          }
-        }
-      }
-    },
-    "Move to folder…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move to folder…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移到資料夾…"
           }
         }
       }
@@ -4117,6 +4670,23 @@
         }
       }
     },
+    "Moving it forward" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moving it forward"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推進下一步"
+          }
+        }
+      }
+    },
     "Named and filed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4168,6 +4738,23 @@
         }
       }
     },
+    "New folder “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New folder “%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增「%@」"
+          }
+        }
+      }
+    },
     "New folder…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4181,6 +4768,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新增資料夾…"
+          }
+        }
+      }
+    },
+    "New recordings that aren't in a folder yet show up here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New recordings that aren't in a folder yet show up here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新的錄音沒歸檔時會出現在這裡。"
           }
         }
       }
@@ -4236,6 +4840,23 @@
         }
       }
     },
+    "No action items." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No action items."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有後續行動項目。"
+          }
+        }
+      }
+    },
     "No audio stored for this recording" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4249,6 +4870,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這筆錄音沒有音檔"
+          }
+        }
+      }
+    },
+    "No dictations yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No dictations yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有語音輸入紀錄"
           }
         }
       }
@@ -4287,36 +4925,104 @@
         }
       }
     },
-    "No matches." : {
+    "No matching dictations" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No matches."
+            "value" : "No matching dictations"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "沒有符合的結果。"
+            "value" : "沒有符合的語音輸入"
           }
         }
       }
     },
-    "No recordings here yet." : {
+    "No matching recordings" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No recordings here yet."
+            "value" : "No matching recordings"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這裡還沒有錄音。"
+            "value" : "沒有符合的錄音"
+          }
+        }
+      }
+    },
+    "No recordings in this folder yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings in this folder yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個資料夾還沒有錄音"
+          }
+        }
+      }
+    },
+    "No recordings shared in this organization yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings shared in this organization yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個組織還沒有共享的錄音"
+          }
+        }
+      }
+    },
+    "No recordings yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有任何錄音"
+          }
+        }
+      }
+    },
+    "No recordings yet — start a meeting or import one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recordings yet — start a meeting or import one."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有錄音——開一場會議,或匯入一段錄音。"
           }
         }
       }
@@ -4334,6 +5040,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "還沒有摘要。"
+          }
+        }
+      }
+    },
+    "No time" : {
+      "comment" : "A meeting draft row's time column when the draft has no time",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No time"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未定"
+          }
+        }
+      }
+    },
+    "No time set yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No time set yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未設定會議時間"
+          }
+        }
+      }
+    },
+    "Not filed yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not filed yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒歸檔"
           }
         }
       }
@@ -4440,6 +5198,23 @@
         }
       }
     },
+    "Notes you took in the floating window during the meeting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes you took in the floating window during the meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議中在浮動視窗記的筆記"
+          }
+        }
+      }
+    },
     "Nothing is being recorded or transcribed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4524,6 +5299,23 @@
         }
       }
     },
+    "OK" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好"
+          }
+        }
+      }
+    },
     "Off" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4554,24 +5346,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 Mac 上還能讓 Claude Code 透過 MCP 直接讀整個錄音資料庫。"
-          }
-        }
-      }
-    },
-    "On a call · recording paused" : {
-      "comment" : "Live screen recording-state row while a call or another app holds the microphone",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "On a call · recording paused"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通話中 · 已暫停錄音"
           }
         }
       }
@@ -4679,19 +5453,36 @@
         }
       }
     },
-    "Open the transcript" : {
+    "Open questions" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open the transcript"
+            "value" : "Open questions"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開逐字稿"
+            "value" : "待解問題"
+          }
+        }
+      }
+    },
+    "Open replay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open replay"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開回放"
           }
         }
       }
@@ -4926,6 +5717,23 @@
         }
       }
     },
+    "Outcome" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outcome"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果"
+          }
+        }
+      }
+    },
     "Owner" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4939,6 +5747,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "擁有者"
+          }
+        }
+      }
+    },
+    "Pain & objections" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pain & objections"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對方痛點與疑慮"
           }
         }
       }
@@ -5181,6 +6006,59 @@
         }
       }
     },
+    "Part %lld of %lld" : {
+      "comment" : "Import progress while a long file is uploaded in parts",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part %lld of %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld/%2$lld 段"
+          }
+        }
+      }
+    },
+    "Part %lld of %lld failed: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part %lld of %lld failed: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld/%2$lld 段失敗：%3$@"
+          }
+        }
+      }
+    },
+    "Past start time" : {
+      "comment" : "A meeting draft whose start time has passed but whose slot has not ended",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past start time"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已過開始時間"
+          }
+        }
+      }
+    },
     "Pause" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5198,36 +6076,20 @@
         }
       }
     },
-    "Pause recording" : {
+    "Paused" : {
+      "comment" : "Follows the elapsed time on the live screen's recording clock",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pause recording"
+            "value" : "Paused"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暫停錄音"
-          }
-        }
-      }
-    },
-    "Paused · nothing is being recorded" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paused · nothing is being recorded"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已暫停 · 目前沒有在錄音"
+            "value" : "已暫停"
           }
         }
       }
@@ -5296,6 +6158,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放"
+          }
+        }
+      }
+    },
+    "Play from %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play from %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從 %@ 播放"
           }
         }
       }
@@ -5458,6 +6337,23 @@
         }
       }
     },
+    "Prepared before the meeting; the AI reads it with the transcript" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepared before the meeting; the AI reads it with the transcript"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議前準備的背景，AI 分析時會一起讀"
+          }
+        }
+      }
+    },
     "Preparing…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5515,13 +6411,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Put it in a folder"
+            "value" : "Move to folder"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "放進一個資料夾"
+            "value" : "放進資料夾"
           }
         }
       }
@@ -5556,6 +6452,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "回答時引用逐字稿原句並標時間。"
+          }
+        }
+      }
+    },
+    "Re-run onboarding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Re-run onboarding"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新執行引導設定"
           }
         }
       }
@@ -5641,6 +6554,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在讀取音訊檔…"
+          }
+        }
+      }
+    },
+    "Recent recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent recordings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近錄音"
           }
         }
       }
@@ -6040,6 +6970,23 @@
         }
       }
     },
+    "Rename failed: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename failed: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新命名失敗：%@"
+          }
+        }
+      }
+    },
     "Rename folder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6057,19 +7004,18 @@
         }
       }
     },
-    "Renamed" : {
-      "extractionState" : "manual",
+    "Rename speaker" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Renamed"
+            "value" : "Rename speaker"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已改名"
+            "value" : "更改講者名稱"
           }
         }
       }
@@ -6261,37 +7207,20 @@
         }
       }
     },
-    "Resize controls" : {
-      "comment" : "Accessibility label for the grabber that resizes the recording controls panel",
+    "Resume" : {
+      "comment" : "Resumes a paused meeting",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resize controls"
+            "value" : "Resume"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "調整控制區高度"
-          }
-        }
-      }
-    },
-    "Resume recording" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume recording"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "繼續錄音"
+            "value" : "繼續"
           }
         }
       }
@@ -6568,6 +7497,23 @@
         }
       }
     },
+    "See all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部"
+          }
+        }
+      }
+    },
     "Send" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6804,23 +7750,6 @@
         }
       }
     },
-    "Share or copy transcript" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share or copy transcript"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享或複製逐字稿"
-          }
-        }
-      }
-    },
     "Share to AI" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6834,23 +7763,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享給 AI"
-          }
-        }
-      }
-    },
-    "Share to AI (with analysis prompt)" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share to AI (with analysis prompt)"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享給 AI（附分析提示）"
           }
         }
       }
@@ -6955,23 +7867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "看潤飾後"
-          }
-        }
-      }
-    },
-    "Show the getting-started list again" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show the getting-started list again"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再顯示起步清單"
           }
         }
       }
@@ -7248,23 +8143,6 @@
         }
       }
     },
-    "Skip suggestion" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip suggestion"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不用建議"
-          }
-        }
-      }
-    },
     "Something else" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7316,23 +8194,6 @@
         }
       }
     },
-    "Speakers" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speakers"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "講者"
-          }
-        }
-      }
-    },
     "Speakers: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7346,6 +8207,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "說話者：%@"
+          }
+        }
+      }
+    },
+    "Start" : {
+      "comment" : "A meeting draft's button on the Library: start recording this meeting",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始"
           }
         }
       }
@@ -7398,6 +8277,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始語音輸入"
+          }
+        }
+      }
+    },
+    "Start a meeting or import a recording, and each one lines up here by date." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a meeting or import a recording, and each one lines up here by date."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開一場會議或匯入一段錄音，之後每一場都會依日期排在這裡。"
           }
         }
       }
@@ -7521,6 +8417,24 @@
         }
       }
     },
+    "Starting soon" : {
+      "comment" : "Library overview heading: meeting drafts starting within the hour or under way",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting soon"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即將開始的會議"
+          }
+        }
+      }
+    },
     "Starting…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7555,6 +8469,23 @@
         }
       }
     },
+    "Still unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still unknown"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還不知道的事"
+          }
+        }
+      }
+    },
     "Stop recording" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7579,23 +8510,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suggested"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "建議"
-          }
-        }
-      }
-    },
-    "Suggestion" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suggestion"
           }
         },
         "zh-Hant" : {
@@ -7858,6 +8772,22 @@
         }
       }
     },
+    "Tap to rename the speaker" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to rename the speaker"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下可以改講者名稱"
+          }
+        }
+      }
+    },
     "Tap “Start test” and read the sentence below to check the microphone picks you up." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8041,23 +8971,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "會一起附上 App 版本、裝置與最近的錯誤紀錄，不含錄音或逐字稿。"
-          }
-        }
-      }
-    },
-    "The audio and transcript are thrown away. Nothing is saved or uploaded." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The audio and transcript are thrown away. Nothing is saved or uploaded."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "錄音與逐字稿會直接丟掉，不會儲存或上傳。"
           }
         }
       }
@@ -8284,6 +9197,23 @@
         }
       }
     },
+    "The transcript and recording will be discarded — nothing is saved and no analysis runs. This cannot be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transcript and recording will be discarded — nothing is saved and no analysis runs. This cannot be undone."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逐字稿與錄音將直接捨棄——不會存檔、也不會產生分析報告。此動作無法復原。"
+          }
+        }
+      }
+    },
     "The transcript stops at %@. The rest wasn't transcribed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8314,6 +9244,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "整段錄音會從頭重新轉錄一次，新的逐字稿回來後會取代你現在看到的這一份。這會用掉帳戶的轉錄時數，和錄一場新會議一樣。"
+          }
+        }
+      }
+    },
+    "Them" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Them"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對方"
           }
         }
       }
@@ -8433,6 +9380,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這看起來不像 Email 地址，仍可儲存。"
+          }
+        }
+      }
+    },
+    "This file is long, so it will be uploaded in %lld parts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file is long, so it will be uploaded in %lld parts"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案比較長，會分成 %lld 段上傳"
           }
         }
       }
@@ -8641,6 +9605,23 @@
         }
       }
     },
+    "Transcription dropped — reconnecting… The recording is still running. What's said during a short drop catches up in the transcript; a longer gap is kept in the recording but won't appear in the live transcript." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcription dropped — reconnecting… The recording is still running. What's said during a short drop catches up in the transcript; a longer gap is kept in the recording but won't appear in the live transcript."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轉錄連線中斷，正在重新連線…錄音仍在進行。短暫中斷時說的話會補進逐字稿；斷線較久的部分仍完整保留在錄音裡，只是不會出現在即時逐字稿。"
+          }
+        }
+      }
+    },
     "Transcription hours" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8675,6 +9656,40 @@
         }
       }
     },
+    "Try another keyword, or clear the search to go back to folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try another keyword, or clear the search to go back to folders."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換個關鍵字，或清除搜尋回到資料夾。"
+          }
+        }
+      }
+    },
+    "Try another keyword, or clear the search." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try another keyword, or clear the search."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換個關鍵字，或清除搜尋。"
+          }
+        }
+      }
+    },
     "Try the sample" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8688,6 +9703,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "體驗範例"
+          }
+        }
+      }
+    },
+    "Turn it on in Settings › Voice typing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn it on in Settings › Voice typing."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可到「設定 › 語音輸入」開啟。"
           }
         }
       }
@@ -8725,6 +9757,22 @@
         }
       }
     },
+    "Unassigned" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unassigned"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未指定"
+          }
+        }
+      }
+    },
     "Unfiled" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8742,6 +9790,24 @@
         }
       }
     },
+    "Untitled meeting" : {
+      "comment" : "Placeholder of the live screen's title field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untitled meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命名的會議"
+          }
+        }
+      }
+    },
     "Untitled recording" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8755,6 +9821,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未命名錄音"
+          }
+        }
+      }
+    },
+    "Upload in %lld parts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload in %lld parts"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分成 %lld 段上傳"
           }
         }
       }
@@ -8789,6 +9872,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上傳中…"
+          }
+        }
+      }
+    },
+    "Us" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Us"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我們"
           }
         }
       }
@@ -8844,6 +9944,23 @@
         }
       }
     },
+    "Use the sample" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the sample"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用範例錄音"
+          }
+        }
+      }
+    },
     "Use your own API keys or a model on your computer; your data goes only to the providers you choose. Local is set up in the desktop app." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8895,19 +10012,18 @@
         }
       }
     },
-    "View" : {
-      "extractionState" : "manual",
+    "View meeting draft" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "View"
+            "value" : "View meeting draft"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "檢視"
+            "value" : "查看會議草稿"
           }
         }
       }
@@ -8980,19 +10096,19 @@
         }
       }
     },
-    "Voice typing history is off. Turn it on in Settings › Voice typing." : {
+    "Voice typing history is off" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voice typing history is off. Turn it on in Settings › Voice typing."
+            "value" : "Voice typing history is off"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音輸入紀錄已關閉。可到「設定 › 語音輸入」開啟。"
+            "value" : "語音輸入紀錄已關閉"
           }
         }
       }
@@ -9061,23 +10177,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用範例錄音走一遍"
-          }
-        }
-      }
-    },
-    "Was: %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was: %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原本：%@"
           }
         }
       }
@@ -9248,6 +10347,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聽寫完馬上改字，Parley 會記下來。同一個改法看到兩次才會真的採用，這樣臨時改個念頭就不會變成規則。往左滑掉某一列就是叫它忘掉。"
+          }
+        }
+      }
+    },
+    "Where it landed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where it landed"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前進度"
           }
         }
       }
@@ -9608,6 +10724,788 @@
         }
       }
     },
+    "delivery.card.fillers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fillers"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贅字"
+          }
+        }
+      }
+    },
+    "delivery.card.talkRatio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Talk share"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "發言占比"
+          }
+        }
+      }
+    },
+    "delivery.card.tone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tone"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語氣"
+          }
+        }
+      }
+    },
+    "delivery.card.tone.advisory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inferred from transcript — advisory"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由逐字稿判讀，僅供參考"
+          }
+        }
+      }
+    },
+    "delivery.chart.fillers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your most frequent fillers"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最常出現的口頭禪"
+          }
+        }
+      }
+    },
+    "delivery.chart.fillers.ai" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI read: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 判讀：%@"
+          }
+        }
+      }
+    },
+    "delivery.chart.fillers.none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No filler sounds or words caught in this one."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場沒有抓到口頭禪或贅字。"
+          }
+        }
+      }
+    },
+    "delivery.chart.pace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pace over the meeting (per min)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整場語速變化（字/分）"
+          }
+        }
+      }
+    },
+    "delivery.chart.pace.avg" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "avg %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平均 %@"
+          }
+        }
+      }
+    },
+    "delivery.chart.pace.fastest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fastest %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最快 %@"
+          }
+        }
+      }
+    },
+    "delivery.chart.pace.slowest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slowest %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最慢 %@"
+          }
+        }
+      }
+    },
+    "delivery.chart.pauses" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where you paused (taller = longer)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停頓分布（線越高停越久）"
+          }
+        }
+      }
+    },
+    "delivery.chart.pauses.longest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longest %@s"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最長一次 %@ 秒"
+          }
+        }
+      }
+    },
+    "delivery.chart.repeats" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeated words"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重複的詞"
+          }
+        }
+      }
+    },
+    "delivery.chart.repeats.none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No words repeated back to back."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這場沒有連續重複的詞。"
+          }
+        }
+      }
+    },
+    "delivery.filler.frequent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frequent"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偏多"
+          }
+        }
+      }
+    },
+    "delivery.filler.ok" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fine"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "適中"
+          }
+        }
+      }
+    },
+    "delivery.group.habits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech habits"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語言習慣"
+          }
+        }
+      }
+    },
+    "delivery.group.habits.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filler sounds and words, and the ones you used most"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "口頭禪、贅字，以及最常出現的詞"
+          }
+        }
+      }
+    },
+    "delivery.group.pace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pace and pauses"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語速與停頓"
+          }
+        }
+      }
+    },
+    "delivery.group.pace.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How fast you spoke, where you paused and for how long"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "說得多快、在哪裡停、停多久"
+          }
+        }
+      }
+    },
+    "delivery.group.tone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tone and overall delivery"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語氣與整體表達"
+          }
+        }
+      }
+    },
+    "delivery.group.tone.desc" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tone and overall impression the AI read from the transcript"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 從逐字稿讀出的語氣與整體印象"
+          }
+        }
+      }
+    },
+    "delivery.kpi.avgSec" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@s on average"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平均 %@ 秒"
+          }
+        }
+      }
+    },
+    "delivery.kpi.fillers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fillers"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "口頭禪與贅字"
+          }
+        }
+      }
+    },
+    "delivery.kpi.pace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Average pace"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平均語速"
+          }
+        }
+      }
+    },
+    "delivery.kpi.pace.fromText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the transcript"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由逐字稿計算"
+          }
+        }
+      }
+    },
+    "delivery.kpi.pauses" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pauses"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停頓"
+          }
+        }
+      }
+    },
+    "delivery.kpi.perMin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ per min"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每分鐘 %@ 次"
+          }
+        }
+      }
+    },
+    "delivery.speaker.aria" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which speaker to show"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要看哪一位講者"
+          }
+        }
+      }
+    },
+    "delivery.speaker.markMe" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as me"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標記為我"
+          }
+        }
+      }
+    },
+    "delivery.speaker.me" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Me"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我"
+          }
+        }
+      }
+    },
+    "delivery.speaker.unmark" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unmark"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消標記"
+          }
+        }
+      }
+    },
+    "delivery.talk.balanced" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Balanced"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "均衡"
+          }
+        }
+      }
+    },
+    "delivery.talk.high" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偏高"
+          }
+        }
+      }
+    },
+    "delivery.talk.low" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偏少"
+          }
+        }
+      }
+    },
+    "delivery.tone.aggressive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggressive"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "過於強勢"
+          }
+        }
+      }
+    },
+    "delivery.tone.desktop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tone read appears once this meeting is analyzed on the desktop."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語氣分析會在電腦版分析這場會議後出現。"
+          }
+        }
+      }
+    },
+    "delivery.tone.firm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firm"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "堅定"
+          }
+        }
+      }
+    },
+    "delivery.tone.neutral" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neutral"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中性"
+          }
+        }
+      }
+    },
+    "delivery.tone.others" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The tone read covers only your own speech."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語氣分析只判讀你自己的發言。"
+          }
+        }
+      }
+    },
+    "delivery.tone.rude" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rude"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失禮"
+          }
+        }
+      }
+    },
+    "delivery.tone.sharp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sharp"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偏銳利"
+          }
+        }
+      }
+    },
+    "delivery.tone.warm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warm"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "親和"
+          }
+        }
+      }
+    },
+    "delivery.unit.sylPerMin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "syll/min"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字/分"
+          }
+        }
+      }
+    },
+    "delivery.unit.times" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "×"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次"
+          }
+        }
+      }
+    },
     "e.g. I'm a designer at Acme and often talk outbound-calling deals with Globex." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9676,6 +11574,75 @@
         }
       }
     },
+    "in %lld days" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "in %lld day"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "in %lld days"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 天後"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "in %lld hr" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in %lld hr"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小時後"
+          }
+        }
+      }
+    },
+    "in %lld min" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in %lld min"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分鐘後"
+          }
+        }
+      }
+    },
     "just now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9740,6 +11707,125 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "or"
+          }
+        }
+      }
+    },
+    "result.filing.notNow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not now"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先不歸檔"
+          }
+        }
+      }
+    },
+    "result.tab.actions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "後續行動"
+          }
+        }
+      }
+    },
+    "result.tab.context" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議背景"
+          }
+        }
+      }
+    },
+    "result.tab.delivery" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delivery"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "評分"
+          }
+        }
+      }
+    },
+    "result.tab.notes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "筆記"
+          }
+        }
+      }
+    },
+    "result.tab.replay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replay"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回放"
+          }
+        }
+      }
+    },
+    "result.tab.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summary"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "總結"
           }
         }
       }

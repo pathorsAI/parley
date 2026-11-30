@@ -76,6 +76,10 @@ All methods are `suspend` and throw `CloudException` on a non-2xx response.
 | `recordingMeta(id): RecordingMeta` | `GET /recordings/{id}/meta` |
 | `downloadAudio(id, destination: File)` | `GET /recordings/{id}/audio`, streamed to disk via a `.part` file |
 | `uploadAudio(id, ogg: File)` | `PUT /recordings/{id}/audio`, `Content-Type: audio/ogg`, raw file body |
+| `startAudioMultipart(id)` | `POST /recordings/{id}/audio/multipart` → `{ uploadId, partSize }`; used by `MeetingUploader` instead of the single PUT for audio over 64 MiB (the edge refuses bodies over 100 MB) |
+| `uploadAudioPart(id, uploadId, partNumber, file, offset, length)` | `PUT /recordings/{id}/audio/multipart/{uploadId}/{partNumber}`, a 32 MiB range of the file streamed from disk with `Content-Length` → `{ partNumber, etag }`; 408 retry the part, 404 `no_such_upload` start over |
+| `completeAudioMultipart(id, uploadId, parts)` | `POST /recordings/{id}/audio/multipart/{uploadId}/complete` with `{ parts: [{ partNumber, etag }] }` → `{ ok, size }`; 400 `invalid_parts` |
+| `abortAudioMultipart(id, uploadId)` | `DELETE /recordings/{id}/audio/multipart/{uploadId}` |
 | `pushRecording(id, summary, meta): Double?` | `POST /recordings/{id}` `{summary, meta}` → server `updatedAt` |
 | `deleteRecording(id)` | `DELETE /recordings/{id}` |
 | `refileRecording(id, folderId, summary?)` | `GET /recordings/{id}/meta`, then `POST /recordings/{id}` with the fresh meta and summary carrying the new `folderId` — an explicit `null` in **both** halves to un-file; `updatedAt` never echoed back |
@@ -83,6 +87,9 @@ All methods are `suspend` and throw `CloudException` on a non-2xx response.
 | `listFolders(): List<CloudFolder>` | `GET /folders` → `{ folders }` (filter `orgId == null` for the personal ones) |
 | `createFolder(name, id?, createdAtMs?): CloudFolder` | `POST /folders` `{id, name, createdAt}` — the id is a client-minted lowercase UUID, so a retry re-syncs the same folder; a `{ folder }` response is used when present |
 | `myOrgs(): List<CloudOrg>` | `GET /orgs/mine` → bare array, each with the caller's `role` (`owner` / `admin` / `member`); a non-array reads as none |
+| `createOrg(name): CloudOrg` | `POST /auth/organization/create` `{name, slug}` — name trimmed, slug from `OrgSlug.make` (ASCII words, hyphenated, ≤ 32 chars, `org` when none, plus a 6-char random suffix); the caller becomes owner |
+| `myInvitations(now = Instant.now()): List<CloudInvitation>` | `GET /auth/organization/list-user-invitations` → bare array or `{ invitations }`; only `pending` ones not expired at `now` are returned; `expiresAt` read as ISO string or epoch ms; any other shape reads as none |
+| `acceptInvitation(id)` | `POST /auth/organization/accept-invitation` `{invitationId}`; the response is not read — re-list `myOrgs()` |
 | `orgRecordings(orgId)` | `GET /orgs/{orgId}/recordings` → `{ recordings }` |
 | `orgRecordingMeta(orgId, id)` | `GET /orgs/{orgId}/recordings/{id}/meta` |
 | `orgFolders(orgId)` | `GET /orgs/{orgId}/folders` → `{ folders }` |
@@ -100,8 +107,9 @@ device. `MeetingUploader` already does this; hand-rolled push paths must too.
 re-push; an org folder move is the dedicated `PATCH`; "share to organization" is
 `shareRecording`; "move to organization" is `shareRecording` *then*
 `deleteRecording`, never the other order, so a failure half-way leaves the
-original. Creating and managing organizations, and renaming or deleting folders,
-are not in this client.
+original. Creating an organization and joining one by invitation are here for
+onboarding; managing an organization (inviting, roles, renaming, deleting) is
+not in this client.
 
 ### Deleting the account
 
@@ -154,14 +162,63 @@ build that made them. It is added by one OkHttp interceptor
 own client; the value is set once in `Application.onCreate`. No call site sets
 it, so none can forget it.
 
+### Hosted AI: the task endpoint
+
+Every hosted LLM call is one Parley Cloud **task**:
+`POST v1/ai/<taskId>/chat/completions`. The cloud is not a generic completion
+API: it builds the system prompt, the output schema, the model lane and the
+limits itself from the task registry (`shared/ai-tasks/tasks.generated.json`,
+generated from the desktop's prompt builders), so **the prompts live on the
+server, not in the app**. The phone sends only the feature's input and a
+descriptor of which prompt variant it wants:
+
+```json
+{
+  "model": "parley-smart",
+  "messages": [{ "role": "user", "content": "<the stage's user message>" }],
+  "parley_task": { "version": 1, "params": { "lens": "decision", "mode": "replay", "language": "en" }, "slots": {} }
+}
+```
+
+`model` is ignored by the server (it names the lane for logs); there is no
+system message, no `temperature`, no `max_tokens`, no `response_format`. The
+descriptor is `kit/AiTask` — built only through its factories, one per task —
+and `kit/CloudChat.requestBody` writes the body; `CloudClient.chatCompletion`
+(and `studyChat`, the long-read-timeout variant for the study stages) is only
+the transport.
+
+| Phone pass | Task | Params | Slots |
+|---|---|---|---|
+| Study: meeting kind | `meeting_kind` | — | — |
+| Study: findings | `timeline` | `lens`, `mode=replay`, `language` | — |
+| Study: action items | `action_items` | `lens`, `language` | — |
+| Study: brief | `report` | `lens`, `language` | — |
+| Study: delivery | `delivery` | `mode=post`, `language` | — |
+| Filing suggestion | `filing` | `language` | — |
+| Dictation cleanup | `polish` | `style=tidy` | `terms` (protected words, ≤ 30) |
+| Onboarding mic check | `summarize_intro` | `language` | — |
+
+`lens` is `AnalysisLens.wire` (`decision` / `opportunity` / `adversarial`);
+`language` is `zh-TW` for a Traditional Chinese UI, else `en`.
+`AiTaskContractTest` checks every combination the factories can produce
+against the registry: the task exists at that version and is not retired, the
+feature matches, the params form an existing variant, the lane matches, and
+every slot is declared.
+
+The task API's own refusals arrive as a `CloudException` with that `code`:
+404 `unknown_task`, 410 `task_version_retired`, 400 `invalid_task_params`,
+413 `payload_too_large`, 429 `task_daily_limit`. None is retried — `ChatGate`
+retries a 429 only when it is not `task_daily_limit` — and each lands where any
+other failure does: a study stage fails as `SERVER`, the filing pass, the
+cleanup and the mic check keep what the user already has.
+
 ### `X-Parley-Feature`
 
-Every `POST v1/chat/completions` also carries `X-Parley-Feature`, the product
-feature the call bills to (`kit/CloudChat.Feature`), so the cloud can attribute
-LLM credit usage per feature: the dictation cleanup sends `voice_typing`, the
-filing pass and the study stages `meeting`, the brief `report`. The pass picks
-the value and hands it to `ChatCompletions.chatCompletion`; `CloudClient` puts
-it on the wire.
+Every task call also carries `X-Parley-Feature`, the product feature it bills
+to (the task's registry `feature`, `AiTask.feature`), so the cloud can
+attribute LLM credit usage per feature: the dictation cleanup sends
+`voice_typing`, the filing pass, the mic check and the study stages `meeting`,
+the brief `report`. `CloudClient` puts it on the wire.
 
 ### Problem reports
 
@@ -316,8 +373,12 @@ as a history entry, so the key names are load-bearing.
   "meetingFloor": "",
   "audio": "audio.ogg",
   "analyzed": false,         // the findings/action-items pipeline has not run
-  "folderId": "…"            // on upload, written ONLY when set — absent means the personal root.
+  "folderId": "…",           // on upload, written ONLY when set — absent means the personal root.
                              // A re-file writes it always, null to un-file (RecordingMeta.withFolderId).
+  "agenda": [                // ONLY for a meeting started from a meeting draft with an agenda
+    { "id": "…", "text": "…", "done": true, "doneBy": "user" }
+                             // desktop TodoItem: doneBy / doneAtMs / aiDismissed only when set
+  ]
 }
 ```
 

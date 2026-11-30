@@ -105,7 +105,7 @@ class FilingSuggestionModelTest {
                     path == "/recordings/$RECORDING/meta" -> ok(stored.toString())
                     path == "/folders" && request.method == "GET" -> ok(FOLDERS_JSON)
                     path == "/folders" -> ok("{}")
-                    path == "/v1/chat/completions" -> {
+                    path == "/v1/ai/filing/chat/completions" -> {
                         chats += CloudJson.parseToJsonElement(request.body.readUtf8()).jsonObject
                         duringChat()
                         ok(chatResponse(answer))
@@ -317,9 +317,10 @@ class FilingSuggestionModelTest {
         offer()
 
         val messages = chats.single().getValue("messages") as JsonArray
-        val system = messages[0].jsonObject.getValue("content").jsonPrimitive.content
-        val user = messages[1].jsonObject.getValue("content").jsonPrimitive.content
-        assertEquals(FilingSuggester.systemPrompt(FilingLanguage.ZH_TW), system)
+        assertEquals("only the user message travels", 1, messages.size)
+        val user = messages[0].jsonObject.getValue("content").jsonPrimitive.content
+        val params = chats.single().getValue("parley_task").jsonObject.getValue("params").jsonObject
+        assertEquals("the UI language picks the cloud's prompt", "zh-TW", params.getValue("language").jsonPrimitive.content)
         assertEquals(
             "Meeting context: Renewal with Acme\n\n" +
                 "The recording is currently called: $CLOCK_TITLE\n\n" +
@@ -327,7 +328,7 @@ class FilingSuggestionModelTest {
                 "Transcript:\n[1:05] [Jack] Stored line.\n[1:10] [Speaker 2] Nobody named me.",
             user,
         )
-        assertEquals(FilingPrompt.MODEL, chats.single().getValue("model").jsonPrimitive.content)
+        assertEquals("parley-fast", chats.single().getValue("model").jsonPrimitive.content)
     }
 
     @Test
@@ -691,6 +692,60 @@ class FilingSuggestionModelTest {
         }
     }
 
+    // ── named or filed on the record screen ──────────────────────────────────
+
+    /**
+     * Named while recording: the model is still asked for a folder, and what is
+     * persisted carries no title for any device to offer later. iOS
+     * `FilingPassTests.testANamedRecordingPersistsNoTitle`.
+     */
+    @Test
+    fun `a named recording is offered folders only, and persists no title`() {
+        assertTrue(model.claim(RECORDING, skip = null))
+        runBlocking { model.run(RECORDING, spoken, named = true) }
+
+        assertEquals(FilingPhase.OFFERING, state.phase)
+        assertEquals("", state.suggestion?.title)
+        assertEquals(listOf(ACME_ID), state.proposedFolders.mapNotNull { it.folderId })
+        val meta = lastMeta()
+        assertTrue(meta.filingSuggested)
+        assertEquals("", meta.filingSuggestion?.title)
+        assertEquals(CLOCK_TITLE, meta.title)
+    }
+
+    @Test
+    fun `a filed recording is offered a name only`() {
+        assertTrue(model.claim(RECORDING, skip = null))
+        runBlocking { model.run(RECORDING, spoken, filed = true) }
+
+        assertEquals(FilingPhase.OFFERING, state.phase)
+        assertEquals(RENEWAL, state.proposedTitle)
+        assertTrue(state.proposedFolders.isEmpty())
+        assertTrue(lastMeta().filingSuggestion?.folders.orEmpty().isEmpty())
+    }
+
+    /** Named and filed while recording: nothing left to ask, so nothing is. */
+    @Test
+    fun `a named and filed recording asks nothing`() {
+        assertTrue(model.claim(RECORDING, skip = null))
+        runBlocking { model.run(RECORDING, spoken, named = true, filed = true) }
+
+        assertEquals(FilingPhase.SETTLED, state.phase)
+        assertTrue("not even the meta is read", paths.isEmpty())
+    }
+
+    /** The only half left was the one answered: the pass is spent, nothing offered. */
+    @Test
+    fun `a pass with nothing left after the answered half still marks the recording`() {
+        answer = """{"title":"Acme renewal terms","folders":[]}"""
+        assertTrue(model.claim(RECORDING, skip = null))
+        runBlocking { model.run(RECORDING, spoken, named = true) }
+
+        assertEquals(FilingPhase.SETTLED, state.phase)
+        assertTrue(lastMeta().filingSuggested)
+        assertNull(lastMeta().filingSuggestion)
+    }
+
     private companion object {
         const val PENDING = "filingSuggestion"
         const val PENDING_JSON = """{"title":"Acme renewal terms","folders":[""" +
@@ -703,7 +758,7 @@ class FilingSuggestionModelTest {
         const val ACME = "Acme Corp"
         const val ACME_ID = "f-acme"
         const val FOLDER_ID = "folderId"
-        const val CHAT = "POST /v1/chat/completions"
+        const val CHAT = "POST /v1/ai/filing/chat/completions"
         const val CREATE_FOLDER = "POST /folders"
         const val OTHER_ID = "f-other"
         const val FOLDERS_JSON = """{"folders":[{"id":"f-acme","name":"Acme Corp"},{"id":"f-shared","name":"Sales","orgId":"org-1"}]}"""

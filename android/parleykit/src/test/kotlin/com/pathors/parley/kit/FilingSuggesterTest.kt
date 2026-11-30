@@ -354,36 +354,7 @@ class FilingSuggesterTest {
         assertEquals(short, FilingSuggester.capped(short))
     }
 
-    // ── the prompt and the request ───────────────────────────────────────────
-
-    /**
-     * The desktop and the phones file the same person's recordings into the same
-     * registry, so the rules travel verbatim.
-     */
-    @Test
-    fun `the prompt carries the desktop's filing rules`() {
-        val prompt = FilingSuggester.systemPrompt(FilingLanguage.EN)
-        assertTrue(prompt.startsWith("Given a finished meeting transcript, decide what the recording"))
-        assertTrue(prompt.contains("No date and no time."))
-        assertTrue(prompt.contains("Copy an existing folder's name EXACTLY"))
-        assertTrue(prompt.contains("AT MOST ONE candidate"))
-        assertTrue(prompt.contains("2-3 candidates ordered best-first"))
-        assertTrue(prompt.contains("it is shown as a tooltip, not read as prose.\n\nWrite the title and every reason in English"))
-        assertTrue(prompt.endsWith(FilingPrompt.JSON_INSTRUCTION))
-    }
-
-    /** The title follows the app's language, not the language spoken. */
-    @Test
-    fun `the system prompt is rules, then the language, then the JSON shape`() {
-        assertEquals(
-            FilingPrompt.RULES + FilingPrompt.LANGUAGE_INSTRUCTION_ZH_TW + FilingPrompt.JSON_INSTRUCTION,
-            FilingSuggester.systemPrompt(FilingLanguage.ZH_TW),
-        )
-        assertEquals(
-            FilingPrompt.RULES + FilingPrompt.LANGUAGE_INSTRUCTION_EN + FilingPrompt.JSON_INSTRUCTION,
-            FilingSuggester.systemPrompt(FilingLanguage.EN),
-        )
-    }
+    // ── the request ──────────────────────────────────────────────────────────
 
     @Test
     fun `the UI language tag picks the title language`() {
@@ -393,13 +364,6 @@ class FilingSuggesterTest {
         listOf("en", "en-US", "zh-CN", "zh-Hans", "zh-Hans-TW", "zh", "ja-JP", "").forEach {
             assertEquals(it, FilingLanguage.EN, FilingLanguage.forTag(it))
         }
-    }
-
-    @Test
-    fun `the prompt asks for JSON in words`() {
-        val prompt = FilingSuggester.systemPrompt(FilingLanguage.EN)
-        assertTrue(prompt.contains("\"isNew\": boolean"))
-        assertTrue(prompt.contains("no code fences"))
     }
 
     @Test
@@ -453,34 +417,37 @@ class FilingSuggesterTest {
         )
     }
 
-    @Test
-    fun `the request uses the fast model and no response format`() {
-        val body = CloudChat.encode(FilingSuggester.request(CLOCK_TITLE, folders, HELLO_LINE, FilingLanguage.EN))
-        val obj = Json.parseToJsonElement(body) as JsonObject
-        assertEquals("parley-fast", obj["model"]?.jsonPrimitive?.content)
-        assertEquals("snake_case, as the OpenAI shape wants", 512, obj["max_tokens"]?.jsonPrimitive?.int)
-        assertNull("unverified against the worker; a rejected request costs the whole pass", obj["response_format"])
-        assertEquals(FilingPrompt.TEMPERATURE, obj["temperature"]?.jsonPrimitive?.content?.toDouble())
-    }
-
-    @Test
-    fun `the request carries the language and the meeting context`() {
-        val request = FilingSuggester.request(CLOCK_TITLE, folders, HELLO_LINE, FilingLanguage.ZH_TW, "Acme renewal")
-        assertEquals(FilingSuggester.systemPrompt(FilingLanguage.ZH_TW), request.messages[0].content)
-        assertTrue(request.messages[1].content.startsWith("Meeting context: Acme renewal\n\n"))
-    }
-
     // ── the whole pass against a fake transport ──────────────────────────────
 
     private class FakeChat(private val reply: String) : ChatCompletions {
         var sent: String? = null
-        var billed: CloudChat.Feature? = null
+        var task: AiTask? = null
+        val billed: CloudChat.Feature? get() = task?.feature
 
-        override suspend fun chatCompletion(requestJson: String, feature: CloudChat.Feature): String {
-            sent = requestJson
-            billed = feature
+        override suspend fun chatCompletion(task: AiTask, userMessage: String): String {
+            this.task = task
+            sent = userMessage
             return reply
         }
+    }
+
+    @Test
+    fun `the pass is the cloud's filing task, in the UI language, with the context in the message`() {
+        val chat = FakeChat(chatReply("{}"))
+        runBlocking {
+            FilingSuggester.suggest(
+                listOf(segment("a", "Hello.")),
+                label,
+                CLOCK_TITLE,
+                folders,
+                chat,
+                FilingLanguage.ZH_TW,
+                meetingContext = "Acme renewal",
+            )
+        }
+        assertEquals(AiTask.filing(FilingLanguage.ZH_TW), chat.task)
+        assertEquals(mapOf("language" to "zh-TW"), chat.task!!.params)
+        assertTrue(chat.sent.orEmpty().startsWith("Meeting context: Acme renewal\n\n"))
     }
 
     private fun chatReply(content: String): String =
@@ -527,6 +494,29 @@ class FilingSuggesterTest {
         val chat = FakeChat(chatReply("""{"title":"Anything","folders":[]}"""))
         assertNull(suggestWith(chat, segments = listOf(segment("t", "tail", isFinal = false))))
         assertNull(chat.sent)
+    }
+
+    // ── halves the user answered while recording ─────────────────────────────
+
+    /**
+     * A name typed during the meeting is never proposed over, and a folder
+     * picked then is never second-guessed; nothing left is null. iOS
+     * `FilingPassTests.testAnsweringStripsTheHalvesTheUserGave`.
+     */
+    @Test
+    fun `answering strips the halves the user gave`() {
+        val full = FilingSuggestion(
+            title = "Acme renewal terms",
+            folders = listOf(FilingFolderSuggestion("f-acme", "Acme", "customer")),
+        )
+        assertEquals(full, full.answering(named = false, filed = false))
+        assertEquals("", full.answering(named = true, filed = false)?.title)
+        assertEquals(full.folders, full.answering(named = true, filed = false)?.folders)
+        assertEquals("Acme renewal terms", full.answering(named = false, filed = true)?.title)
+        assertEquals(emptyList<FilingFolderSuggestion>(), full.answering(named = false, filed = true)?.folders)
+        assertNull(full.answering(named = true, filed = true))
+        assertNull(FilingSuggestion("Acme", emptyList()).answering(named = true, filed = false))
+        assertNull(FilingSuggestion("", full.folders).answering(named = false, filed = true))
     }
 
     private companion object {
