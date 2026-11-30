@@ -142,7 +142,8 @@ function ActionItemRow({ item: a, onSeek }: Readonly<{ item: ActionItem; onSeek:
   // Bound to a const so the seek callback keeps the non-null narrowing.
   const atMs = a.atMs;
   return (
-    <div className="rounded-lg bg-muted/60 px-3 py-2.5">
+    // A done item drops its card: what is left to do stands out, what is done recedes.
+    <div className={cn("rounded-lg px-3 py-2.5 transition-colors", !a.done && "bg-muted/60")}>
       <label className="flex cursor-pointer items-start gap-2.5">
         <input
           type="checkbox"
@@ -193,7 +194,7 @@ function ActionItemGroupSection({
 
   return (
     <section className="mb-5 last:mb-0">
-      <div className="mb-2 flex items-center gap-2 px-1 pt-1">
+      <div className="mb-2 flex items-center gap-2 border-b border-border px-1 pb-1.5 pt-1">
         <Icon
           className={cn("size-3.5 shrink-0", group.isSelf ? "fill-primary text-primary" : "text-muted-foreground")}
           aria-hidden="true"
