@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { CircleHelp, Clock, Loader2, User } from "lucide-react";
 import { useStore, formatClock } from "../../lib/store";
 import { useStudyArtifactDisplay } from "../../lib/analysis/studyPipeline";
@@ -6,6 +6,7 @@ import { missingProviderRequirement, providerGateKey } from "../../lib/ai/settin
 import { groupActionItemsByOwner, type ActionOwnerGroup } from "../../lib/analysis/actionItemOwners";
 import { resolveSelf } from "../../lib/speakers/self";
 import { useRelabel, useSpeakerLabel } from "../../lib/speakers/useRelabel";
+import { SpeakerNameInput } from "./SpeakerNameInput";
 import { useI18n } from "../../i18n";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -172,7 +173,9 @@ function ActionItemRow({ item: a, onSeek }: Readonly<{ item: ActionItem; onSeek:
 }
 
 /** One owner's items under a header: a person mark (filled and in the accent
- *  for the user), the owner's name, the count. */
+ *  for the user), the owner's name, the count. A speaker's name is editable
+ *  here as on 回放 — the same `setSpeakerName`, so 回放, 評分 and this page
+ *  all read the new name. */
 function ActionItemGroupSection({
   group,
   onSeek,
@@ -182,6 +185,10 @@ function ActionItemGroupSection({
 }>) {
   const { t } = useI18n();
   const Icon = group.kind === "unassigned" ? CircleHelp : User;
+  const setSpeakerName = useStore((s) => s.setSpeakerName);
+  const custom = useStore((s) => (group.key ? s.speakerNames[group.key] : undefined));
+  const [editing, setEditing] = useState(false);
+  const key = group.kind === "speaker" ? group.key : undefined;
 
   return (
     <section className="mb-3 last:mb-0">
@@ -190,9 +197,35 @@ function ActionItemGroupSection({
           className={cn("size-3.5 shrink-0", group.isSelf ? "fill-primary text-primary" : "text-muted-foreground")}
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate text-xs font-semibold">
-          {group.name ?? t("actionItems.owner.unassigned")}
-        </span>
+        {key && editing ? (
+          <span className="min-w-0 flex-1">
+            <SpeakerNameInput
+              defaultValue={custom ?? ""}
+              placeholder={group.name ?? ""}
+              onCommit={(name) => {
+                setSpeakerName(key, name);
+                setEditing(false);
+              }}
+              onCancel={() => setEditing(false)}
+              className="mb-0 w-40 text-xs"
+            />
+          </span>
+        ) : key ? (
+          <span className="min-w-0 flex-1">
+            <button
+              type="button"
+              title={t("actionItems.owner.rename")}
+              onClick={() => setEditing(true)}
+              className="max-w-full cursor-text truncate rounded-sm text-left text-xs font-semibold hover:text-primary"
+            >
+              {group.name}
+            </button>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+            {group.name ?? t("actionItems.owner.unassigned")}
+          </span>
+        )}
         <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
           {t("actionItems.owner.count", { n: group.items.length })}
         </span>

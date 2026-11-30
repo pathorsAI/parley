@@ -1692,6 +1692,7 @@ export const zhTW = {
   "actionItems.failed": "（產生失敗：{error}）",
   "actionItems.owner.unassigned": "未指定",
   "actionItems.owner.count": "{n} 件",
+  "actionItems.owner.rename": "點一下改名，回放和評分會一起更新",
   // Built-in template content — eval definitions, eval template sets, and TODO
   // templates. These are resolved into settings at seed/reconcile time (and when
   // the language changes) so built-in templates follow the UI language.
@@ -3516,6 +3517,7 @@ export const en = {
   "actionItems.failed": "(Failed: {error})",
   "actionItems.owner.unassigned": "Unassigned",
   "actionItems.owner.count": "{n} items",
+  "actionItems.owner.rename": "Click to rename — Replay and Delivery update too",
   // Built-in template content (see the zh-TW block above for notes).
   "tpl.evalSet.tpl-internal.name": "Internal meeting",
   "tpl.evalSet.tpl-sales.name": "Sales call",
