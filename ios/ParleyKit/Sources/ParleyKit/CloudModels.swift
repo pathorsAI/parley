@@ -58,15 +58,20 @@ public struct CloudFolder: Codable, Equatable, Identifiable, Sendable {
     public let orgId: String?
     public let createdAt: Double?
     public let updatedAt: Double?
+    /// The user's own note on what goes in the folder (`"note": string | null`),
+    /// read by the filing pass. nil when unset, and on servers that predate it.
+    public var note: String?
 
     public init(
-        id: String, name: String, orgId: String?, createdAt: Double?, updatedAt: Double?
+        id: String, name: String, orgId: String?, createdAt: Double?, updatedAt: Double?,
+        note: String? = nil
     ) {
         self.id = id
         self.name = name
         self.orgId = orgId
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.note = note
     }
 }
 

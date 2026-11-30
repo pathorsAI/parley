@@ -655,28 +655,43 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * Rename [folder] to [name], trimmed. Nothing is sent for a blank name or
-     * the name it already has.
+     * Rename [folder] to [name], trimmed, and — for a personal folder — set the
+     * user's [note] about what goes in it. Nothing is sent for a blank name or
+     * the name it already has, nor for a note that did not change; an emptied
+     * note is cleared.
      */
-    fun renameFolder(folder: CloudFolder, name: String) {
-        val newName = LibraryRules.folderNameToCommit(name, current = folder.name) ?: return
+    fun renameFolder(folder: CloudFolder, name: String, note: String = folder.note.orEmpty()) {
+        val newName = LibraryRules.folderNameToCommit(name, current = folder.name)
         val scope = _state.value.scopeOrgId
+        // The note is a personal folder's: an org folder's PATCH takes a name only.
+        val newNote = if (scope == null && folder.orgId == null) {
+            LibraryRules.folderNoteToCommit(note, current = folder.note)
+        } else {
+            null
+        }
+        if (newName == null && newNote == null) return
+        val storedNote = newNote?.ifEmpty { null }
         if (DemoMode.isActive) {
-            demoFolders[scope] = demoFoldersFor(scope).map { if (it.id == folder.id) it.copy(name = newName) else it }
-            applyFolderRenamed(scope, folder.id, newName)
+            demoFolders[scope] = demoFoldersFor(scope).map {
+                if (it.id == folder.id) it.edited(newName, newNote, storedNote) else it
+            }
+            applyFolderEdited(scope, folder.id, newName, newNote, storedNote)
             return
         }
         viewModelScope.launch {
             val result = runCatchingCancellable {
-                if (scope == null) {
-                    container.cloud.renameFolder(folder.id, newName)
-                } else {
-                    container.cloud.renameOrgFolder(scope, folder.id, newName)
+                if (newName != null) {
+                    if (scope == null) {
+                        container.cloud.renameFolder(folder.id, newName)
+                    } else {
+                        container.cloud.renameOrgFolder(scope, folder.id, newName)
+                    }
                 }
+                if (newNote != null) container.cloud.setFolderNote(folder.id, storedNote)
             }
             when {
                 _state.value.scopeOrgId != scope -> Unit
-                result.isSuccess -> applyFolderRenamed(scope, folder.id, newName)
+                result.isSuccess -> applyFolderEdited(scope, folder.id, newName, newNote, storedNote)
                 else -> reportFolderFailure(result)
             }
         }
@@ -714,10 +729,30 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun applyFolderRenamed(scope: String?, folderId: String, name: String) {
-        _state.update { if (it.scopeOrgId == scope) withFolderRenamed(it, folderId, name) else it }
-        _account.update { it.copy(directory = it.directory.withFolderRenamed(scope, folderId, name)) }
+    /**
+     * What a confirmed rename dialog leaves on screen: the new name when
+     * [newName] is set, the new note ([storedNote], null = cleared) when
+     * [newNote] is set.
+     */
+    private fun applyFolderEdited(
+        scope: String?,
+        folderId: String,
+        newName: String?,
+        newNote: String?,
+        storedNote: String?,
+    ) {
+        if (newName != null) {
+            _state.update { if (it.scopeOrgId == scope) withFolderRenamed(it, folderId, newName) else it }
+            _account.update { it.copy(directory = it.directory.withFolderRenamed(scope, folderId, newName)) }
+        }
+        if (newNote != null) {
+            _state.update { if (it.scopeOrgId == scope) withFolderNote(it, folderId, storedNote) else it }
+            _account.update { it.copy(directory = it.directory.withFolderNote(scope, folderId, storedNote)) }
+        }
     }
+
+    private fun CloudFolder.edited(newName: String?, newNote: String?, storedNote: String?): CloudFolder =
+        copy(name = newName ?: name, note = if (newNote != null) storedNote else note)
 
     private fun applyFolderDeleted(scope: String?, folderId: String) {
         _state.update { if (it.scopeOrgId == scope) withFolderDeleted(it, folderId) else it }
@@ -1183,6 +1218,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         /** [state] with folder [folderId] called [name] — a rename the server took. */
         internal fun withFolderRenamed(state: UiState, folderId: String, name: String): UiState =
             state.copy(folders = state.folders.map { if (it.id == folderId) it.copy(name = name) else it })
+
+        /** [state] after folder [folderId]'s note became [note] (null = none). */
+        internal fun withFolderNote(state: UiState, folderId: String, note: String?): UiState =
+            state.copy(folders = state.folders.map { if (it.id == folderId) it.copy(note = note) else it })
 
         /**
          * [state] after folder [folderId] is deleted: the folder gone, every row

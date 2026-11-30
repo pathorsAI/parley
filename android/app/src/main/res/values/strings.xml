@@ -509,6 +509,8 @@
     <string name="library_folder_new">New folder</string>
     <string name="library_folder_rename_title">Rename folder</string>
     <string name="library_folder_name_hint">Folder name</string>
+    <string name="library_folder_note_label">Note</string>
+    <string name="library_folder_note_hint">What goes in this folder, e.g. watching shows to practice English</string>
     <string name="library_folder_create">Create</string>
     <string name="library_folder_save">Save</string>
     <string name="library_folder_delete_title">Delete “%1$s”?</string>

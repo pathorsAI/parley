@@ -329,9 +329,41 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
     /// Rename a personal folder (`PATCH /folders/:id`). The server trims the
     /// name and answers `{ ok: true }`, so there is nothing to read back.
     public func renameFolder(id: String, name: String) async throws {
-        let body = try JSONSerialization.data(withJSONObject: ["name": name])
+        try await updateFolder(id: id, name: name)
+    }
+
+    /// What a folder update does to the folder's note: leave it, set it, or
+    /// clear it. Three states because the wire has three — the key omitted,
+    /// a string, or JSON null.
+    public enum FolderNoteUpdate: Equatable, Sendable {
+        case unchanged
+        case set(String)
+        case clear
+    }
+
+    /// Update a personal folder (`PATCH /folders/:id`): its name, its note, or
+    /// both in one request. A nil name and an `.unchanged` note leave that field
+    /// alone. The server trims both and caps the note at
+    /// `FilingPrompt.maxFolderNoteCharacters` code points.
+    public func updateFolder(
+        id: String, name: String? = nil, note: FolderNoteUpdate = .unchanged
+    ) async throws {
+        let body = try Self.folderUpdateBody(name: name, note: note)
         _ = try await request(
             "folders/\(id)", method: "PATCH", body: body, contentType: "application/json")
+    }
+
+    /// The PATCH body for `updateFolder`, separated out so the tri-state note
+    /// can be pinned by a test without a server.
+    static func folderUpdateBody(name: String?, note: FolderNoteUpdate) throws -> Data {
+        var payload: [String: Any] = [:]
+        if let name { payload["name"] = name }
+        switch note {
+        case .unchanged: break
+        case .set(let value): payload["note"] = value
+        case .clear: payload["note"] = NSNull()
+        }
+        return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
 
     /// Delete a personal folder (`DELETE /folders/:id`). The server re-homes the

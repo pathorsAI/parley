@@ -5,9 +5,11 @@ import com.pathors.parley.R
 import com.pathors.parley.cloud.CloudClient
 import com.pathors.parley.cloud.CloudFolder
 import com.pathors.parley.cloud.RecordingMeta
+import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.cloud.TranscriptSegmentDto
 import com.pathors.parley.kit.FilingFolder
 import com.pathors.parley.kit.FilingLanguage
+import com.pathors.parley.kit.FilingRecording
 import com.pathors.parley.kit.FilingSuggester
 import com.pathors.parley.kit.FilingSuggestion
 import com.pathors.parley.kit.SpeakerLabel
@@ -15,6 +17,8 @@ import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.library.LibraryFolders
 import com.pathors.parley.ui.speakerStrings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /**
  * The filing pass (the AI title + folder suggestion) for one recording that is
@@ -28,8 +32,10 @@ import kotlinx.coroutines.CancellationException
  * right now, not from what a screen remembers: the stored transcript, the
  * speaker names somebody typed (the desktop's `transcriptWithTimestamps`
  * labels), the meeting context, the current title, and the personal folder
- * registry. The title is written in the app's UI language ([language]),
- * whatever language the meeting was held in.
+ * registry — each folder with the note the user wrote about it and the titles
+ * of its most recent recordings (one library list, best-effort). The title is
+ * written in the app's UI language ([language]), whatever language the
+ * meeting was held in.
  *
  * ## Generate once, persist immediately
  *
@@ -94,17 +100,32 @@ class FilingPass(
         val meta = cloud.recordingMeta(recordingId)
         if (meta.filingSuggested) return null
         // Personal folders only: an org folder is not somewhere this recording
-        // can be moved to from here.
-        val folders = LibraryFolders.personalFolders(cloud.listFolders())
+        // can be moved to from here. The library list is read beside them for
+        // each folder's example titles — one request for the whole library,
+        // never one per folder — and is optional: without it the menu is
+        // names and notes only, which is what the pass sent before.
+        val (allFolders, library) = coroutineScope {
+            val foldersRead = async { cloud.listFolders() }
+            val libraryRead = async { libraryOrEmpty() }
+            foldersRead.await() to libraryRead.await()
+        }
+        val folders = LibraryFolders.personalFolders(allFolders)
+        val examples = FilingSuggester.folderExamples(
+            library.map {
+                FilingRecording(id = it.id, folderId = it.folderId, title = it.title, createdAtMs = it.createdAt)
+            },
+            excludeId = recordingId,
+        )
         val segments = meta.segments.map { it.toKit() }.ifEmpty { fallbackSegments }
         val suggestion = FilingSuggester.suggest(
             segments = segments,
             speakerLabel = { speakerLabel(meta, it) },
             currentTitle = meta.title,
-            folders = folders.map { FilingFolder(id = it.id, name = it.name, orgId = it.orgId) },
+            folders = folders.map { FilingFolder(id = it.id, name = it.name, orgId = it.orgId, note = it.note) },
             chat = cloud,
             language = language(),
             meetingContext = meta.meetingContext,
+            examples = examples,
         ) ?: return null
         // Persisted without the half the user already answered, so no screen —
         // this phone's recording page, the desktop — ever offers to rename over
@@ -135,6 +156,15 @@ class FilingPass(
         // Best-effort by design: the recording is already in the cloud under
         // the name it arrived with, and the desktop can still ask.
         false
+    }
+
+    /** The personal library list, or nothing when it could not be read. */
+    private suspend fun libraryOrEmpty(): List<RecordingSummary> = try {
+        cloud.listRecordings()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        emptyList()
     }
 
     private enum class Persist { WRITTEN, SPENT_ELSEWHERE, FAILED }

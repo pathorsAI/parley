@@ -563,16 +563,23 @@ fun HomeScreen(
     }
 
     namingFolder?.let { naming ->
+        // The note is a personal folder's; an org folder's rename is a name only.
+        val editsNote = naming is FolderNaming.Rename && state.scopeOrgId == null && naming.folder.orgId == null
         FolderNameDialog(
             naming = naming,
-            onConfirm = { name ->
+            onConfirm = { name, note ->
                 namingFolder = null
                 when (naming) {
                     FolderNaming.Create -> viewModel.createFolderFromRow(name)
-                    is FolderNaming.Rename -> viewModel.renameFolder(naming.folder, name)
+                    is FolderNaming.Rename -> if (editsNote) {
+                        viewModel.renameFolder(naming.folder, name, note)
+                    } else {
+                        viewModel.renameFolder(naming.folder, name)
+                    }
                 }
             },
             onDismiss = { namingFolder = null },
+            editsNote = editsNote,
         )
     }
 

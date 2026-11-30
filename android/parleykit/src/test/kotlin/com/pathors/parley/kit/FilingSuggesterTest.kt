@@ -136,6 +136,103 @@ class FilingSuggesterTest {
         assertTrue(menu.contains("isNew: true"))
     }
 
+    // ── what each folder holds ──────────────────────────────────────────────
+
+    private fun rec(id: String, folderId: String?, title: String, createdAtMs: Double) =
+        FilingRecording(id = id, folderId = folderId, title = title, createdAtMs = createdAtMs)
+
+    /**
+     * The desktop's `filingUserMessage` pins these exact bytes for the same
+     * input (`src/lib/ai/filing.test.ts`); every platform sends them.
+     */
+    @Test
+    fun `the folder menu carries notes and recent titles byte for byte`() {
+        val recordings = listOf(
+            rec("r1", ENG_ID, "英文練習 — The Office S2E9 Email Surveillance 討論場", 5.0),
+            rec("r2", ENG_ID, "The Office S1E5", 4.0),
+            rec("r3", ENG_ID, "即時會議 · 2026/11/25 下午4:01:02", 6.0),
+            rec("cur", ENG_ID, "The Office S3E1", 9.0),
+            rec("r4", INT_ID, "Sprint 12 retro\n下週排程", 3.0),
+            rec("r5", INT_ID, "x".repeat(90), 2.0),
+        )
+        val examples = FilingSuggester.folderExamples(recordings, excludeId = "cur")
+        val message = FilingSuggester.userMessage(
+            "",
+            listOf(
+                FilingFolder(ENG_ID, "英文練習", note = " 看影集\n練英文 "),
+                FilingFolder(INT_ID, "內部會議"),
+                FilingFolder("f-bd", "客戶與 BD"),
+            ),
+            "T",
+            examples = examples,
+        )
+        assertEquals(
+            "The recording is currently called: (untitled)\n\n" +
+                "The user's existing folders (each may show the user's note about it and the titles of its most recent recordings):\n" +
+                "- 英文練習 — note: 看影集 練英文\n" +
+                "  recent: 英文練習 — The Office S2E9 Email Surveillance 討論場; The Office S1E5\n" +
+                "- 內部會議\n" +
+                "  recent: Sprint 12 retro 下週排程; " + "x".repeat(80) + "…\n" +
+                "- 客戶與 BD\n\n" +
+                "Transcript:\nT",
+            message,
+        )
+    }
+
+    @Test
+    fun `placeholder titles say nothing about a folder`() {
+        listOf(
+            "Meeting Sep 7, 3:20 PM",
+            "會議 2025年9月18日 下午3:20",
+            "New Recording 12",
+            "即時會議 · 2026/11/25 下午4:01:02",
+            "   ",
+        ).forEach { assertTrue(it, FilingSuggester.isPlaceholderTitle(it)) }
+        listOf("Sprint 12 retro", "Meeting with Acme 2025 plan", "The Office S1E5").forEach {
+            assertFalse(it, FilingSuggester.isPlaceholderTitle(it))
+        }
+    }
+
+    @Test
+    fun `examples skip placeholders and the recording being filed`() {
+        val examples = FilingSuggester.folderExamples(
+            listOf(
+                rec("a", ENG_ID, "Meeting Sep 7, 3:20 PM", 5.0),
+                rec("b", ENG_ID, "會議 2025年9月18日 下午3:20", 4.0),
+                rec("c", ENG_ID, "New Recording 12", 3.0),
+                rec("d", ENG_ID, "Sprint 12 retro", 2.0),
+                rec("e", ENG_ID, "Meeting with Acme 2025 plan", 1.0),
+                rec("cur", ENG_ID, "Itself", 9.0),
+                rec("loose", null, "Unfiled talk", 8.0),
+            ),
+            excludeId = "cur",
+        )
+        assertEquals(mapOf(ENG_ID to listOf("Sprint 12 retro", "Meeting with Acme 2025 plan")), examples)
+    }
+
+    @Test
+    fun `a folder shows at most its five newest titles`() {
+        val recordings = (1..7).map { rec("r$it", ENG_ID, "Episode $it", it.toDouble()) }
+        assertEquals(
+            listOf("Episode 7", "Episode 6", "Episode 5", "Episode 4", "Episode 3"),
+            FilingSuggester.folderExamples(recordings, excludeId = null)[ENG_ID],
+        )
+    }
+
+    @Test
+    fun `clipping collapses unicode whitespace and counts code points`() {
+        assertEquals("a b c", FilingSuggester.clipLine(" a\u3000\u00A0b\n\tc ", 10))
+        assertEquals("😀😀…", FilingSuggester.clipLine("😀😀😀", 2))
+        assertEquals("😀😀", FilingSuggester.clipLine("😀😀", 2))
+    }
+
+    @Test
+    fun `a blank note adds nothing and a long one is cut`() {
+        assertEquals("- $ACME", FilingSuggester.folderMenu(listOf(FilingFolder(ACME_ID, ACME, note = " \n "))).lines()[1])
+        val long = FilingSuggester.folderMenu(listOf(FilingFolder(ACME_ID, ACME, note = "n".repeat(250)))).lines()[1]
+        assertEquals("- $ACME — note: " + "n".repeat(200) + "…", long)
+    }
+
     // ── parsing what came back ───────────────────────────────────────────────
 
     @Test
@@ -386,7 +483,7 @@ class FilingSuggesterTest {
         assertEquals(
             "Meeting context: Renewal with Acme\n\n" +
                 "The recording is currently called: $CLOCK_TITLE\n\n" +
-                "The user's existing folders:\n- $ACME\n\n" +
+                FilingPrompt.FOLDERS_HEADER + "\n- $ACME\n\n" +
                 "Transcript:\n$HELLO_LINE",
             message,
         )
@@ -533,6 +630,8 @@ class FilingSuggesterTest {
         const val GLOBEX = "Globex"
         const val SALES = "Sales"
         const val ORG_ID = "org-1"
+        const val ENG_ID = "f-eng"
+        const val INT_ID = "f-int"
         const val RENEWAL = "Acme renewal terms"
         const val CLOCK_TITLE = "Meeting Sep 7, 3:20 PM"
         const val HELLO_LINE = "[0:00] [Speaker 1] Hello."

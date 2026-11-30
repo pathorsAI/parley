@@ -2,6 +2,7 @@ package com.pathors.parley.ui
 
 import com.pathors.parley.cloud.CloudOrg
 import com.pathors.parley.cloud.RecordingSummary
+import com.pathors.parley.kit.FilingPrompt
 import com.pathors.parley.kit.SampleManifest
 import com.pathors.parley.library.FolderFilter
 import com.pathors.parley.library.LibraryFolders
@@ -182,6 +183,26 @@ internal object LibraryRules {
     fun folderNameToCommit(draft: String, current: String?): String? {
         val name = draft.trim()
         return if (name.isEmpty() || name == current) null else name
+    }
+
+    /**
+     * The note a rename dialog's confirm sends for a personal folder whose note
+     * is [current]: [draft] trimmed, "" to clear it, or null when it is
+     * unchanged and nothing should be sent at all.
+     */
+    fun folderNoteToCommit(draft: String, current: String?): String? {
+        val note = draft.trim()
+        return if (note == current?.trim().orEmpty()) null else note
+    }
+
+    /**
+     * [text] cut to the note's length cap, counted in code points as the
+     * server counts it — so a pasted paragraph is shortened, not refused.
+     */
+    fun clipFolderNoteDraft(text: String): String {
+        val max = FilingPrompt.MAX_FOLDER_NOTE_CHARACTERS
+        if (text.codePointCount(0, text.length) <= max) return text
+        return text.substring(0, text.offsetByCodePoints(0, max))
     }
 
     /** A share into [orgName] that did not happen. */

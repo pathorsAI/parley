@@ -220,6 +220,12 @@ data class CloudFolder(
     val orgId: String? = null,
     @Serializable(with = EpochMillisSerializer::class) val createdAt: Double? = null,
     @Serializable(with = EpochMillisSerializer::class) val updatedAt: Double? = null,
+    /**
+     * The user's own note about what goes in the folder — `"note": string |
+     * null`, absent on servers older than the field. The filing pass shows it
+     * to the model beside the name. Personal folders only.
+     */
+    val note: String? = null,
 )
 
 /** `GET /folders` and `GET /orgs/{orgId}/folders` → `{ folders: [...] }`. */

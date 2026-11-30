@@ -10249,6 +10249,23 @@
         }
       }
     },
+    "What goes in this folder, e.g. watching shows to practice English" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What goes in this folder, e.g. watching shows to practice English"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個資料夾放什麼，例如：看影集練英文"
+          }
+        }
+      }
+    },
     "What happened? (optional)" : {
       "extractionState" : "manual",
       "localizations" : {

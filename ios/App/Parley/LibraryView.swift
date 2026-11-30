@@ -88,6 +88,9 @@ struct LibraryView: View {
     /// The alert's text field. State of its own rather than part of
     /// `namingFolder`: the alert binds to it while it is up.
     @State private var folderNameDraft = ""
+    /// The rename alert's second field: the user's note on what goes in a
+    /// personal folder, which the filing pass reads when it picks a home.
+    @State private var folderNoteDraft = ""
     /// A chip's Delete, waiting on its dialog. Deleting a folder deletes no
     /// recording, but it does empty a place someone filed things into, and on an
     /// org that is everyone's place — so it asks first, like a recording does.
@@ -297,9 +300,21 @@ struct LibraryView: View {
             presenting: namingFolder
         ) { naming in
             TextField("Folder name", text: $folderNameDraft)
+            if naming.editsNote, scope == nil {
+                TextField("What goes in this folder, e.g. watching shows to practice English", text: $folderNoteDraft)
+            }
             Button("Cancel", role: .cancel) {}
             Button(naming.confirmLabel) { Task { await commitFolderName(naming) } }
                 .disabled(trimmedFolderName.isEmpty)
+        }
+        .onChange(of: folderNoteDraft) { _, note in
+            // The server's cap, in code points like every other limit here.
+            let limit = FilingPrompt.maxFolderNoteCharacters
+            if note.unicodeScalars.count > limit {
+                var clipped = String.UnicodeScalarView()
+                clipped.append(contentsOf: note.unicodeScalars.prefix(limit))
+                folderNoteDraft = String(clipped)
+            }
         }
         .confirmationDialog(
             confirmingFolderDelete.map { Text("Delete “\($0.name)”?") } ?? Text(verbatim: ""),
@@ -1300,6 +1315,7 @@ struct LibraryView: View {
 
     private func requestRename(_ folder: CloudFolder) {
         folderNameDraft = folder.name
+        folderNoteDraft = folder.note ?? ""
         namingFolder = .rename(folder)
     }
 
@@ -1336,16 +1352,30 @@ struct LibraryView: View {
                 // overview has no page to move, and the new card is enough.
                 if showsFullList || !search.isEmpty { select(folder.id) }
             case .rename(let folder):
-                guard name != folder.name else { return }
                 if let orgId {
+                    guard name != folder.name else { return }
                     try await app.cloud.renameOrgFolder(orgId: orgId, id: folder.id, name: name)
-                } else {
-                    try await app.cloud.renameFolder(id: folder.id, name: name)
+                    guard scope == orgId,
+                        let index = folders.firstIndex(where: { $0.id == folder.id })
+                    else { return }
+                    folders[index].name = name
+                    return
                 }
+                // Personal: name and note change independently, and only what
+                // changed is sent. A blank note clears it; the server trims.
+                let note = folderNoteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                let oldNote = (folder.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let nameChanged = name != folder.name
+                let noteUpdate: CloudClient.FolderNoteUpdate =
+                    note == oldNote ? .unchanged : (note.isEmpty ? .clear : .set(note))
+                guard nameChanged || noteUpdate != .unchanged else { return }
+                try await app.cloud.updateFolder(
+                    id: folder.id, name: nameChanged ? name : nil, note: noteUpdate)
                 guard scope == orgId,
                     let index = folders.firstIndex(where: { $0.id == folder.id })
                 else { return }
                 folders[index].name = name
+                if noteUpdate != .unchanged { folders[index].note = note.isEmpty ? nil : note }
             }
         } catch {
             guard scope == orgId else { return }
@@ -1984,6 +2014,12 @@ private enum FolderNaming {
         case .create: Text("New folder")
         case .rename: Text("Rename folder")
         }
+    }
+
+    /// Only an existing folder has a note to edit; a new one starts without.
+    var editsNote: Bool {
+        if case .rename = self { return true }
+        return false
     }
 
     var confirmLabel: LocalizedStringKey {
