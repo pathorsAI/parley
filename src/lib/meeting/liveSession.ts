@@ -8,7 +8,6 @@ import { consumeDraftTaken } from "../store/liveProbe";
 import type { ParleyState } from "../store/types";
 import { log } from "../log";
 import { isPlaybookEmpty } from "./playbook";
-import { isOpeningEmpty } from "./opening";
 
 /**
  * What a meeting takes from the prep when it starts: everything set up FOR it,
@@ -30,7 +29,6 @@ const PREP_KEYS = [
   "meetingEndAt",
   "todos",
   "meetingPlaybook",
-  "meetingOpening",
   "autoAnalyze",
   "autoAnalyzeSec",
 ] as const satisfies readonly (keyof ParleyState)[];
@@ -54,7 +52,6 @@ function mainPrepIsEmpty(s: ParleyState): boolean {
   if (s.editingDraftId != null || s.draftOpen) return false;
   return (Object.keys(CLEARED_PREP_SLICE) as (keyof typeof CLEARED_PREP_SLICE)[]).every((k) => {
     if (k === "meetingPlaybook") return isPlaybookEmpty(s.meetingPlaybook);
-    if (k === "meetingOpening") return isOpeningEmpty(s.meetingOpening);
     const v = s[k];
     return Array.isArray(v) ? v.length === 0 : v === CLEARED_PREP_SLICE[k];
   });
@@ -86,6 +83,8 @@ export function beginLiveSession(): void {
   useStore.setState(cleared as Partial<ParleyState>);
   useLiveStore.setState(prep);
   useLiveStore.getState().startMeeting();
+  // The draft this meeting came from is closed when its recording is saved.
+  useLiveStore.setState({ meetingDraftId: fromDraft });
 }
 
 /**
@@ -94,6 +93,9 @@ export function beginLiveSession(): void {
  * where it was — unless the user has started on another draft meanwhile.
  */
 function returnPrep(): void {
+  // Started from a draft that is still on the list: the prep is there already.
+  const draftId = useLiveStore.getState().meetingDraftId;
+  if (draftId && useStore.getState().drafts.some((d) => d.id === draftId)) return;
   if (!mainPrepIsEmpty(useStore.getState())) {
     log.info("meeting: prep not returned, the main window's prep is in use");
     return;
