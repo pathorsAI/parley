@@ -58,6 +58,16 @@ ${str("untitled", p.untitled)}
 ${str("foldersHeader", p.foldersHeader)}
 ${str("noFolders", p.noFolders)}
 ${str("transcriptHeader", p.transcriptHeader)}
+${str("folderNoteSeparator", p.folderNoteSeparator)}
+${str("folderRecentPrefix", p.folderRecentPrefix)}
+${str("folderRecentSeparator", p.folderRecentSeparator)}
+${str("truncationMarker", p.truncationMarker)}
+${num("maxFolderNoteCharacters", p.maxFolderNoteCharacters)}
+${num("maxFolderExampleTitles", p.maxFolderExampleTitles)}
+${num("maxFolderExampleCharacters", p.maxFolderExampleCharacters)}
+    public static let placeholderTitlePatterns: [String] = [
+${p.placeholderTitlePatterns.map((v) => `        ${swiftString(v)},`).join("\n")}
+    ]
 }
 `;
 }
@@ -89,6 +99,16 @@ ${str("UNTITLED", p.untitled)}
 ${str("FOLDERS_HEADER", p.foldersHeader)}
 ${str("NO_FOLDERS", p.noFolders)}
 ${str("TRANSCRIPT_HEADER", p.transcriptHeader)}
+${str("FOLDER_NOTE_SEPARATOR", p.folderNoteSeparator)}
+${str("FOLDER_RECENT_PREFIX", p.folderRecentPrefix)}
+${str("FOLDER_RECENT_SEPARATOR", p.folderRecentSeparator)}
+${str("TRUNCATION_MARKER", p.truncationMarker)}
+${int("MAX_FOLDER_NOTE_CHARACTERS", p.maxFolderNoteCharacters)}
+${int("MAX_FOLDER_EXAMPLE_TITLES", p.maxFolderExampleTitles)}
+${int("MAX_FOLDER_EXAMPLE_CHARACTERS", p.maxFolderExampleCharacters)}
+    val PLACEHOLDER_TITLE_PATTERNS: List<String> = listOf(
+${p.placeholderTitlePatterns.map((v) => `        ${kotlinString(v)},`).join("\n")}
+    )
 }
 `;
 }

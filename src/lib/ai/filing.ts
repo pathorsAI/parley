@@ -139,6 +139,67 @@ export function capFilingTranscript(transcript: string): string {
   return points.slice(0, head).join("") + FILING.elisionMarker + points.slice(points.length - tail).join("");
 }
 
+/** Titles no recording keeps on purpose (date stamps, file names). Shared, so
+ *  every platform skips the same ones when it picks a folder's examples. */
+const PLACEHOLDER_TITLES = FILING.placeholderTitlePatterns.map((p) => new RegExp(p, "i"));
+
+/** Is this a title the recording was born with rather than one somebody gave
+ *  it — and so says nothing about what the folder it sits in holds? */
+export function isPlaceholderTitle(title: string): boolean {
+  const t = title.trim();
+  return !t || PLACEHOLDER_TITLES.some((re) => re.test(t));
+}
+
+/** Whitespace collapsed to single spaces (a note's line break would break the
+ *  menu's line structure) and cut to `max` code points, marked when cut. */
+function clipLine(text: string, max: number): string {
+  const points = Array.from(text.replace(/\s+/g, " ").trim());
+  return points.length <= max ? points.join("") : points.slice(0, max).join("") + FILING.truncationMarker;
+}
+
+/** A folder as the filing pass describes it to the model: its name, the user's
+ *  note about what goes in it, and what it already holds. */
+export interface FilingFolderContext {
+  name: string;
+  /** The user's own note about the folder; absent / null / blank = none. */
+  note?: string | null;
+  /** Titles of its recordings, newest first — {@link folderExamples} picks them. */
+  recent?: readonly string[];
+}
+
+/**
+ * The example titles for each folder: its {@link FILING.maxFolderExampleTitles}
+ * most recent recordings, newest first, skipping the recording being filed
+ * (it would only describe itself) and every placeholder title. Each is clipped
+ * as it will be sent. Same rule on every platform, so a folder reads the same
+ * to the model whichever device asks.
+ */
+export function folderExamples(
+  recordings: readonly { id: string; folderId?: string | null; title: string; createdAt: number }[],
+  excludeId: string | null
+): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const newestFirst = [...recordings].sort((a, b) => b.createdAt - a.createdAt);
+  for (const r of newestFirst) {
+    if (!r.folderId || r.id === excludeId || isPlaceholderTitle(r.title)) continue;
+    const list = out.get(r.folderId) ?? [];
+    if (list.length >= FILING.maxFolderExampleTitles) continue;
+    list.push(clipLine(r.title, FILING.maxFolderExampleCharacters));
+    out.set(r.folderId, list);
+  }
+  return out;
+}
+
+/** One folder's entry in the menu: "- name", its note, then a line of what it
+ *  already holds. */
+function folderEntry(folder: FilingFolderContext): string {
+  const note = clipLine(folder.note ?? "", FILING.maxFolderNoteCharacters);
+  let line = "- " + folder.name.trim() + (note ? FILING.folderNoteSeparator + note : "");
+  const recent = (folder.recent ?? []).filter((t) => t.trim());
+  if (recent.length > 0) line += "\n" + FILING.folderRecentPrefix + recent.join(FILING.folderRecentSeparator);
+  return line;
+}
+
 /**
  * The user message, in the one order every platform sends: meeting context (if
  * any), the current title, the folder menu, then the transcript. Pure and
@@ -148,18 +209,18 @@ export function capFilingTranscript(transcript: string): string {
 export function filingUserMessage(opts: {
   meetingContext?: string;
   currentTitle: string;
-  /** Folder names as the model's menu of existing homes; trimmed, blanks dropped. */
-  folderNames: readonly string[];
+  /** The model's menu of existing homes; blank names are dropped. */
+  folders: readonly FilingFolderContext[];
   /** The (already capped) transcript. */
   transcript: string;
 }): string {
   const context = opts.meetingContext?.trim() ?? "";
-  const names = opts.folderNames.map((n) => n.trim()).filter(Boolean);
+  const folders = opts.folders.filter((f) => f.name.trim());
   let msg = "";
   if (context) msg += `${FILING.meetingContextPrefix}${context}\n\n`;
   msg += `${FILING.currentTitlePrefix}${opts.currentTitle.trim() || FILING.untitled}\n\n`;
-  const menu = names.map((n) => "- " + n).join("\n");
-  msg += names.length > 0 ? `${FILING.foldersHeader}\n${menu}\n\n` : `${FILING.noFolders}\n\n`;
+  const menu = folders.map(folderEntry).join("\n");
+  msg += folders.length > 0 ? `${FILING.foldersHeader}\n${menu}\n\n` : `${FILING.noFolders}\n\n`;
   return `${msg}${FILING.transcriptHeader}\n${opts.transcript}`;
 }
 
@@ -219,8 +280,9 @@ export async function suggestFiling(opts: {
   segments: TranscriptSegment[];
   names?: Record<string, string>;
   meetingContext?: string;
-  /** The personal folder registry, as the model's menu of existing homes. */
-  folders: readonly { id: string; name: string }[];
+  /** The personal folder registry, as the model's menu of existing homes —
+   *  each with the user's note and its recent titles when there are any. */
+  folders: readonly ({ id: string } & FilingFolderContext)[];
   /** What the recording is called right now, so the model can decline to change it. */
   currentTitle: string;
   /** Cancels the pass (the run was superseded). */
@@ -241,7 +303,7 @@ export async function suggestFiling(opts: {
       prompt: filingUserMessage({
         meetingContext,
         currentTitle,
-        folderNames: folders.map((f) => f.name),
+        folders,
         transcript,
       }),
       temperature: FILING.temperature,

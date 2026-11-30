@@ -39,6 +39,7 @@ import { DestinationSheet } from "../DestinationSheet";
 import { ConfirmDialog } from "../shell/ConfirmDialog";
 import { RecordingTimeline, RecordingTimelineSkeleton } from "./RecordingTimeline";
 import { EmptyRecords } from "./EmptyRecords";
+import { FolderNoteField } from "./FolderNoteField";
 import { OrgMeetingDrafts } from "./OrgMeetingDrafts";
 import { useArchiveFolder } from "./useArchiveFolder";
 import { useRenderWindow } from "./useRenderWindow";
@@ -573,6 +574,13 @@ export function LibraryScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
           <RefreshCw className="size-3.5" />
         </button>
       </header>
+      {openFolder && (
+        <FolderNoteField
+          folderId={openFolder.id}
+          note={openFolder.note ?? ""}
+          onSave={(note) => tree.setPersonalFolderNote(openFolder.id, note)}
+        />
+      )}
 
 
       {/* The date headers are sticky, so the list owns its own top padding —

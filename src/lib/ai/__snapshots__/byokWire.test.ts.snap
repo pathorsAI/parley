@@ -271,6 +271,7 @@ TITLE
 
 FOLDERS
 - The user's existing folders are listed below. Strongly prefer them. One folder is typically one customer/company or one ongoing workstream, so ask which of those this conversation belongs to.
+- Judge a folder by what it HOLDS, not by the literal words of its name. Each folder may carry the user's own note about what goes in it and the titles of the recordings already filed there. A recurring series — the same show, customer, person or course — that matches a folder's existing recordings beats a generic category whose name merely sounds closer. When the user wrote a note, it outweighs the examples.
 - Return 2-3 candidates ordered best-first. If only one is genuinely defensible, return one — a padded list is worse than a short one.
 - Copy an existing folder's name EXACTLY (character for character) when you mean that folder, and set isNew to false.
 - AT MOST ONE candidate may be a folder that does not exist yet (isNew: true), and only when no existing folder honestly fits. A new folder per meeting would grow the registry faster than the user can prune it.
@@ -284,7 +285,7 @@ Return your answer strictly as a single JSON object and nothing else — no prea
         {
           "content": "The recording is currently called: Recording 1
 
-The user's existing folders:
+The user's existing folders (each may show the user's note about it and the titles of its most recent recordings):
 - Sales
 
 Transcript:
@@ -1213,6 +1214,7 @@ TITLE
 
 FOLDERS
 - The user's existing folders are listed below. Strongly prefer them. One folder is typically one customer/company or one ongoing workstream, so ask which of those this conversation belongs to.
+- Judge a folder by what it HOLDS, not by the literal words of its name. Each folder may carry the user's own note about what goes in it and the titles of the recordings already filed there. A recurring series — the same show, customer, person or course — that matches a folder's existing recordings beats a generic category whose name merely sounds closer. When the user wrote a note, it outweighs the examples.
 - Return 2-3 candidates ordered best-first. If only one is genuinely defensible, return one — a padded list is worse than a short one.
 - Copy an existing folder's name EXACTLY (character for character) when you mean that folder, and set isNew to false.
 - AT MOST ONE candidate may be a folder that does not exist yet (isNew: true), and only when no existing folder honestly fits. A new folder per meeting would grow the registry faster than the user can prune it.
@@ -1226,7 +1228,7 @@ Return your answer strictly as a single JSON object and nothing else — no prea
         {
           "content": "The recording is currently called: Recording 1
 
-The user's existing folders:
+The user's existing folders (each may show the user's note about it and the titles of its most recent recordings):
 - Sales
 
 Transcript:

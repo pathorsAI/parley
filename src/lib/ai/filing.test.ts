@@ -4,7 +4,9 @@ import {
   filingLanguage,
   filingSystemPrompt,
   filingUserMessage,
+  folderExamples,
   gateFilingTitle,
+  isPlaceholderTitle,
   resolveFilingFolders,
 } from "./filing";
 import FILING from "../../../shared/prompts/filing.json";
@@ -121,13 +123,13 @@ describe("filingUserMessage", () => {
       filingUserMessage({
         meetingContext: "  Q3 renewal with Acme  ",
         currentTitle: " 會議 10/6 ",
-        folderNames: ["Acme Corp", "  ", " Hiring "],
+        folders: [{ name: "Acme Corp" }, { name: "  " }, { name: " Hiring " }],
         transcript: "[0:01] [Me] hi",
       })
     ).toBe(
       "Meeting context: Q3 renewal with Acme\n\n" +
         "The recording is currently called: 會議 10/6\n\n" +
-        "The user's existing folders:\n- Acme Corp\n- Hiring\n\n" +
+        FILING.foldersHeader + "\n- Acme Corp\n- Hiring\n\n" +
         "Transcript:\n[0:01] [Me] hi"
     );
   });
@@ -137,21 +139,107 @@ describe("filingUserMessage", () => {
       filingUserMessage({
         meetingContext: "   ",
         currentTitle: "",
-        folderNames: ["Ops"],
+        folders: [{ name: "Ops" }],
         transcript: "t",
       })
     ).toBe(
       "The recording is currently called: (untitled)\n\n" +
-        "The user's existing folders:\n- Ops\n\n" +
+        FILING.foldersHeader + "\n- Ops\n\n" +
         "Transcript:\nt"
     );
   });
 
   it("says there are no folders when the registry is empty (or all blank)", () => {
-    const msg = filingUserMessage({ currentTitle: "x", folderNames: [" "], transcript: "t" });
+    const msg = filingUserMessage({ currentTitle: "x", folders: [{ name: " " }], transcript: "t" });
     expect(msg).toBe(
       "The recording is currently called: x\n\n" + FILING.noFolders + "\n\nTranscript:\nt"
     );
+  });
+});
+
+describe("folder context", () => {
+  // The bug this exists for: 英文練習 already held The Office episodes, but the
+  // model saw only names and filed the next episode into 內部會議.
+  const recordings = [
+    { id: "r1", folderId: "f-eng", title: "英文練習 — The Office S2E9 Email Surveillance 討論場", createdAt: 5 },
+    { id: "r2", folderId: "f-eng", title: "The Office S1E5", createdAt: 4 },
+    { id: "r3", folderId: "f-eng", title: "即時會議 · 2026/11/25 下午4:01:02", createdAt: 6 },
+    { id: "cur", folderId: "f-eng", title: "The Office S3E1", createdAt: 9 },
+    { id: "r4", folderId: "f-int", title: "Sprint 12 retro\n下週排程", createdAt: 3 },
+    { id: "r5", folderId: "f-int", title: "x".repeat(90), createdAt: 2 },
+    { id: "r6", folderId: null, title: "Unfiled call", createdAt: 1 },
+  ];
+
+  it("lists each folder's note and recent titles, skipping placeholders and the recording being filed", () => {
+    const ex = folderExamples(recordings, "cur");
+    const msg = filingUserMessage({
+      currentTitle: "",
+      folders: [
+        { name: "英文練習", note: " 看影集\n練英文 ", recent: ex.get("f-eng") },
+        { name: "內部會議", note: null, recent: ex.get("f-int") },
+        { name: "客戶與 BD" },
+      ],
+      transcript: "T",
+    });
+    // The exact bytes the phones' tests pin as well.
+    expect(msg).toBe(
+      "The recording is currently called: (untitled)\n\n" +
+        "The user's existing folders (each may show the user's note about it and the titles of its most recent recordings):\n" +
+        "- 英文練習 — note: 看影集 練英文\n" +
+        "  recent: 英文練習 — The Office S2E9 Email Surveillance 討論場; The Office S1E5\n" +
+        "- 內部會議\n" +
+        "  recent: Sprint 12 retro 下週排程; " + "x".repeat(80) + "…\n" +
+        "- 客戶與 BD\n\n" +
+        "Transcript:\nT"
+    );
+    expect(ex.has("f-eng") && ex.get("f-eng")!.some((t) => t.includes("S3E1"))).toBe(false);
+  });
+
+  it("keeps only the newest few per folder", () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      id: `m${i}`,
+      folderId: "f",
+      title: `Acme sync ${String.fromCharCode(65 + i)}`,
+      createdAt: i,
+    }));
+    expect(folderExamples(many, null).get("f")).toEqual([
+      "Acme sync H",
+      "Acme sync G",
+      "Acme sync F",
+      "Acme sync E",
+      "Acme sync D",
+    ]);
+    expect(FILING.maxFolderExampleTitles).toBe(5);
+  });
+
+  it("recognises every platform's birth titles as placeholders", () => {
+    for (const t of [
+      "",
+      "即時會議 · 2026/11/25 下午4:01:02",
+      "即時會議 · 1/1（已復原）",
+      "Live meeting · 11/25/2026, 4:01:02 PM (recovered)",
+      "Meeting Sep 7, 3:20 PM",
+      "會議 2025年9月18日 下午3:20",
+      "2025/11/30 下午3:00 會議",
+      "Meeting Sat, Oct 31, 2:00 PM",
+      "New Recording 12",
+      "Recording_20251130_1530",
+      "GMT20251130-020000_Recording",
+      "20251130_153012",
+      "interview.m4a",
+    ]) {
+      expect(isPlaceholderTitle(t), t).toBe(true);
+    }
+    for (const t of [
+      "The Office S1E5",
+      "Acme Q3 定價談判",
+      "Meeting with Acme 2025 plan",
+      "Sprint 12 retro",
+      "2025 年度規劃與 Acme",
+      "會議室預約系統 v2",
+    ]) {
+      expect(isPlaceholderTitle(t), t).toBe(false);
+    }
   });
 });
 
