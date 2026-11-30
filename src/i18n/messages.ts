@@ -1690,14 +1690,8 @@ export const zhTW = {
   "actionItems.empty": "沒有後續行動項目。",
   "actionItems.noKey": "設定 AI 金鑰後可產生後續行動。",
   "actionItems.failed": "（產生失敗：{error}）",
-  "actionItems.side.us": "我們",
-  "actionItems.side.them": "對方",
-  "actionItems.side.usNamed": "{name}（我們）",
-  "actionItems.side.themNamed": "{name}（對方）",
-  "actionItems.side.count": "{n} 件",
-  "actionItems.side.ownerJoiner": "、",
-  "actionItems.copy.header": "{name} 後續要做：",
-  "actionItems.copy.owner": "（{owner}）",
+  "actionItems.owner.unassigned": "未指定",
+  "actionItems.owner.count": "{n} 件",
   // Built-in template content — eval definitions, eval template sets, and TODO
   // templates. These are resolved into settings at seed/reconcile time (and when
   // the language changes) so built-in templates follow the UI language.
@@ -3520,14 +3514,8 @@ export const en = {
   "actionItems.empty": "No action items.",
   "actionItems.noKey": "Set an AI key to generate action items.",
   "actionItems.failed": "(Failed: {error})",
-  "actionItems.side.us": "Us",
-  "actionItems.side.them": "Them",
-  "actionItems.side.usNamed": "{name} (us)",
-  "actionItems.side.themNamed": "{name} (them)",
-  "actionItems.side.count": "{n} items",
-  "actionItems.side.ownerJoiner": ", ",
-  "actionItems.copy.header": "{name} next steps:",
-  "actionItems.copy.owner": " ({owner})",
+  "actionItems.owner.unassigned": "Unassigned",
+  "actionItems.owner.count": "{n} items",
   // Built-in template content (see the zh-TW block above for notes).
   "tpl.evalSet.tpl-internal.name": "Internal meeting",
   "tpl.evalSet.tpl-sales.name": "Sales call",

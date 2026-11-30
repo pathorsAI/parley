@@ -1,15 +1,10 @@
 import { useMemo } from "react";
-import { Clock, Loader2 } from "lucide-react";
+import { CircleHelp, Clock, Loader2, User } from "lucide-react";
 import { useStore, formatClock } from "../../lib/store";
 import { useStudyArtifactDisplay } from "../../lib/analysis/studyPipeline";
 import { missingProviderRequirement, providerGateKey } from "../../lib/ai/settings";
-import { listLocalFolders } from "../../lib/history/folders";
-import {
-  distinctOwners,
-  groupActionItemsBySide,
-  type ActionItemGroup,
-} from "../../lib/analysis/actionItemSides";
-import { ownerDisplayName } from "../../lib/speakers/owners";
+import { groupActionItemsByOwner, type ActionOwnerGroup } from "../../lib/analysis/actionItemOwners";
+import { resolveSelf } from "../../lib/speakers/self";
 import { useRelabel, useSpeakerLabel } from "../../lib/speakers/useRelabel";
 import { useI18n } from "../../i18n";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -30,10 +25,12 @@ const SEVERITY_DOT: Record<Severity, string> = {
  * the titlebar's analysis chip, not a per-panel button. `onSeek` jumps the audio
  * to a linked moment.
  *
- * Items that say whose they are (`side`) render in two groups — our side first,
- * then the other party. The page header's 複製後續行動 copies both lists as
- * text (useHandoff's studyPageTextFromState). Items with no side (older
- * recordings) keep the one flat list.
+ * Items render grouped by owner, as the phones show them: the user first, then
+ * each speaker in the order they first spoke, then people the items only name,
+ * then 未指定 (lib/analysis/actionItemOwners.ts). Owners read by the speakers'
+ * current names, so renaming a speaker in the transcript moves the header with
+ * it. The page header's copy puts the same groups on the clipboard as numbered
+ * lists (useHandoff's studyPageTextFromState).
  */
 export function ActionItemsPanel({
   onSeek,
@@ -50,19 +47,31 @@ export function ActionItemsPanel({
   const speakerNames = useStore((s) => s.speakerNames);
   const label = useSpeakerLabel();
   const relabel = useRelabel();
-  // Owners read by the speakers' current names, so renaming a speaker in the
-  // transcript renames every follow-up it owns (rows, group header, copy). The
-  // item text cites speakers too — by the names they had when it was written.
+  const marked = useStore((s) => s.selfSpeaker);
+  const micActivity = useStore((s) => s.replay?.micActivity);
+  const voiceSelf = useStore((s) => s.voiceSelfKey);
+  // The item text cites speakers by the names they had when it was written;
+  // it reads by their current names. Owners are grouped from the stored item
+  // (its `ownerKey`), and headed by the speaker's current name.
   const items = useMemo(
     () =>
       stored.map((a) => {
-        const resolved = ownerDisplayName(a, segments, speakerNames, label);
-        const owner = resolved === a.owner && resolved ? relabel(resolved) : resolved;
         const text = relabel(a.text);
-        return owner === a.owner && text === a.text ? a : { ...a, owner, text };
+        return text === a.text ? a : { ...a, text };
       }),
-    [stored, segments, speakerNames, label, relabel],
+    [stored, relabel],
   );
+  const groups = useMemo(() => {
+    const self = resolveSelf(segments, marked, micActivity, voiceSelf);
+    return groupActionItemsByOwner(
+      items,
+      segments,
+      speakerNames,
+      (line) => !!self?.isSelf(line),
+      label,
+      relabel,
+    );
+  }, [items, segments, speakerNames, marked, micActivity, voiceSelf, label, relabel]);
   const status = useStore((s) => s.actionItemsStatus);
   const error = useStore((s) => s.actionItemsError);
   // null = configured. Otherwise the i18n key naming what's still missing.
@@ -74,15 +83,6 @@ export function ActionItemsPanel({
   const display = useStudyArtifactDisplay("actions");
   const running = status === "running";
   const pending = running || display === "queued";
-  const groups = groupActionItemsBySide(items);
-  // Our side is the user's company; theirs is the folder the recording is filed
-  // in (folders are per customer / deal). Either falls back to a plain "us" /
-  // "them" when unknown.
-  const userCompany = useStore((s) => s.settings.userCompany.trim());
-  const folderId = useStore((s) => s.replayFolderId);
-  const folderName =
-    groups && folderId ? (listLocalFolders().find((f) => f.id === folderId)?.name.trim() ?? "") : "";
-  const sideNames = { us: userCompany, them: folderName };
 
   const body = (
     // `relative` anchors the status hint below, which hangs off the bottom edge
@@ -103,11 +103,9 @@ export function ActionItemsPanel({
             <p className="px-1 pt-4 text-center text-xs text-muted-foreground">{t("actionItems.empty")}</p>
           )}
 
-          {groups
-            ? groups.map((g) => (
-                <ActionItemGroupSection key={g.side} group={g} sideName={sideNames[g.side]} onSeek={onSeek} />
-              ))
-            : items.map((a) => <ActionItemRow key={a.id} item={a} onSeek={onSeek} />)}
+          {groups.map((g) => (
+            <ActionItemGroupSection key={g.key ?? `${g.kind}:${g.name ?? ""}`} group={g} onSeek={onSeek} />
+          ))}
 
       {/* Queued / still streaming. Absolutely placed in the gap under the list
           (the report's section spacing, or the scroller's bottom padding), so it
@@ -133,7 +131,8 @@ export function ActionItemsPanel({
   );
 }
 
-/** One action item: done toggle, text (+ owner), and the seekable timestamp. */
+/** One action item: done toggle, text, and the seekable timestamp. The owner
+ *  is the group's header, so the row doesn't repeat it. */
 function ActionItemRow({ item: a, onSeek }: Readonly<{ item: ActionItem; onSeek: (ms: number) => void }>) {
   const toggle = useStore((s) => s.toggleActionItem);
   // Bound to a const so the seek callback keeps the non-null narrowing.
@@ -150,7 +149,6 @@ function ActionItemRow({ item: a, onSeek }: Readonly<{ item: ActionItem; onSeek:
         <span className="min-w-0 flex-1">
           <span className={cn("block text-xs font-medium", a.done && "text-muted-foreground line-through")}>
             {a.text}
-            {a.owner && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">{a.owner}</span>}
           </span>
           {atMs !== null && (
             <button
@@ -171,37 +169,30 @@ function ActionItemRow({ item: a, onSeek }: Readonly<{ item: ActionItem; onSeek:
   );
 }
 
-/** One side's items under a header: dot, side name, owners, count. */
+/** One owner's items under a header: a person mark (filled and in the accent
+ *  for the user), the owner's name, the count. */
 function ActionItemGroupSection({
   group,
-  sideName,
   onSeek,
 }: Readonly<{
-  group: ActionItemGroup;
-  /** The side's own name (company / folder), or "" when unknown. */
-  sideName: string;
+  group: ActionOwnerGroup;
   onSeek: (ms: number) => void;
 }>) {
   const { t } = useI18n();
-  const us = group.side === "us";
-  const plainName = sideName || t(us ? "actionItems.side.us" : "actionItems.side.them");
-  const label = sideName
-    ? t(us ? "actionItems.side.usNamed" : "actionItems.side.themNamed", { name: sideName })
-    : plainName;
-  const owners = distinctOwners(group.items);
+  const Icon = group.kind === "unassigned" ? CircleHelp : User;
 
   return (
     <section className="mb-3 last:mb-0">
       <div className="flex items-center gap-2 border-b border-border px-1 pb-1.5 pt-1">
-        <span className={cn("size-2 shrink-0 rounded-full", us ? "bg-primary" : "bg-muted-foreground/60")} />
-        <span className="min-w-0 truncate text-xs font-semibold">{label}</span>
-        {owners.length > 0 && (
-          <span className="min-w-0 truncate text-[11px] text-muted-foreground">
-            {owners.join(t("actionItems.side.ownerJoiner"))}
-          </span>
-        )}
+        <Icon
+          className={cn("size-3.5 shrink-0", group.isSelf ? "fill-primary text-primary" : "text-muted-foreground")}
+          aria-hidden="true"
+        />
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+          {group.name ?? t("actionItems.owner.unassigned")}
+        </span>
         <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-          {t("actionItems.side.count", { n: group.items.length })}
+          {t("actionItems.owner.count", { n: group.items.length })}
         </span>
       </div>
       {group.items.map((a) => (

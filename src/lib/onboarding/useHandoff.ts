@@ -25,8 +25,8 @@ import {
 import { handoffQuestions, type HandoffQuestions } from "./handoffQuestions";
 import { meetingBackgroundOf, meetingNotesOf } from "../history/meetingNotes";
 import type { StudyTab } from "../store/study";
-import { actionItemsPageText } from "../analysis/actionItemSides";
-import { ownerDisplayName } from "../speakers/owners";
+import { actionItemsByOwnerText, groupActionItemsByOwner } from "../analysis/actionItemOwners";
+import { resolveSelf } from "../speakers/self";
 import { displayLabelerOf, relabelFromState } from "../speakers/useRelabel";
 
 type StoreState = ReturnType<typeof useStore.getState>;
@@ -88,27 +88,22 @@ export function reportMarkdownFromState(s: StoreState, lang: AppLanguage = s.set
   );
 }
 
-/** The 後續行動 tab as the page shows it: grouped by side under the same names
- *  (your company / the folder), owners by the speakers' current names. */
+/** The 後續行動 tab as the page shows it: grouped by owner (the user first,
+ *  then each speaker, people only named, 未指定), each owner's items numbered
+ *  under their current name — the phones' copy format. */
 function actionItemsTextFromState(s: StoreState, lang: AppLanguage): string {
-  const label = displayLabelerOf(s, lang);
   const relabel = relabelFromState(s, lang);
-  const items = s.actionItems.map((a) => {
-    const owner = ownerDisplayName(a, s.segments, s.speakerNames, label);
-    return { ...a, text: relabel(a.text), owner: owner === a.owner && owner ? relabel(owner) : owner };
-  });
-  const folderName = s.replayFolderId
-    ? (listLocalFolders().find((f) => f.id === s.replayFolderId)?.name.trim() ?? "")
-    : "";
-  const sideNames = { us: s.settings.userCompany.trim(), them: folderName };
-  return actionItemsPageText(
+  const items = s.actionItems.map((a) => ({ ...a, text: relabel(a.text) }));
+  const self = resolveSelf(s.segments, s.selfSpeaker, s.replay?.micActivity, s.voiceSelfKey);
+  const groups = groupActionItemsByOwner(
     items,
-    (side) =>
-      translate(lang, "actionItems.copy.header", {
-        name: sideNames[side] || translate(lang, side === "us" ? "actionItems.side.us" : "actionItems.side.them"),
-      }),
-    (owner) => translate(lang, "actionItems.copy.owner", { owner }),
+    s.segments,
+    s.speakerNames,
+    (line) => !!self?.isSelf(line),
+    displayLabelerOf(s, lang),
+    relabel,
   );
+  return actionItemsByOwnerText(groups, translate(lang, "actionItems.owner.unassigned"));
 }
 
 /**
