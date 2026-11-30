@@ -26,11 +26,50 @@ export interface ActionOwnerGroup {
 
 const norm = (s: string) => s.trim().toLowerCase();
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+/**
+ * The speaker an item's TEXT names as its doer, for an item the analysis left
+ * without an owner but wrote one into the sentence — 「負責人為 遠端 3」,
+ * 「由 遠端 2 主導…」, "Owner: Amy", "Amy will…". Only a name next to one of
+ * these cues counts (a speaker merely mentioned — 「回覆 遠端 2 的問題」 — is
+ * not the doer), and only one speaker may match. `candidates` are each
+ * speaker's key with every name they go by. Pure.
+ */
+export function ownerKeyFromText(
+  text: string,
+  candidates: readonly { key: string; names: readonly string[] }[],
+): string | undefined {
+  const hits = new Set<string>();
+  for (const { key, names } of candidates) {
+    for (const name of names) {
+      const n = name.trim();
+      if (!n) continue;
+      const re = escapeRe(n);
+      const cues = [
+        // 負責人為 X / 負責人：X / owner: X
+        String.raw`(?:負責人|負責的人|owner)\s*(?:為|是|[:：])\s*${re}`,
+        // 由 X 主導 / 負責 / 處理 …
+        String.raw`由\s*${re}\s*(?:主導|負責|處理|跟進|追蹤|安排|準備|提供|確認|整理|撰寫|規劃|執行|完成)`,
+        // X 負責 / 主導 / 會…
+        String.raw`(?:^|[\s，,。；;、（(])${re}\s*(?:負責|主導|會去|會再|會|將|來)`,
+        // Amy will / Amy to
+        String.raw`(?:^|\s)${re}\s+(?:will|to|owns|is to)\b`,
+      ];
+      if (cues.some((c) => new RegExp(c, "i").test(text))) hits.add(key);
+    }
+  }
+  return hits.size === 1 ? [...hits][0] : undefined;
+}
+
 /**
  * The items as owner groups. An owner that is a speaker (by `ownerKey`, or by
  * the name matching a speaker's current or default label) groups under that
  * speaker; any other owner groups under the name as written; no owner goes to
  * the unassigned group at the end. Groups with no items are left out.
+ *
+ * An item with no owner field whose sentence names its doer (「由 遠端 2
+ * 主導…」) goes to that speaker too (`ownerKeyFromText`).
  *
  * A speaker is also found by a name they had before a rename (`aliases`, the
  * store's speakerAliases) or by their name as 回放 shows it now (`label`), so
@@ -76,12 +115,20 @@ export function groupActionItemsByOwner(
     return hits.length === 1 ? hits[0] : undefined;
   };
 
+  // Every name a speaker goes by: as shown now, their custom name, an older one.
+  const candidates = order.map((k) => ({
+    key: k,
+    names: [label(lineOf.get(k)!), names[k] ?? "", ...(aliases[k] ?? [])],
+  }));
+
   for (const item of items) {
     const owner = item.owner?.trim();
     const key =
       (item.ownerKey && lineOf.has(item.ownerKey) ? item.ownerKey : undefined) ??
       ownerSpeakerKey(item.owner, segments, names) ??
-      (owner ? (byName(owner) ?? byName(nameOf(owner))) : undefined);
+      (owner ? (byName(owner) ?? byName(nameOf(owner))) : undefined) ??
+      // No owner field, but the sentence says who: 「負責人為 遠端 3」.
+      (owner ? undefined : ownerKeyFromText(item.text, candidates));
     if (key && lineOf.has(key)) {
       bySpeaker.set(key, [...(bySpeaker.get(key) ?? []), item]);
     } else if (owner) {
