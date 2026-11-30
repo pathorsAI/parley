@@ -50,9 +50,7 @@ class FilingCloudTest {
 
     private fun suggest(cloud: CloudClient): FilingSuggestion? = runBlocking {
         FilingSuggester.suggest(
-            segments = segments,
-            speakerLabel = { "Speaker ${it.speaker}" },
-            currentTitle = CLOCK_TITLE,
+            input = FilingInput(segments, { "Speaker ${it.speaker}" }, CLOCK_TITLE),
             folders = listOf(FilingFolder("f-acme", "Acme Corp")),
             chat = cloud,
             language = FilingLanguage.EN,

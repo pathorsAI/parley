@@ -8,6 +8,7 @@ import com.pathors.parley.cloud.RecordingMeta
 import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.cloud.TranscriptSegmentDto
 import com.pathors.parley.kit.FilingFolder
+import com.pathors.parley.kit.FilingInput
 import com.pathors.parley.kit.FilingLanguage
 import com.pathors.parley.kit.FilingRecording
 import com.pathors.parley.kit.FilingSuggester
@@ -118,13 +119,15 @@ class FilingPass(
         )
         val segments = meta.segments.map { it.toKit() }.ifEmpty { fallbackSegments }
         val suggestion = FilingSuggester.suggest(
-            segments = segments,
-            speakerLabel = { speakerLabel(meta, it) },
-            currentTitle = meta.title,
+            input = FilingInput(
+                segments = segments,
+                speakerLabel = { speakerLabel(meta, it) },
+                currentTitle = meta.title,
+                meetingContext = meta.meetingContext,
+            ),
             folders = folders.map { FilingFolder(id = it.id, name = it.name, orgId = it.orgId, note = it.note) },
             chat = cloud,
             language = language(),
-            meetingContext = meta.meetingContext,
             examples = examples,
         ) ?: return null
         // Persisted without the half the user already answered, so no screen —

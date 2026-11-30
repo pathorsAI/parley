@@ -15,11 +15,11 @@ export function FolderNoteField({
   folderId,
   note,
   onSave,
-}: {
+}: Readonly<{
   folderId: string;
   note: string;
   onSave: (note: string) => void;
-}) {
+}>) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(note);
   useEffect(() => setDraft(note), [folderId, note]);

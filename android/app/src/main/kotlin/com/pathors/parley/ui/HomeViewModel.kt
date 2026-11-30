@@ -663,12 +663,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun renameFolder(folder: CloudFolder, name: String, note: String = folder.note.orEmpty()) {
         val newName = LibraryRules.folderNameToCommit(name, current = folder.name)
         val scope = _state.value.scopeOrgId
-        // The note is a personal folder's: an org folder's PATCH takes a name only.
-        val newNote = if (scope == null && folder.orgId == null) {
-            LibraryRules.folderNoteToCommit(note, current = folder.note)
-        } else {
-            null
-        }
+        val newNote = noteToCommit(folder, scope, note)
         if (newName == null && newNote == null) return
         val storedNote = newNote?.ifEmpty { null }
         if (DemoMode.isActive) {
@@ -679,22 +674,36 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         viewModelScope.launch {
-            val result = runCatchingCancellable {
-                if (newName != null) {
-                    if (scope == null) {
-                        container.cloud.renameFolder(folder.id, newName)
-                    } else {
-                        container.cloud.renameOrgFolder(scope, folder.id, newName)
-                    }
-                }
-                if (newNote != null) container.cloud.setFolderNote(folder.id, storedNote)
-            }
+            val result = runCatchingCancellable { sendFolderEdit(scope, folder.id, newName, newNote, storedNote) }
             when {
                 _state.value.scopeOrgId != scope -> Unit
                 result.isSuccess -> applyFolderEdited(scope, folder.id, newName, newNote, storedNote)
                 else -> reportFolderFailure(result)
             }
         }
+    }
+
+    /** The note edit to send, or null for none: a note is a personal folder's,
+     *  since an org folder's PATCH takes a name only. */
+    private fun noteToCommit(folder: CloudFolder, scope: String?, note: String): String? =
+        if (scope == null && folder.orgId == null) LibraryRules.folderNoteToCommit(note, current = folder.note) else null
+
+    /** The rename (personal or org) and the note change, each only when it changed. */
+    private suspend fun sendFolderEdit(
+        scope: String?,
+        folderId: String,
+        newName: String?,
+        newNote: String?,
+        storedNote: String?,
+    ) {
+        if (newName != null) {
+            if (scope == null) {
+                container.cloud.renameFolder(folderId, newName)
+            } else {
+                container.cloud.renameOrgFolder(scope, folderId, newName)
+            }
+        }
+        if (newNote != null) container.cloud.setFolderNote(folderId, storedNote)
     }
 
     /**

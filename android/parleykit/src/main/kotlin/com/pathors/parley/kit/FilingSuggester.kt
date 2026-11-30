@@ -51,6 +51,22 @@ data class FilingRecording(
  * a folder the user does not have yet, which the caller must create before it
  * can file anything into it.
  */
+/**
+ * The recording the filing pass reads: its transcript, how each speaker is
+ * labelled, what it is called now and the meeting context the user wrote.
+ *
+ * @param speakerLabel the label a segment's speaker is shown under — the name
+ *   stored in the recording's `speakerNames` when there is one, which is what
+ *   the desktop's `transcriptWithTimestamps` sends.
+ * @param meetingContext the recording's `meetingContext`, "" for none.
+ */
+data class FilingInput(
+    val segments: List<TranscriptSegment>,
+    val speakerLabel: (TranscriptSegment) -> String,
+    val currentTitle: String,
+    val meetingContext: String = "",
+)
+
 data class FilingFolderSuggestion(
     val folderId: String?,
     val name: String,
@@ -117,32 +133,26 @@ object FilingSuggester {
      * current title and leaves the recording where it is. Throws only on
      * transport/HTTP failure, which means the same thing to the caller.
      *
-     * @param speakerLabel the label a segment's speaker is shown under — the
-     *   name stored in the recording's `speakerNames` when there is one, which
-     *   is what the desktop's `transcriptWithTimestamps` sends.
      * @param language the app's UI language; the title is written in it
      *   whatever language was spoken.
-     * @param meetingContext the recording's `meetingContext`, "" for none.
      * @param examples each folder's example titles by folder id, as
      *   [folderExamples] picks them; empty when the library could not be read.
      */
     suspend fun suggest(
-        segments: List<TranscriptSegment>,
-        speakerLabel: (TranscriptSegment) -> String,
-        currentTitle: String,
+        input: FilingInput,
         folders: List<FilingFolder>,
         chat: ChatCompletions,
         language: FilingLanguage,
-        meetingContext: String = "",
         examples: Map<String, List<String>> = emptyMap(),
     ): FilingSuggestion? {
-        val rendered = transcript(segments, speakerLabel)
+        val currentTitle = input.currentTitle
+        val rendered = transcript(input.segments, input.speakerLabel)
         if (rendered.isEmpty()) return null
         val excerpt = capped(rendered)
 
         val response = chat.chatCompletion(
             AiTask.filing(language),
-            userMessage(currentTitle, folders, excerpt, meetingContext, examples),
+            userMessage(currentTitle, folders, excerpt, input.meetingContext, examples),
         )
         val payload = CloudChat.content(response)?.let(::parse) ?: return null
 
@@ -215,7 +225,7 @@ object FilingSuggester {
             if (folderId.isNullOrEmpty() || r.id == excludeId || isPlaceholderTitle(r.title)) continue
             val list = out.getOrPut(folderId) { mutableListOf() }
             if (list.size >= FilingPrompt.MAX_FOLDER_EXAMPLE_TITLES) continue
-            list += clipLine(r.title, FilingPrompt.MAX_FOLDER_EXAMPLE_CHARACTERS)
+            list.add(clipLine(r.title, FilingPrompt.MAX_FOLDER_EXAMPLE_CHARACTERS))
         }
         return out
     }
