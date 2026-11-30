@@ -63,6 +63,42 @@ export function ownerKeyFromText(
 }
 
 /**
+ * An item's sentence without the part that says who does it — the group's
+ * header already says that, and the copied list would otherwise repeat the name
+ * on every line: 「安排派對，負責人為 遠端 3」 → 「安排派對」, 「由 遠端 2 主導將
+ * X 整合」 → 「將 X 整合」, "Amy will send the quote" → "Send the quote". Only
+ * the owner cues `ownerKeyFromText` reads are removed; a name used any other way
+ * stays. Returns the text unchanged when nothing matched or nothing would be
+ * left. Pure.
+ */
+export function stripOwnerFromText(text: string, ownerNames: readonly string[]): string {
+  let out = text;
+  for (const name of ownerNames) {
+    const n = name.trim();
+    if (!n) continue;
+    const re = escapeRe(n);
+    out = out
+      // …，負責人為 X。 / (owner: X)
+      .replace(new RegExp(String.raw`[，,；;、\s]*[（(]?\s*(?:負責人|負責的人|owner)\s*(?:為|是|[:：])\s*${re}\s*[）)]?`, "gi"), "")
+      // （X） / (X) as a trailing note
+      .replace(new RegExp(String.raw`\s*[（(]\s*${re}\s*[）)]`, "g"), "")
+      // 由 X 主導… → …
+      .replace(
+        new RegExp(String.raw`由\s*${re}\s*(?:主導|負責|處理|跟進|追蹤|安排|準備|提供|確認|整理|撰寫|規劃|執行|完成)?\s*`, "g"),
+        "",
+      )
+      // X 負責… / X 會… at the start → …
+      .replace(new RegExp(String.raw`^\s*${re}\s*(?:負責|主導|會去|會再|會|將|來)\s*`), "")
+      // Amy will … / Amy to … at the start → …
+      .replace(new RegExp(String.raw`^\s*${re}\s+(?:will|is to|to)\s+`, "i"), "");
+  }
+  out = out.replace(/^[\s，,；;、:：]+/, "").replace(/[\s，,；;、]+([。.]?)$/, "$1").trim();
+  if (!out) return text;
+  // An English sentence that lost its subject starts with a capital again.
+  return /^[a-z]/.test(out) && out !== text ? out[0].toUpperCase() + out.slice(1) : out;
+}
+
+/**
  * The items as owner groups. An owner that is a speaker (by `ownerKey`, or by
  * the name matching a speaker's current or default label) groups under that
  * speaker; any other owner groups under the name as written; no owner goes to
@@ -145,14 +181,22 @@ export function groupActionItemsByOwner(
   const speakers = order.filter((k) => bySpeaker.has(k));
   const ordered = [...speakers.filter((k) => selfKeys.has(k)), ...speakers.filter((k) => !selfKeys.has(k))];
 
+  // The header names the owner, so the rows don't: each item's text loses the
+  // part that says who does it.
+  const without = (list: ActionItem[], ownerNames: readonly string[]) =>
+    list.map((a) => {
+      const text = stripOwnerFromText(a.text, ownerNames);
+      return text === a.text ? a : { ...a, text };
+    });
+
   const groups: ActionOwnerGroup[] = ordered.map((key) => ({
     kind: "speaker",
     key,
     isSelf: selfKeys.has(key),
     name: label(lineOf.get(key)!),
-    items: bySpeaker.get(key)!,
+    items: without(bySpeaker.get(key)!, candidates.find((c) => c.key === key)?.names ?? []),
   }));
-  for (const g of named) groups.push({ kind: "named", isSelf: false, name: g.name, items: g.items });
+  for (const g of named) groups.push({ kind: "named", isSelf: false, name: g.name, items: without(g.items, [g.name]) });
   if (unassigned.length) groups.push({ kind: "unassigned", isSelf: false, name: null, items: unassigned });
   return groups;
 }

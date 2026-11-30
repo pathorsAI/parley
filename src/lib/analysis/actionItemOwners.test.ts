@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionItemsByOwnerText, groupActionItemsByOwner, ownerKeyFromText } from "./actionItemOwners";
+import { actionItemsByOwnerText, groupActionItemsByOwner, ownerKeyFromText, stripOwnerFromText } from "./actionItemOwners";
 import type { ActionItem, TranscriptSegment } from "../types";
 
 const item = (id: string, extra: Partial<ActionItem> = {}): ActionItem =>
@@ -115,10 +115,27 @@ describe("groupActionItemsByOwner with owners only in the text", () => {
       () => false,
       lbl,
     );
-    expect(groups.map((g) => [g.name, g.items.map((i) => i.id).join("")])).toEqual([
-      ["遠端 2", "b"],
-      ["遠端 3", "a"],
-      [null, "c"],
+    expect(groups.map((g) => [g.name, g.items.map((i) => i.text).join("|")])).toEqual([
+      ["遠端 2", "整合"],
+      ["遠端 3", "安排派對"],
+      [null, "確認版本"],
     ]);
+  });
+});
+
+describe("stripOwnerFromText", () => {
+  it("drops the part that names the owner", () => {
+    expect(stripOwnerFromText("安排會後獎勵派對並使用編號邀請，負責人為 遠端 3", ["遠端 3"])).toBe("安排會後獎勵派對並使用編號邀請");
+    expect(stripOwnerFromText("由 遠端 2 主導將 shared memory 功能整合至 onboarding 流程", ["遠端 2"])).toBe(
+      "將 shared memory 功能整合至 onboarding 流程",
+    );
+    expect(stripOwnerFromText("Amy 會寄報價單", ["Amy"])).toBe("寄報價單");
+    expect(stripOwnerFromText("寄報價單（Amy）", ["Amy"])).toBe("寄報價單");
+    expect(stripOwnerFromText("Amy will send the quote", ["Amy"])).toBe("Send the quote");
+  });
+
+  it("keeps a name used any other way, and never empties the text", () => {
+    expect(stripOwnerFromText("回覆 遠端 2 的問題", ["遠端 2"])).toBe("回覆 遠端 2 的問題");
+    expect(stripOwnerFromText("負責人為 遠端 3", ["遠端 3"])).toBe("負責人為 遠端 3");
   });
 });
