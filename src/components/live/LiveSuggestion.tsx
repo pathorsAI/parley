@@ -60,18 +60,17 @@ function useOpeningCard(): ShownCard | null {
   const startedAt = useLiveMeeting((s) => s.meetingStartedAt);
   const pausedAt = useLiveMeeting((s) => s.meetingPausedAt);
   const pausedTotal = useLiveMeeting((s) => s.meetingPausedTotalMs);
-  const [, tick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const running = status === "recording" || status === "paused";
   useEffect(() => {
     if (!running) return;
-    const id = setInterval(() => tick((n) => n + 1), 5_000);
+    const id = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(id);
   }, [running]);
-  const elapsedMs = meetingElapsedMs({
-    meetingStartedAt: startedAt,
-    meetingPausedAt: pausedAt,
-    meetingPausedTotalMs: pausedTotal,
-  });
+  const elapsedMs = meetingElapsedMs(
+    { meetingStartedAt: startedAt, meetingPausedAt: pausedAt, meetingPausedTotalMs: pausedTotal },
+    now,
+  );
   const items = openingAgenda({ todos, turns: finalTurns(segments), elapsedMs, running });
   if (items.length === 0) return null;
   return {

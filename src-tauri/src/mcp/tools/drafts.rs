@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use crate::mcp::registry::{tool, Domain, Field, Handler};
 
 pub(super) const DOMAIN: Domain = Domain {
-    schemas,
+    schemas: schemas_with_guidance,
     handlers: &[
         ("list_meeting_drafts", Handler::Forward(&[])),
         ("create_meeting_draft", Handler::ForwardWith(draft_args)),
@@ -14,6 +14,33 @@ pub(super) const DOMAIN: Domain = Domain {
         ("delete_meeting_draft", Handler::Forward(&[Field::Required("id")])),
     ],
 };
+
+/// Appended to `create_meeting_draft`: how a draft should open the meeting.
+const OPENING_GUIDANCE: &str = " The meeting holds the agenda's first items on screen from its first \
+     second, so start the agenda with how the meeting opens: item 1 a line of small talk, item 2 \
+     the standard opening (thanks, how long, what will be covered, a check that this works), each \
+     a complete sentence the user can read aloud as is. Before writing the small talk, \
+     search_meetings for the attendees and build it on something they actually said.";
+
+/// Appended to `update_meeting_draft`: what closes a draft.
+const CLOSED_GUIDANCE: &str = " A draft is closed once the meeting started from it has been recorded \
+     and saved; updating it then fails with an error naming that recording.";
+
+/// The catalog entries, with the guidance above added to the two tools it
+/// belongs to.
+fn schemas_with_guidance() -> Vec<Value> {
+    let mut tools = schemas();
+    for entry in &mut tools {
+        let note = match entry["name"].as_str() {
+            Some("create_meeting_draft") => OPENING_GUIDANCE,
+            Some("update_meeting_draft") => CLOSED_GUIDANCE,
+            _ => continue,
+        };
+        let text = entry["description"].as_str().unwrap_or_default().to_string() + note;
+        entry["description"] = Value::String(text);
+    }
+    tools
+}
 
 /// A list argument, passed on as given when every item passes `ok`; `null`
 /// when absent.
@@ -173,13 +200,6 @@ fn schemas() -> Vec<Value> {
              ({ when: what they say, then: where to steer }), and `topics`, each a full \
              sentence the user could say as is, to \
              bring up when the conversation runs dry. Up to 30 items each. \
-             The meeting holds the agenda's first items on screen from its \
-             first second, so start the agenda with how the meeting opens: \
-             item 1 a line of small talk, item 2 the standard opening \
-             (thanks, how long, what will be covered, a check that this \
-             works), each a complete sentence the user can read aloud as is. \
-             Before writing the small talk, search_meetings for the \
-             attendees and build it on something they actually said. \
              `title` may be left out: a draft with a start time is then named \
              after it. Safe to call while a meeting is recording.",
             json!({
@@ -209,9 +229,7 @@ fn schemas() -> Vec<Value> {
              pass an empty array to clear one. Moving `startAt` without `endAt` \
              keeps the meeting's length; `startAt: null` makes the draft \
              untimed. Returns the updated draft. Safe to call while a meeting \
-             is recording. A draft is closed once the meeting started from \
-             it has been recorded and saved; updating it then fails with an \
-             error naming that recording.",
+             is recording.",
             update_schema(),
         ),
         tool(
