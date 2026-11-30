@@ -102,6 +102,7 @@ function actionItemsTextFromState(s: StoreState, lang: AppLanguage): string {
     (line) => !!self?.isSelf(line),
     displayLabelerOf(s, lang),
     relabel,
+    s.speakerAliases,
   );
   return actionItemsByOwnerText(groups, translate(lang, "actionItems.owner.unassigned"));
 }

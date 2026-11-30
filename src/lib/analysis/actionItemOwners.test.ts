@@ -49,6 +49,22 @@ describe("groupActionItemsByOwner", () => {
     expect(groups[0]).toMatchObject({ kind: "speaker", name: "Benjamin" });
   });
 
+  it("keeps an owner written by a speaker's old name with that speaker, under the new name", () => {
+    const renamed = { "mix-1": "Amy", "mix-2": "Benjamin" };
+    const groups = groupActionItemsByOwner(
+      [item("a", { owner: "Ben" }), item("b", { owner: "Benjamin" })],
+      segments,
+      renamed,
+      isSelf,
+      (line) => renamed[`${line.source}-${line.speaker}` as keyof typeof renamed],
+      (owner) => owner,
+      { "mix-2": ["Ben"] },
+    );
+    expect(groups.map((g) => [g.kind, g.name, g.items.map((i) => i.id).join("")])).toEqual([
+      ["speaker", "Benjamin", "ab"],
+    ]);
+  });
+
   it("is empty with no items", () => {
     expect(groupActionItemsByOwner([], segments, names, isSelf, label)).toEqual([]);
   });

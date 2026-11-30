@@ -32,10 +32,14 @@ const norm = (s: string) => s.trim().toLowerCase();
  * speaker; any other owner groups under the name as written; no owner goes to
  * the unassigned group at the end. Groups with no items are left out.
  *
+ * A speaker is also found by a name they had before a rename (`aliases`, the
+ * store's speakerAliases) or by their name as 回放 shows it now (`label`), so
+ * an owner the model wrote as "Amy" stays with that speaker after 回放 renames
+ * her "Amelia", and the header reads "Amelia".
+ *
  * `isSelf` says which speaker line is the user; `label` renders a speaker's
- * current name; `nameOf` renders an owner written as a plain name (the screen
- * passes the relabeler, so a name the speakers had when the item was written
- * reads as they are called now).
+ * current name, as 回放 does; `nameOf` renders an owner written as a plain
+ * name (the screen passes the relabeler).
  */
 export function groupActionItemsByOwner(
   items: readonly ActionItem[],
@@ -44,6 +48,7 @@ export function groupActionItemsByOwner(
   isSelf: (line: Line) => boolean,
   label: (line: Line) => string,
   nameOf: (owner: string) => string = (owner) => owner,
+  aliases: Record<string, readonly string[]> = {},
 ): ActionOwnerGroup[] {
   if (items.length === 0) return [];
 
@@ -61,10 +66,22 @@ export function groupActionItemsByOwner(
   const bySpeaker = new Map<string, ActionItem[]>();
   const named: { name: string; items: ActionItem[] }[] = [];
   const unassigned: ActionItem[] = [];
+  // A speaker by a name they go by now or went by before a rename: one match only.
+  const byName = (name: string): string | undefined => {
+    const want = norm(name);
+    if (!want) return undefined;
+    const hits = order.filter(
+      (k) => norm(label(lineOf.get(k)!)) === want || (aliases[k] ?? []).some((a) => norm(a) === want),
+    );
+    return hits.length === 1 ? hits[0] : undefined;
+  };
+
   for (const item of items) {
-    const key =
-      item.ownerKey && lineOf.has(item.ownerKey) ? item.ownerKey : ownerSpeakerKey(item.owner, segments, names);
     const owner = item.owner?.trim();
+    const key =
+      (item.ownerKey && lineOf.has(item.ownerKey) ? item.ownerKey : undefined) ??
+      ownerSpeakerKey(item.owner, segments, names) ??
+      (owner ? (byName(owner) ?? byName(nameOf(owner))) : undefined);
     if (key && lineOf.has(key)) {
       bySpeaker.set(key, [...(bySpeaker.get(key) ?? []), item]);
     } else if (owner) {

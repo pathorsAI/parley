@@ -45,6 +45,7 @@ export function ActionItemsPanel({
   const stored = useStore((s) => s.actionItems);
   const segments = useStore((s) => s.segments);
   const speakerNames = useStore((s) => s.speakerNames);
+  const speakerAliases = useStore((s) => s.speakerAliases);
   const label = useSpeakerLabel();
   const relabel = useRelabel();
   const marked = useStore((s) => s.selfSpeaker);
@@ -70,8 +71,9 @@ export function ActionItemsPanel({
       (line) => !!self?.isSelf(line),
       label,
       relabel,
+      speakerAliases,
     );
-  }, [items, segments, speakerNames, marked, micActivity, voiceSelf, label, relabel]);
+  }, [items, segments, speakerNames, speakerAliases, marked, micActivity, voiceSelf, label, relabel]);
   const status = useStore((s) => s.actionItemsStatus);
   const error = useStore((s) => s.actionItemsError);
   // null = configured. Otherwise the i18n key naming what's still missing.
