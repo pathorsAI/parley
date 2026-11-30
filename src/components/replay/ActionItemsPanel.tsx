@@ -134,39 +134,40 @@ export function ActionItemsPanel({
   );
 }
 
-/** One action item: done toggle, text, and the seekable timestamp. The owner
- *  is the group's header, so the row doesn't repeat it. */
+/** One action item as a small grey card: done toggle, the text, and the
+ *  seekable timestamp on the same line at the right edge. The owner is the
+ *  group's header, so the card doesn't repeat it. */
 function ActionItemRow({ item: a, onSeek }: Readonly<{ item: ActionItem; onSeek: (ms: number) => void }>) {
   const toggle = useStore((s) => s.toggleActionItem);
   // Bound to a const so the seek callback keeps the non-null narrowing.
   const atMs = a.atMs;
   return (
-    <div className="border-b border-border px-1 py-2.5 last:border-b-0">
-      <label className="flex cursor-pointer items-start gap-2">
+    <div className="rounded-lg bg-muted/60 px-3 py-2.5">
+      <label className="flex cursor-pointer items-start gap-2.5">
         <input
           type="checkbox"
           checked={a.done}
           onChange={() => toggle(a.id)}
-          className="mt-0.5 size-3.5 accent-primary"
+          className="mt-0.5 size-3.5 shrink-0 accent-primary"
         />
-        <span className="min-w-0 flex-1">
-          <span className={cn("block text-xs font-medium", a.done && "text-muted-foreground line-through")}>
-            {a.text}
-          </span>
-          {atMs !== null && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                onSeek(atMs);
-              }}
-              className="mt-1 inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
-            >
-              <span className={cn("size-2 rounded-full", a.severity ? SEVERITY_DOT[a.severity] : "bg-muted-foreground")} />
-              <span className="tabular-nums">{formatClock(atMs)}</span>
-            </button>
-          )}
+        <span
+          className={cn("min-w-0 flex-1 text-xs font-medium leading-relaxed", a.done && "text-muted-foreground line-through")}
+        >
+          {a.text}
         </span>
+        {atMs !== null && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              onSeek(atMs);
+            }}
+            className="mt-px inline-flex shrink-0 items-center gap-1 text-[11px] text-primary hover:underline"
+          >
+            <span className={cn("size-2 rounded-full", a.severity ? SEVERITY_DOT[a.severity] : "bg-muted-foreground")} />
+            <span className="tabular-nums">{formatClock(atMs)}</span>
+          </button>
+        )}
       </label>
     </div>
   );
@@ -191,8 +192,8 @@ function ActionItemGroupSection({
   const key = group.kind === "speaker" ? group.key : undefined;
 
   return (
-    <section className="mb-3 last:mb-0">
-      <div className="flex items-center gap-2 border-b border-border px-1 pb-1.5 pt-1">
+    <section className="mb-5 last:mb-0">
+      <div className="mb-2 flex items-center gap-2 px-1 pt-1">
         <Icon
           className={cn("size-3.5 shrink-0", group.isSelf ? "fill-primary text-primary" : "text-muted-foreground")}
           aria-hidden="true"
@@ -230,26 +231,28 @@ function ActionItemGroupSection({
           {t("actionItems.owner.count", { n: group.items.length })}
         </span>
       </div>
-      {group.items.map((a) => (
-        <ActionItemRow key={a.id} item={a} onSeek={onSeek} />
-      ))}
+      <div className="flex flex-col gap-1.5">
+        {group.items.map((a) => (
+          <ActionItemRow key={a.id} item={a} onSeek={onSeek} />
+        ))}
+      </div>
     </section>
   );
 }
 
-/** Placeholder rows matching a real item — checkbox, a line of text, the small
- *  timestamp chip under it — with the same padding and dividers. */
+/** Placeholder cards matching a real item — checkbox, a line of text, the
+ *  timestamp at the right — in the same grey card and spacing. */
 function ActionItemSkeletonRows() {
   return (
-    <div aria-hidden="true">
+    <div aria-hidden="true" className="flex flex-col gap-1.5">
       {["w-4/5", "w-3/5", "w-2/3"].map((w) => (
-        <div key={w} className="border-b border-border px-1 py-2.5 last:border-b-0">
-          <div className="flex items-start gap-2">
+        <div key={w} className="rounded-lg bg-muted/60 px-3 py-2.5">
+          <div className="flex items-start gap-2.5">
             <Skeleton className="mt-0.5 size-3.5 shrink-0 rounded-sm" />
             <span className="min-w-0 flex-1">
               <Skeleton className={`my-px h-3.5 ${w}`} />
-              <Skeleton className="mt-1.5 h-3.5 w-12 rounded-full" />
             </span>
+            <Skeleton className="h-3.5 w-10 shrink-0 rounded-full" />
           </div>
         </div>
       ))}
