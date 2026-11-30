@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Lightbulb, MessageCircleQuestion } from "lucide-react";
 import { formatClock, useStore } from "../../lib/store";
 import { useStickToBottom } from "../../lib/useStickToBottom";
-import { shownGroups, type ShownCard, type ShownGroup } from "../../lib/meeting/liveSuggest";
+import { finalTurns, shownGroups, type ShownCard, type ShownGroup } from "../../lib/meeting/liveSuggest";
+import { openingAgenda } from "../../lib/meeting/openingAgenda";
+import { meetingElapsedMs } from "../../lib/store/meeting";
 import { CLOUD_ENABLED } from "../../lib/flags";
 import { useLiveMeeting } from "../../lib/meeting/liveSession";
 import { meetingCommand } from "../../lib/meeting/meetingWindow";
@@ -47,6 +49,51 @@ export function LiveSuggestionLines({
       </ul>
     </div>
   );
+}
+
+/** The opening, as a card: the agenda's first open items (openingAgenda.ts),
+ *  re-read every few seconds so it leaves on time. Null when it is over. */
+function useOpeningCard(): ShownCard | null {
+  const todos = useLiveMeeting((s) => s.todos);
+  const segments = useLiveMeeting((s) => s.segments);
+  const status = useLiveMeeting((s) => s.meetingStatus);
+  const startedAt = useLiveMeeting((s) => s.meetingStartedAt);
+  const pausedAt = useLiveMeeting((s) => s.meetingPausedAt);
+  const pausedTotal = useLiveMeeting((s) => s.meetingPausedTotalMs);
+  const [now, setNow] = useState(() => Date.now());
+  const running = status === "recording" || status === "paused";
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, [running]);
+  const elapsedMs = meetingElapsedMs(
+    { meetingStartedAt: startedAt, meetingPausedAt: pausedAt, meetingPausedTotalMs: pausedTotal },
+    now,
+  );
+  const items = openingAgenda({ todos, turns: finalTurns(segments), elapsedMs, running });
+  if (items.length === 0) return null;
+  return {
+    mode: "turn",
+    atMs: 0,
+    finalsAtShow: 0,
+    items: items.map((t) => ({ key: `agenda:${t.id}`, kind: "question", text: t.text, source: null, confidence: 1 })),
+  };
+}
+
+/**
+ * The opening, held where live suggestions appear from the meeting's first
+ * second: the agenda's first items, each leaving as it is ticked or said.
+ * Shown with or without live suggestions on — it is the user's own agenda.
+ * Nothing for a meeting without one.
+ */
+export function OpeningAgendaBar({
+  compact = false,
+  className = "mx-5 mt-3",
+}: Readonly<{ compact?: boolean; className?: string }>) {
+  const card = useOpeningCard();
+  if (!card) return null;
+  return <LiveSuggestionLines card={card} compact={compact} className={`${className} rounded-lg bg-primary/10 px-3 py-2`} />;
 }
 
 /** The full window's suggestion, between the title and the tabs so it shows on

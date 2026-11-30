@@ -45,7 +45,7 @@ import { displaySpeakerLabel, labelContextOf } from "../../lib/speakers/labels";
 import { DestinationField } from "../DestinationSheet";
 import { MeetingContextField } from "../MeetingContextField";
 import { useMeetingDestination } from "../useMeetingDestination";
-import { LiveSuggestionFeed, LiveSuggestToggle } from "./LiveSuggestion";
+import { LiveSuggestionFeed, LiveSuggestToggle, OpeningAgendaBar } from "./LiveSuggestion";
 import { NotesEditor } from "./NotesEditor";
 import { LiveBanners } from "./LiveScreen";
 import { useTabShortcuts } from "../../lib/commands/tabs";
@@ -270,6 +270,7 @@ function MiniWindow({
       {tab === "coach" && (
         // Scrollable and selectable, like the transcript: not a drag handle.
         <div data-no-drag className="flex min-h-0 flex-1 cursor-text select-text flex-col border-t">
+          <OpeningAgendaBar compact className="mx-1.5 mt-1.5" />
           <LiveSuggestionFeed compact />
         </div>
       )}
@@ -591,7 +592,12 @@ export function MeetingFloatingWindow() {
           >
             {tab === "transcript" && <TranscriptPanel variant="floating" />}
             {tab === "notes" && <NotesPad />}
-            {tab === "coach" && <LiveSuggestionFeed />}
+            {tab === "coach" && (
+              <>
+                <OpeningAgendaBar className="mx-3 mt-3" />
+                <LiveSuggestionFeed />
+              </>
+            )}
           </div>
         </div>
       </div>

@@ -83,6 +83,8 @@ export function beginLiveSession(): void {
   useStore.setState(cleared as Partial<ParleyState>);
   useLiveStore.setState(prep);
   useLiveStore.getState().startMeeting();
+  // The draft this meeting came from is closed when its recording is saved.
+  useLiveStore.setState({ meetingDraftId: fromDraft });
 }
 
 /**
@@ -91,6 +93,9 @@ export function beginLiveSession(): void {
  * where it was — unless the user has started on another draft meanwhile.
  */
 function returnPrep(): void {
+  // Started from a draft that is still on the list: the prep is there already.
+  const draftId = useLiveStore.getState().meetingDraftId;
+  if (draftId && useStore.getState().drafts.some((d) => d.id === draftId)) return;
   if (!mainPrepIsEmpty(useStore.getState())) {
     log.info("meeting: prep not returned, the main window's prep is in use");
     return;
