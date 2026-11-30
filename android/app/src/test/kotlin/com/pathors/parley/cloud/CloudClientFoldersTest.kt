@@ -15,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val ENG_NOTE = "看影集練英文"
+
 /**
  * Folders, organizations and the two ways a recording changes hands, on the
  * wire. These are the shapes iOS `CloudClient` and the desktop already send;
@@ -53,13 +55,13 @@ class CloudClientFoldersTest {
     @Test
     fun `a folder's note reads as text, null, or absent on an older server`() = runBlocking {
         ok(
-            """{"folders":[{"id":"f1","name":"英文練習","note":"看影集練英文"},""" +
+            """{"folders":[{"id":"f1","name":"英文練習","note":"$ENG_NOTE"},""" +
                 """{"id":"f2","name":"Ops","note":null},{"id":"f3","name":"Old"}]}""",
         )
 
         val folders = client().listFolders()
 
-        assertEquals(listOf("看影集練英文", null, null), folders.map { it.note })
+        assertEquals(listOf(ENG_NOTE, null, null), folders.map { it.note })
     }
 
     @Test
@@ -68,7 +70,7 @@ class CloudClientFoldersTest {
         ok()
         val cloud = client()
 
-        cloud.setFolderNote("f1", "看影集練英文")
+        cloud.setFolderNote("f1", ENG_NOTE)
         cloud.setFolderNote("f1", null)
 
         val set = server.takeRequest()
@@ -76,7 +78,7 @@ class CloudClientFoldersTest {
         assertEquals("/folders/f1", set.path)
         val setBody = bodyOf(set)
         assertEquals(setOf("note"), setBody.keys)
-        assertEquals("看影集練英文", setBody.getValue("note").jsonPrimitive.content)
+        assertEquals(ENG_NOTE, setBody.getValue("note").jsonPrimitive.content)
         val clear = bodyOf(server.takeRequest())
         assertEquals(setOf("note"), clear.keys)
         assertEquals(JsonNull, clear.getValue("note"))

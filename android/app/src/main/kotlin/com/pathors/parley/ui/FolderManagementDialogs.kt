@@ -47,6 +47,43 @@ internal class FolderChipActions(
     val onDelete: (CloudFolder) -> Unit = {},
 )
 
+/** The folder-name field; Done confirms when it is the dialog's [lastField]. */
+@Composable
+private fun FolderNameField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    focus: FocusRequester,
+    lastField: Boolean,
+    onDone: () -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(stringResource(R.string.library_folder_name_hint)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = if (lastField) ImeAction.Done else ImeAction.Next,
+        ),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        modifier = Modifier.focusRequester(focus),
+    )
+}
+
+/** The user's note about what goes in the folder (a personal folder's rename). */
+@Composable
+private fun FolderNoteField(value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(stringResource(R.string.library_folder_note_label)) },
+        placeholder = { Text(stringResource(R.string.library_folder_note_hint)) },
+        minLines = 2,
+        maxLines = 4,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    )
+}
+
 /**
  * The name field for [naming], prefilled with the folder's name on a rename
  * (selected, so typing replaces it) and empty for a new folder. The confirm is
@@ -93,29 +130,8 @@ internal fun FolderNameDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    placeholder = { Text(stringResource(R.string.library_folder_name_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        imeAction = if (editsNote) ImeAction.Next else ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { confirm() }),
-                    modifier = Modifier.focusRequester(focus),
-                )
-                if (editsNote) {
-                    OutlinedTextField(
-                        value = noteDraft,
-                        onValueChange = { noteDraft = LibraryRules.clipFolderNoteDraft(it) },
-                        label = { Text(stringResource(R.string.library_folder_note_label)) },
-                        placeholder = { Text(stringResource(R.string.library_folder_note_hint)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    )
-                }
+                FolderNameField(draft, { draft = it }, focus, lastField = !editsNote, onDone = confirm)
+                if (editsNote) FolderNoteField(noteDraft) { noteDraft = LibraryRules.clipFolderNoteDraft(it) }
             }
         },
         confirmButton = {

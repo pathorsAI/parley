@@ -563,24 +563,7 @@ fun HomeScreen(
     }
 
     namingFolder?.let { naming ->
-        // The note is a personal folder's; an org folder's rename is a name only.
-        val editsNote = naming is FolderNaming.Rename && state.scopeOrgId == null && naming.folder.orgId == null
-        FolderNameDialog(
-            naming = naming,
-            onConfirm = { name, note ->
-                namingFolder = null
-                when (naming) {
-                    FolderNaming.Create -> viewModel.createFolderFromRow(name)
-                    is FolderNaming.Rename -> if (editsNote) {
-                        viewModel.renameFolder(naming.folder, name, note)
-                    } else {
-                        viewModel.renameFolder(naming.folder, name)
-                    }
-                }
-            },
-            onDismiss = { namingFolder = null },
-            editsNote = editsNote,
-        )
+        FolderNamingDialog(naming, state.scopeOrgId, viewModel, onDone = { namingFolder = null })
     }
 
     confirmingFolderDelete?.let { folder ->
@@ -2409,5 +2392,32 @@ private fun LibraryEmptyState(state: EmptyLibraryState, onImport: () -> Unit) {
         } else {
             null
         },
+    )
+}
+
+/**
+ * The create / rename dialog for a folder row. A personal folder's rename also
+ * edits its note; an org folder's rename is a name only.
+ */
+@Composable
+private fun FolderNamingDialog(
+    naming: FolderNaming,
+    scopeOrgId: String?,
+    viewModel: HomeViewModel,
+    onDone: () -> Unit,
+) {
+    val editsNote = naming is FolderNaming.Rename && scopeOrgId == null && naming.folder.orgId == null
+    FolderNameDialog(
+        naming = naming,
+        onConfirm = { name, note ->
+            onDone()
+            when (naming) {
+                FolderNaming.Create -> viewModel.createFolderFromRow(name)
+                is FolderNaming.Rename ->
+                    viewModel.renameFolder(naming.folder, name, if (editsNote) note else naming.folder.note.orEmpty())
+            }
+        },
+        onDismiss = onDone,
+        editsNote = editsNote,
     )
 }

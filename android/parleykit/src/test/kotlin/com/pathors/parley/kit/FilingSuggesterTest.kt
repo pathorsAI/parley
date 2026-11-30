@@ -12,6 +12,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val STAMP_TITLE = "Meeting Sep 7, 3:20 PM"
+private const val ACME_PLAN_TITLE = "Meeting with Acme 2025 plan"
+private const val RETRO_TITLE = "Sprint 12 retro"
+
 /**
  * The rules that stand between a model's answer and the user's library. The
  * recording already has a name and a home, so every gate here is free to be
@@ -182,13 +186,13 @@ class FilingSuggesterTest {
     @Test
     fun `placeholder titles say nothing about a folder`() {
         listOf(
-            "Meeting Sep 7, 3:20 PM",
+            STAMP_TITLE,
             "會議 2025年9月18日 下午3:20",
             "New Recording 12",
             "即時會議 · 2026/11/25 下午4:01:02",
             "   ",
         ).forEach { assertTrue(it, FilingSuggester.isPlaceholderTitle(it)) }
-        listOf("Sprint 12 retro", "Meeting with Acme 2025 plan", "The Office S1E5").forEach {
+        listOf(RETRO_TITLE, ACME_PLAN_TITLE, "The Office S1E5").forEach {
             assertFalse(it, FilingSuggester.isPlaceholderTitle(it))
         }
     }
@@ -197,17 +201,17 @@ class FilingSuggesterTest {
     fun `examples skip placeholders and the recording being filed`() {
         val examples = FilingSuggester.folderExamples(
             listOf(
-                rec("a", ENG_ID, "Meeting Sep 7, 3:20 PM", 5.0),
+                rec("a", ENG_ID, STAMP_TITLE, 5.0),
                 rec("b", ENG_ID, "會議 2025年9月18日 下午3:20", 4.0),
                 rec("c", ENG_ID, "New Recording 12", 3.0),
-                rec("d", ENG_ID, "Sprint 12 retro", 2.0),
-                rec("e", ENG_ID, "Meeting with Acme 2025 plan", 1.0),
+                rec("d", ENG_ID, RETRO_TITLE, 2.0),
+                rec("e", ENG_ID, ACME_PLAN_TITLE, 1.0),
                 rec("cur", ENG_ID, "Itself", 9.0),
                 rec("loose", null, "Unfiled talk", 8.0),
             ),
             excludeId = "cur",
         )
-        assertEquals(mapOf(ENG_ID to listOf("Sprint 12 retro", "Meeting with Acme 2025 plan")), examples)
+        assertEquals(mapOf(ENG_ID to listOf(RETRO_TITLE, ACME_PLAN_TITLE)), examples)
     }
 
     @Test
@@ -533,13 +537,10 @@ class FilingSuggesterTest {
         val chat = FakeChat(chatReply("{}"))
         runBlocking {
             FilingSuggester.suggest(
-                listOf(segment("a", "Hello.")),
-                label,
-                CLOCK_TITLE,
+                FilingInput(listOf(segment("a", "Hello.")), label, CLOCK_TITLE, meetingContext = "Acme renewal"),
                 folders,
                 chat,
                 FilingLanguage.ZH_TW,
-                meetingContext = "Acme renewal",
             )
         }
         assertEquals(AiTask.filing(FilingLanguage.ZH_TW), chat.task)
@@ -551,7 +552,7 @@ class FilingSuggesterTest {
         """{"choices":[{"message":{"role":"assistant","content":${Json.encodeToString(String.serializer(), content)}}}]}"""
 
     private fun suggestWith(chat: ChatCompletions, segments: List<TranscriptSegment> = listOf(segment("a", "Hello."))) =
-        runBlocking { FilingSuggester.suggest(segments, label, CLOCK_TITLE, folders, chat, FilingLanguage.EN) }
+        runBlocking { FilingSuggester.suggest(FilingInput(segments, label, CLOCK_TITLE), folders, chat, FilingLanguage.EN) }
 
     @Test
     fun `suggest returns the gated title and resolved folders`() {
@@ -633,7 +634,7 @@ class FilingSuggesterTest {
         const val ENG_ID = "f-eng"
         const val INT_ID = "f-int"
         const val RENEWAL = "Acme renewal terms"
-        const val CLOCK_TITLE = "Meeting Sep 7, 3:20 PM"
+        const val CLOCK_TITLE = STAMP_TITLE
         const val HELLO_LINE = "[0:00] [Speaker 1] Hello."
         const val SIMPLIFIED_TITLE = "报价讨论"
         const val TRADITIONAL_TITLE = "即時會議"
