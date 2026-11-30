@@ -25,6 +25,25 @@ data class FilingFolder(
      * ([SampleManifest.filingSuggestion]); the filing pass does not.
      */
     val lastUsedAtMs: Double? = null,
+    /**
+     * The user's own note about what goes in the folder (the cloud's `note`),
+     * null or blank for none. Shown to the model beside the name, so a folder
+     * is judged by what it is for rather than by the words in its name.
+     */
+    val note: String? = null,
+)
+
+/**
+ * A recording as the filing pass reads it when it picks each folder's example
+ * titles ([FilingSuggester.folderExamples]): which folder it sits in, what it
+ * is called, and when it was made. The app maps its library rows onto this.
+ */
+data class FilingRecording(
+    val id: String,
+    val folderId: String?,
+    val title: String,
+    /** Epoch ms; newest first decides which titles a folder shows. */
+    val createdAtMs: Double,
 )
 
 /**
@@ -104,6 +123,8 @@ object FilingSuggester {
      * @param language the app's UI language; the title is written in it
      *   whatever language was spoken.
      * @param meetingContext the recording's `meetingContext`, "" for none.
+     * @param examples each folder's example titles by folder id, as
+     *   [folderExamples] picks them; empty when the library could not be read.
      */
     suspend fun suggest(
         segments: List<TranscriptSegment>,
@@ -113,6 +134,7 @@ object FilingSuggester {
         chat: ChatCompletions,
         language: FilingLanguage,
         meetingContext: String = "",
+        examples: Map<String, List<String>> = emptyMap(),
     ): FilingSuggestion? {
         val rendered = transcript(segments, speakerLabel)
         if (rendered.isEmpty()) return null
@@ -120,7 +142,7 @@ object FilingSuggester {
 
         val response = chat.chatCompletion(
             AiTask.filing(language),
-            userMessage(currentTitle, folders, excerpt, meetingContext),
+            userMessage(currentTitle, folders, excerpt, meetingContext, examples),
         )
         val payload = CloudChat.content(response)?.let(::parse) ?: return null
 
@@ -145,22 +167,89 @@ object FilingSuggester {
         folders: List<FilingFolder>,
         transcript: String,
         meetingContext: String = "",
+        examples: Map<String, List<String>> = emptyMap(),
     ): String {
         val context = meetingContext.trim()
         val contextBlock = if (context.isEmpty()) "" else FilingPrompt.MEETING_CONTEXT_PREFIX + context + "\n\n"
         val named = currentTitle.trim().ifEmpty { FilingPrompt.UNTITLED }
         return contextBlock +
             FilingPrompt.CURRENT_TITLE_PREFIX + named + "\n\n" +
-            folderMenu(folders) +
+            folderMenu(folders, examples) +
             FilingPrompt.TRANSCRIPT_HEADER + "\n" + transcript
     }
 
-    /** Render the folder registry as the model's menu of existing homes. */
-    fun folderMenu(folders: List<FilingFolder>): String {
-        val names = personal(folders).map { it.name.trim() }.filter { it.isNotEmpty() }
-        if (names.isEmpty()) return FilingPrompt.NO_FOLDERS + "\n\n"
-        return FilingPrompt.FOLDERS_HEADER + "\n" + names.joinToString("\n") { "- $it" } + "\n\n"
+    /**
+     * Render the folder registry as the model's menu of existing homes: one
+     * entry per personal folder with a name — its name, the user's note, and
+     * the titles of what it already holds ([examples], keyed by folder id).
+     * The desktop's `filingUserMessage` / `folderEntry`, byte for byte.
+     */
+    fun folderMenu(folders: List<FilingFolder>, examples: Map<String, List<String>> = emptyMap()): String {
+        val named = personal(folders).filter { it.name.isNotBlank() }
+        if (named.isEmpty()) return FilingPrompt.NO_FOLDERS + "\n\n"
+        val menu = named.joinToString("\n") { folderEntry(it, examples[it.id].orEmpty()) }
+        return FilingPrompt.FOLDERS_HEADER + "\n" + menu + "\n\n"
     }
+
+    /** One folder's entry: "- name", its note, then a line of what it already holds. */
+    private fun folderEntry(folder: FilingFolder, recent: List<String>): String {
+        val note = clipLine(folder.note.orEmpty(), FilingPrompt.MAX_FOLDER_NOTE_CHARACTERS)
+        val head = "- " + folder.name.trim() + (if (note.isEmpty()) "" else FilingPrompt.FOLDER_NOTE_SEPARATOR + note)
+        val titles = recent.filter { it.isNotBlank() }
+        if (titles.isEmpty()) return head
+        return head + "\n" + FilingPrompt.FOLDER_RECENT_PREFIX + titles.joinToString(FilingPrompt.FOLDER_RECENT_SEPARATOR)
+    }
+
+    /**
+     * The example titles for each folder, keyed by folder id: its
+     * [FilingPrompt.MAX_FOLDER_EXAMPLE_TITLES] most recent recordings, newest
+     * first, skipping the recording being filed ([excludeId] — it would only
+     * describe itself) and every placeholder title. Each is clipped as it will
+     * be sent. The desktop's `folderExamples`.
+     */
+    fun folderExamples(recordings: List<FilingRecording>, excludeId: String?): Map<String, List<String>> {
+        val out = LinkedHashMap<String, MutableList<String>>()
+        // A stable sort, like the desktop's: equal stamps keep the list's order.
+        for (r in recordings.sortedByDescending { it.createdAtMs }) {
+            val folderId = r.folderId
+            if (folderId.isNullOrEmpty() || r.id == excludeId || isPlaceholderTitle(r.title)) continue
+            val list = out.getOrPut(folderId) { mutableListOf() }
+            if (list.size >= FilingPrompt.MAX_FOLDER_EXAMPLE_TITLES) continue
+            list += clipLine(r.title, FilingPrompt.MAX_FOLDER_EXAMPLE_CHARACTERS)
+        }
+        return out
+    }
+
+    /**
+     * Whether [title] is one the recording was born with (a date stamp, a file
+     * name) rather than one somebody gave it — and so says nothing about what
+     * the folder it sits in holds. The patterns are shared
+     * ([FilingPrompt.PLACEHOLDER_TITLE_PATTERNS]) and carry their own anchors.
+     */
+    fun isPlaceholderTitle(title: String): Boolean {
+        val t = title.trim()
+        return t.isEmpty() || placeholderTitles.any { it.containsMatchIn(t) }
+    }
+
+    private val placeholderTitles: List<Regex> =
+        FilingPrompt.PLACEHOLDER_TITLE_PATTERNS.map { Regex(it, RegexOption.IGNORE_CASE) }
+
+    /**
+     * Whitespace collapsed to single spaces (a note's line break would break
+     * the menu's line structure) and cut to [max] code points, marked with
+     * [FilingPrompt.TRUNCATION_MARKER] when cut.
+     */
+    fun clipLine(text: String, max: Int): String {
+        val collapsed = text.replace(jsWhitespace, " ").trim(' ')
+        if (collapsed.codePointCount(0, collapsed.length) <= max) return collapsed
+        return collapsed.substring(0, collapsed.offsetByCodePoints(0, max)) + FilingPrompt.TRUNCATION_MARKER
+    }
+
+    /**
+     * JavaScript's `\s`: java.util.regex's `\s` is ASCII only, so a 全形空白
+     * or a no-break space would survive here and be collapsed on the desktop.
+     */
+    private val jsWhitespace = Regex("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
 
     /**
      * Filing is a personal-library action: an org's shared folders belong to a

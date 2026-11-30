@@ -15,6 +15,9 @@ export interface CloudFolder {
   orgId: string | null;
   createdAt: number;
   updatedAt: number;
+  /** The user's note about the folder; null = none. Absent from servers that
+   *  predate the field — the local note then stands. */
+  note?: string | null;
 }
 
 // ── Personal folders (sync-gated) ─────────────────────────────────────────────
@@ -33,7 +36,14 @@ export async function createCloudFolder(f: Folder): Promise<void> {
   await cloudFetch("/folders", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: f.id, name: f.name, createdAt: f.createdAt }),
+    // The note only when there is one: an upsert without it leaves the cloud's
+    // copy alone, so a re-sync never clears a note written on another device.
+    body: JSON.stringify({
+      id: f.id,
+      name: f.name,
+      createdAt: f.createdAt,
+      ...(f.note ? { note: f.note } : {}),
+    }),
   });
 }
 
@@ -44,6 +54,16 @@ export async function renameCloudFolder(id: string, name: string): Promise<void>
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
+  });
+}
+
+/** Set (or, with null, clear) a personal folder's note in the cloud. */
+export async function setCloudFolderNote(id: string, note: string | null): Promise<void> {
+  if (!syncEnabled()) return;
+  await cloudFetch(`/folders/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note }),
   });
 }
 

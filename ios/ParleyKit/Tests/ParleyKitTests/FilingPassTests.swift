@@ -84,8 +84,24 @@ final class FilingPassTests: XCTestCase {
                     200,
                     json([
                         "folders": [
-                            ["id": "f-acme", "name": "Acme Corp", "orgId": NSNull()],
+                            ["id": "f-acme", "name": "Acme Corp", "orgId": NSNull(), "note": "customer calls"],
                             ["id": "f-org", "name": "Shared", "orgId": "org-1"],
+                        ]
+                    ]))
+            case ("GET", "/recordings"):
+                // The library, so each folder is described by what it holds —
+                // the recording being filed excluded.
+                func row(_ id: String, _ title: String, _ at: Double) -> [String: Any] {
+                    [
+                        "id": id, "title": title, "source": "live", "createdAt": at,
+                        "durationMs": 0.0, "hasAudio": false, "folderId": "f-acme",
+                    ]
+                }
+                return (
+                    200,
+                    json([
+                        "recordings": [
+                            row("r-1", "Meeting Sep 7, 3:20 PM", 1_000), row("r-2", "Acme QBR", 900),
                         ]
                     ]))
             case ("POST", "/v1/ai/filing/chat/completions"):
@@ -117,7 +133,10 @@ final class FilingPassTests: XCTestCase {
         XCTAssertEqual(task["params"] as? [String: String], ["language": "zh-TW"])
         let user = try XCTUnwrap(messages[0]["content"] as? String)
         XCTAssertTrue(user.hasPrefix(FilingPrompt.meetingContextPrefix + "Acme renewal\n\n"))
-        XCTAssertTrue(user.contains("- Acme Corp"))
+        XCTAssertTrue(
+            user.contains(
+                "- Acme Corp" + FilingPrompt.folderNoteSeparator + "customer calls\n"
+                    + FilingPrompt.folderRecentPrefix + "Acme QBR\n"))
         XCTAssertFalse(user.contains("Shared"), "org folders are not filing targets")
         XCTAssertTrue(user.hasSuffix("[0:00] [Mei] Let's talk renewal."))
 
@@ -155,6 +174,9 @@ final class FilingPassTests: XCTestCase {
                     ])))
             case ("GET", "/folders"):
                 return (200, json(["folders": []]))
+            case ("GET", "/recordings"):
+                // A failed library list costs the examples, not the pass.
+                return (500, Data())
             case ("POST", "/v1/ai/filing/chat/completions"):
                 return (200, chatReply(#"{"title":"From the phone","folders":[]}"#))
             default:
@@ -194,6 +216,8 @@ final class FilingPassTests: XCTestCase {
                     return (200, json(meta()))
                 case ("GET", "/folders"):
                     return (200, json(["folders": []]))
+                case ("GET", "/recordings"):
+                    return (200, json(["recordings": []]))
                 case ("POST", "/v1/ai/filing/chat/completions"):
                     return (status, Data(#"{"error":"\#(code)"}"#.utf8))
                 default:
@@ -218,6 +242,8 @@ final class FilingPassTests: XCTestCase {
                 return (200, json(meta(title: "Acme QBR")))
             case ("GET", "/folders"):
                 return (200, json(["folders": [["id": "f-acme", "name": "Acme Corp", "orgId": NSNull()]]]))
+            case ("GET", "/recordings"):
+                return (200, json(["recordings": []]))
             case ("POST", "/v1/ai/filing/chat/completions"):
                 return (
                     200,

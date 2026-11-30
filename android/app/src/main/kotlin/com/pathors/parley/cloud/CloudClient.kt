@@ -590,6 +590,17 @@ class CloudClient(
     }
 
     /**
+     * `PATCH /folders/{id}` with `{ note }` — set the user's note about what
+     * goes in a personal folder, or clear it with a null [note] (sent as JSON
+     * `null`; leaving the key out would mean "unchanged"). The server trims it
+     * and caps it at 200 code points.
+     */
+    suspend fun setFolderNote(id: String, note: String?) {
+        val payload = buildJsonObject { put("note", if (note == null) JsonNull else JsonPrimitive(note)) }
+        execute(Request.Builder().url(url("folders", id)).patch(payload.toString().toRequestBody(APPLICATION_JSON))) { }
+    }
+
+    /**
      * `DELETE /folders/{id}` — the server re-homes the recordings in it to the
      * personal root and tombstones the folder in one batch. No recording is
      * deleted, so the caller only has to move its own rows to Unfiled.

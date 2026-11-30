@@ -79,10 +79,18 @@ public actor FilingPass {
                 return meta.filingSuggestion?.answering(named: named, filed: filed)
             }
 
-            let folders = try await cloud.listFolders().filter { $0.orgId == nil }
+            // The library list rides along so each folder can be described by
+            // what it already holds. Fetched concurrently with the folders, and
+            // optional: without it the pass still runs on names and notes.
+            async let folderList = cloud.listFolders()
+            async let library = cloud.listRecordings()
+            let folders = try await folderList.filter { $0.orgId == nil }
+            let recordings = (try? await library) ?? []
+            let recent = FilingSuggester.folderExamples(recordings, excluding: id)
             guard
                 let answer = try await FilingSuggester.suggest(
-                    meta: meta, folders: folders, language: language, cloud: cloud)
+                    meta: meta, folders: folders, recent: recent, language: language,
+                    cloud: cloud)
             else { return nil }
             // Persisted without the half the user already answered, so no
             // screen — this phone's recording page, the desktop — ever offers

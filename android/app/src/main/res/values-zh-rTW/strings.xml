@@ -495,6 +495,8 @@
     <string name="library_folder_new">新資料夾</string>
     <string name="library_folder_rename_title">重新命名資料夾</string>
     <string name="library_folder_name_hint">資料夾名稱</string>
+    <string name="library_folder_note_label">說明</string>
+    <string name="library_folder_note_hint">這個資料夾放什麼，例如：看影集練英文</string>
     <string name="library_folder_create">建立</string>
     <string name="library_folder_save">儲存</string>
     <string name="library_folder_delete_title">刪除「%1$s」？</string>

@@ -56,6 +56,10 @@ data class FolderDirectory(
     fun withFolderRenamed(orgId: String?, folderId: String, name: String): FolderDirectory =
         mapScope(orgId) { folders -> folders.map { if (it.id == folderId) it.copy(name = name) else it } }
 
+    /** Folder [folderId] in scope [orgId] with its note now [note] (null = none). */
+    fun withFolderNote(orgId: String?, folderId: String, note: String?): FolderDirectory =
+        mapScope(orgId) { folders -> folders.map { if (it.id == folderId) it.copy(note = note) else it } }
+
     /** Folder [folderId] gone from scope [orgId] — what a chip-row delete leaves behind. */
     fun withoutFolder(orgId: String?, folderId: String): FolderDirectory =
         mapScope(orgId) { folders -> folders.filterNot { it.id == folderId } }
