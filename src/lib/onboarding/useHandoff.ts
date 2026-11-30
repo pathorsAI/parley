@@ -167,11 +167,12 @@ export function useHandoff(): HandoffState {
   const id = useStore((s) => s.replay?.id ?? s.loadedHistoryId ?? "");
   const title = useStore((s) => s.replay?.name ?? "");
   const hasSpoken = useStore((s) => hasSpokenSegment(s.segments));
-  const { questions, mcpQuestions } = handoffQuestions({ id, title }, lang);
+  const { questions, mcpQuestions, mcpLabels } = handoffQuestions({ id, title }, lang);
   const reportMarkdown = useCallback(() => reportMarkdownFromState(useStore.getState()), []);
   return {
     questions,
     mcpQuestions,
+    mcpLabels,
     canCopy: hasSpoken,
     copyPrompt: copyHandoffPrompt,
     reportMarkdown,

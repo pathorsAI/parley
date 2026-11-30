@@ -16,10 +16,15 @@ export function openCloudMcpGuide(): void {
     .catch((error) => log.warn("mcp: open cloud guide failed", { error: String(error) }));
 }
 
-/** One string to paste, in a muted mono row with its copy button. */
-function CopyLine({ value, title }: Readonly<{ value: string; title: string }>) {
+/**
+ * One string to paste, in a bordered mono field with its copy button. A field
+ * rather than a tinted strip: the border and the page-coloured fill keep it
+ * reading as a box to copy from in dark mode, where a light wash disappeared
+ * into the popover.
+ */
+export function CopyLine({ value, title }: Readonly<{ value: string; title: string }>) {
   return (
-    <div className="flex items-center gap-1 rounded-md bg-muted/60 py-1 pr-1 pl-3">
+    <div className="flex items-center gap-1 rounded-md border border-input bg-background py-0.5 pr-0.5 pl-3">
       <code className="min-w-0 flex-1 truncate font-mono text-xs" title={value}>
         {value}
       </code>
@@ -28,34 +33,51 @@ function CopyLine({ value, title }: Readonly<{ value: string; title: string }>) 
   );
 }
 
+/** A way in: its name, an optional link on the same line, and what to paste. */
+function Route({ label, action, children }: Readonly<{ label: string; action?: React.ReactNode; children: React.ReactNode }>) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-xs font-medium">{label}</span>
+        {action}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 /**
  * How to reach Parley's cloud MCP server (the cloud route), for the 連接 AI
- * popover and the first-run guide's hand-off step: the Claude Code command,
- * then the custom-connector steps Claude on the web, desktop and phone take,
- * with the URL to paste. The remote server reports no live connection status
- * to the app, so unlike the local panel there is no "waiting for a
- * connection" line — only the plain fact that it sees synced recordings.
+ * popover and the first-run guide's hand-off step: one short line on what it
+ * does, then the two ways in — the Claude Code command, and the custom
+ * connector URL for Claude on the web, desktop and phone, with the full steps
+ * behind a link rather than spelled out. The remote server reports no live
+ * connection status to the app, so unlike the local panel there is no
+ * "waiting for a connection" line.
  */
 export function CloudMcpConnector({ lead = true }: Readonly<{ lead?: boolean }>) {
   const { t } = useI18n();
   const command = claudeCodeCommand(CLOUD_MCP_URL);
   return (
-    <div className="flex flex-col gap-2.5">
-      {lead && <p className="text-sm">{t("mcp.cloud.lead")}</p>}
-      <CopyLine value={command} title={t("settings.mcp.copyCommand")} />
-      <h3 className="mt-1 text-xs font-medium text-muted-foreground">{t("mcp.cloud.connector")}</h3>
-      <p className="text-xs leading-relaxed">{t("mcp.cloud.connectorSteps", { url: CLOUD_MCP_URL })}</p>
-      <CopyLine value={CLOUD_MCP_URL} title={t("mcp.cloud.copyUrl")} />
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <p className="text-xs text-muted-foreground">{t("mcp.cloud.synced")}</p>
-        <button
-          type="button"
-          onClick={openCloudMcpGuide}
-          className="cursor-pointer text-xs text-primary underline-offset-2 transition-colors hover:underline"
-        >
-          {t("mcp.cloud.guide")}
-        </button>
-      </div>
+    <div className="flex flex-col gap-3">
+      {lead && <p className="text-xs text-muted-foreground">{t("mcp.cloud.leadShort")}</p>}
+      <Route label={t("mcp.cloud.viaCode")}>
+        <CopyLine value={command} title={t("settings.mcp.copyCommand")} />
+      </Route>
+      <Route
+        label={t("mcp.cloud.viaApp")}
+        action={
+          <button
+            type="button"
+            onClick={openCloudMcpGuide}
+            className="cursor-pointer text-xs text-primary underline-offset-2 transition-colors hover:underline"
+          >
+            {t("mcp.cloud.guide")}
+          </button>
+        }
+      >
+        <CopyLine value={CLOUD_MCP_URL} title={t("mcp.cloud.copyUrl")} />
+      </Route>
     </div>
   );
 }

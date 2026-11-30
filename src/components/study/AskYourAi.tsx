@@ -9,7 +9,7 @@ import { CopyButton } from "../CopyButton";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { CloudMcpConnector } from "../CloudMcpConnector";
+import { CloudMcpConnector, CopyLine } from "../CloudMcpConnector";
 
 /**
  * 連接 AI, beside 複製: how to put this recording in front of the user's own
@@ -29,7 +29,7 @@ import { CloudMcpConnector } from "../CloudMcpConnector";
  */
 export function AskYourAi() {
   const { t } = useI18n();
-  const { mcpQuestions } = useHandoff();
+  const { mcpQuestions, mcpLabels } = useHandoff();
   const target = useMcpTarget();
   const endpoint = useMcpEndpoint();
   const { info } = useMcpActivity();
@@ -56,23 +56,14 @@ export function AskYourAi() {
           {client && <span aria-hidden className="size-1.5 rounded-full bg-success-foreground" />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-[380px] flex-col gap-2.5 p-4">
+      <PopoverContent align="end" className="flex w-[360px] flex-col gap-3 p-4">
+        <h2 className="text-sm font-semibold">{t("study.ai")}</h2>
         {target === "cloud" ? (
           <CloudMcpConnector />
         ) : (
           <>
-            <p className="text-sm">{t("study.handoff.mcpLead")}</p>
-            <div className="flex items-center gap-1 rounded-md bg-muted/60 py-1 pl-3 pr-1">
-              <code className="min-w-0 flex-1 truncate font-mono text-xs" title={command}>
-                {command}
-              </code>
-              <CopyButton
-                iconOnly
-                value={command}
-                title={t("settings.mcp.copyCommand")}
-                className="size-7 shrink-0 text-muted-foreground"
-              />
-            </div>
+            <p className="text-xs text-muted-foreground">{t("study.handoff.mcpLead")}</p>
+            <CopyLine value={command} title={t("settings.mcp.copyCommand")} />
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
               <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span
@@ -94,20 +85,26 @@ export function AskYourAi() {
           </>
         )}
 
-        <h3 className="mt-2 text-xs font-medium text-muted-foreground">{t("study.handoff.tryAsking")}</h3>
-        <ul className="flex flex-col">
-          {mcpQuestions.map((q) => (
-            <li key={q} className="flex items-start gap-2 py-1">
-              <span className="min-w-0 flex-1 pt-0.5 text-sm">{q}</span>
-              <CopyButton
-                iconOnly
-                value={q}
-                title={t("study.handoff.copyQuestion")}
-                className="size-6 shrink-0 text-muted-foreground"
-              />
-            </li>
-          ))}
-        </ul>
+        {/* The questions name this recording in full when copied; the list shows
+            a few words each, so the popover isn't the same title three times. */}
+        <div className="mt-1 flex flex-col gap-1 border-t border-border pt-3">
+          <h3 className="text-xs font-medium">{t("study.handoff.tryAsking")}</h3>
+          <ul className="flex flex-col">
+            {mcpQuestions.map((q, i) => (
+              <li key={q} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={q}>
+                  {mcpLabels[i] ?? q}
+                </span>
+                <CopyButton
+                  iconOnly
+                  value={q}
+                  title={t("study.handoff.copyQuestion")}
+                  className="size-7 shrink-0 text-muted-foreground"
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
       </PopoverContent>
     </Popover>
   );

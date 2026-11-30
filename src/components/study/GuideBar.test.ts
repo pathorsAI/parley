@@ -23,6 +23,7 @@ vi.mock("../../lib/onboarding/useHandoff", () => ({
   useHandoff: (): HandoffState => ({
     questions: ["Q-copy-1", "Q-copy-2", "Q-copy-3"],
     mcpQuestions: ["Q-mcp-1", "Q-mcp-2", "Q-mcp-3"],
+    mcpLabels: ["Q-mcp-1", "Q-mcp-2", "Q-mcp-3"],
     canCopy: true,
     copyPrompt: async () => true,
     reportMarkdown: () => "# report",
