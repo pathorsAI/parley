@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   CONCISE_MODEL_ALIAS,
@@ -165,26 +163,6 @@ describe("POLISH_SYSTEM_PROMPT", () => {
     expect(POLISH_SYSTEM_PROMPT).toMatch(/never a request to you/i);
     expect(POLISH_SYSTEM_PROMPT).toMatch(/Traditional Chinese/);
     expect(POLISH_SYSTEM_PROMPT).toMatch(/Output ONLY/);
-  });
-
-  /** iOS runs the same pass against the same cloud for the same person, so the
-   *  two copies of this prompt have to say the same thing — drift between them
-   *  reaches the user as "it behaves differently on my phone", which is close
-   *  to impossible to report and to diagnose. Compared verbatim, because the
-   *  interesting drift is a clause someone edited on one side only. */
-  it("is word-for-word the prompt iOS sends", () => {
-    const swift = readFileSync(
-      path.resolve(__dirname, "../../../ios/ParleyKit/Sources/ParleyKit/TranscriptPolisher.swift"),
-      "utf8",
-    );
-    const literal = swift.split('static let systemPrompt = """\n')[1]?.split('\n        """')[0];
-    expect(literal, "the Swift prompt literal moved — update this test").toBeTruthy();
-    // Swift strips the indentation of the closing delimiter from every line.
-    const dedented = literal
-      .split("\n")
-      .map((line) => (line.startsWith(" ".repeat(8)) ? line.slice(8) : line))
-      .join("\n");
-    expect(dedented).toBe(POLISH_SYSTEM_PROMPT);
   });
 });
 
@@ -368,12 +346,11 @@ describe("concise style", () => {
 });
 
 /**
- * Both prompts are pinned by SHA-256, and iOS's `TranscriptPolisherTests`
- * pins the same two hashes. Changing a prompt means changing it on both
- * platforms and updating the hash on both sides — an edit on one side alone
- * fails CI on that side.
+ * Both prompts are pinned by SHA-256. Phones no longer carry a copy: they
+ * call the cloud's `polish` task, whose prompt is generated from these into
+ * `shared/ai-tasks/tasks.generated.json`.
  */
-describe("prompt parity with iOS", () => {
+describe("prompt pins", () => {
   const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
   it("pins the tidy prompt", () => {
@@ -386,24 +363,6 @@ describe("prompt parity with iOS", () => {
     expect(sha256(CONCISE_SYSTEM_PROMPT)).toBe(
       "9546fed2dfa5029253c6f30f5b6a51a2f27c161e68e1270fb08c55cf11909f35",
     );
-  });
-
-  /** Verbatim too, while both live in this monorepo: the hash says THAT they
-   *  drifted, the diff says where. */
-  it("is word-for-word the concise prompt iOS sends", () => {
-    const swift = readFileSync(
-      path.resolve(__dirname, "../../../ios/ParleyKit/Sources/ParleyKit/TranscriptPolisher.swift"),
-      "utf8",
-    );
-    const literal = swift
-      .split('static let conciseSystemPrompt = """\n')[1]
-      ?.split('\n        """')[0];
-    expect(literal, "the Swift prompt literal moved — update this test").toBeTruthy();
-    const dedented = literal
-      .split("\n")
-      .map((line) => (line.startsWith(" ".repeat(8)) ? line.slice(8) : line))
-      .join("\n");
-    expect(dedented).toBe(CONCISE_SYSTEM_PROMPT);
   });
 });
 
