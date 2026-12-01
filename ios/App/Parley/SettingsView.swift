@@ -414,6 +414,17 @@ struct SettingsView: View {
             }
             .buttonStyle(SettingsRowButtonStyle(kind: .navigation))
             SettingsDivider()
+            // The whole library to an AI over the cloud MCP — the account's
+            // recordings, so only with one (#810).
+            if app.hasAccount {
+                NavigationLink {
+                    ConnectAIView()
+                } label: {
+                    Text("Connect AI")
+                }
+                .buttonStyle(SettingsRowButtonStyle(kind: .navigation))
+                SettingsDivider()
+            }
             LabeledContent {
                 Picker("Appearance", selection: $app.themeRaw) {
                     ForEach(AppTheme.allCases) { t in

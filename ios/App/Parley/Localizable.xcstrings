@@ -36,6 +36,23 @@
         }
       }
     },
+    "%@ will no longer be able to read your recordings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ will no longer be able to read your recordings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 將無法再讀取你的錄音。"
+          }
+        }
+      }
+    },
     "%lld d ago" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -769,6 +786,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入鍵盤"
+          }
+        }
+      }
+    },
+    "Add to Claude" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Claude"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Claude 中連接"
           }
         }
       }
@@ -1523,6 +1557,23 @@
         }
       }
     },
+    "Connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已連接"
+          }
+        }
+      }
+    },
     "Connecting transcription…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1757,6 +1808,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "複製總結"
+          }
+        }
+      }
+    },
+    "Copy for AI" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy for AI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製給 AI 分析"
           }
         }
       }
@@ -2403,6 +2471,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已捨棄"
+          }
+        }
+      }
+    },
+    "Disconnect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中斷連線"
+          }
+        }
+      }
+    },
+    "Disconnect %@?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect %@?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中斷 %@ 的連線？"
           }
         }
       }
@@ -3898,6 +4000,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "語言"
+          }
+        }
+      }
+    },
+    "Last used %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last used %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次使用：%@"
           }
         }
       }
@@ -5747,6 +5866,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "原文 · 你選擇略過"
+          }
+        }
+      }
+    },
+    "Other AI: MCP server address" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other AI: MCP server address"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他 AI：MCP server 網址"
           }
         }
       }
@@ -9618,6 +9754,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逐字稿"
+          }
+        }
+      }
+    },
+    "Transcript with the analysis prompt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcript with the analysis prompt"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逐字稿附分析提示"
           }
         }
       }

@@ -278,23 +278,18 @@ struct RecordingDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .background(Theme.background)
         .toolbar {
-            // Left to right as declared: search (回放 only), then the desktop's
-            // AskYourAi, then its 複製 menu in the outermost slot.
+            // Left to right as declared: search (回放 only), then the 複製
+            // menu in the outermost slot (copy, share with AI, and the rest).
             //
             // Search is its own button rather than a menu row: finding a
             // phrase is something you do *while reading*, over and over. It
             // belongs to 回放, where the transcript is.
             //
-            // One group, not three items: separate trailing items that come
-            // and go (search off 回放) were re-ordered by the bar, putting the
-            // menu before AskYourAi on some opens.
+            // One group, not separate items: trailing items that come and go
+            // (search off 回放) were re-ordered by the bar.
             ToolbarItemGroup(placement: .topBarTrailing) {
                 searchButton
-                // One item, so the two sit closer than the bar's own spacing.
-                HStack(spacing: 6) {
-                    askYourAI
-                    moreMenu
-                }
+                moreMenu
             }
         }
         .sheet(isPresented: $sharingToAI) {
@@ -484,28 +479,6 @@ struct RecordingDetailView: View {
         }
     }
 
-    /// 交給你的 AI — the desktop's AskYourAi, mapped to what the phone has: the
-    /// share sheet, with the analysis prompt wrapped around the transcript.
-    /// ChatGPT and Claude are both in it. (The Mac's button connects an AI over
-    /// MCP instead; a phone has nothing to connect.)
-    private var askYourAI: some View {
-        Button {
-            sharingToAI = true
-        } label: {
-            // Drawn like the ··· beside it: a toolbar glyph in the bar's
-            // tint, with its words. The plug is the desktop's (lucide `Plug`).
-            HStack(spacing: 5) {
-                plugGlyph
-                    .accessibilityHidden(true)
-                Text("Connect AI")
-                    .font(.parley.subheadline)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-        }
-        .disabled(readable.isEmpty)
-    }
-
     /// Everything else the page can do, behind one glyph — the desktop's 複製
     /// menu, with the actions the phone's toolbar used to spread over three
     /// buttons: copy (the open tab, the transcript, the transcript with the
@@ -524,25 +497,29 @@ struct RecordingDetailView: View {
         return pageText()
     }
 
-    /// lucide's `Plug`, the desktop's glyph on this button, drawn from its
-    /// own paths (24-unit box, round stroke) so it is the same mark.
-    private var plugGlyph: some View {
-        LucidePlug()
-            // lucide's 2 of 24 units, at this size.
-            .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-            .frame(width: 21, height: 21)
-    }
-
     private var moreMenu: some View {
         Menu {
-            // One copy: the open tab's. The transcript with the analysis
-            // prompt is what 交給你的 AI hands over, so it is not repeated here.
-            if let copyText = openTabCopyText() {
-                Section {
+            // The open tab's copy, and the desktop's 複製 › 附分析提示: the
+            // transcript wrapped in the analysis prompt, ready to paste into
+            // ChatGPT or Claude. Connecting an AI to the whole library is not
+            // about one meeting, so it lives in Settings › Connect AI (#810).
+            Section {
+                if let copyText = openTabCopyText() {
                     Button {
                         copy(copyText)
                     } label: {
                         Label(copyPageLabel, systemImage: "doc.on.doc")
+                    }
+                }
+                if !readable.isEmpty {
+                    Button {
+                        if copy(handoffText()) { GettingStartedStore.shared.mark(.sharedToAI) }
+                    } label: {
+                        // A menu reads the first text as the title and the
+                        // second as its subtitle.
+                        Text("Copy for AI")
+                        Text("Transcript with the analysis prompt")
+                        Image(systemName: "text.badge.plus")
                     }
                 }
             }
@@ -2209,22 +2186,3 @@ struct RecordingDetailView: View {
 }
 
 
-/// lucide's `plug` icon (ISC licence): two prongs, the body, the cord.
-private struct LucidePlug: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: 9, y: 2)); p.addLine(to: CGPoint(x: 9, y: 8))
-        p.move(to: CGPoint(x: 15, y: 2)); p.addLine(to: CGPoint(x: 15, y: 8))
-        p.move(to: CGPoint(x: 12, y: 17)); p.addLine(to: CGPoint(x: 12, y: 22))
-        // M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z
-        p.move(to: CGPoint(x: 12, y: 8))
-        p.addArc(tangent1End: CGPoint(x: 18, y: 8), tangent2End: CGPoint(x: 18, y: 17), radius: 1)
-        p.addArc(tangent1End: CGPoint(x: 18, y: 17), tangent2End: CGPoint(x: 6, y: 17), radius: 4)
-        p.addArc(tangent1End: CGPoint(x: 6, y: 17), tangent2End: CGPoint(x: 6, y: 8), radius: 4)
-        p.addArc(tangent1End: CGPoint(x: 6, y: 8), tangent2End: CGPoint(x: 18, y: 8), radius: 1)
-        p.closeSubpath()
-        let scale = min(rect.width, rect.height) / 24
-        return p.applying(
-            CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale))
-    }
-}
