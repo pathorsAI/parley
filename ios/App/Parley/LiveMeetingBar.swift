@@ -27,19 +27,21 @@ struct RecordingReturnBar: View {
                 router.tab = .record
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: status.paused ? "pause.circle.fill" : "record.circle")
-                        .font(.parley.body.weight(.semibold))
-                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.primary)
+                    // The recording screen's clock dot: red and pulsing, grey
+                    // and still once paused.
+                    Image(systemName: "circle.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(status.paused ? Color(.tertiaryLabel) : Theme.recording)
                         .symbolEffect(.pulse, options: .repeating, isActive: !status.paused && !reduceMotion)
                         .accessibilityHidden(true)
                     Text(status.paused ? "Paused" : "Recording")
                         .font(.parley.bodyEmphasized)
-                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.primary)
+                        .foregroundStyle(Color(.label))
                     Spacer(minLength: 8)
                     if let clock = status.clock {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: Self.format(clock.elapsed(at: context.date)))
-                                .font(.parley.bodyEmphasized.monospacedDigit())
+                                .font(.parley.clock)
                                 .foregroundStyle(Color(.secondaryLabel))
                         }
                     }
