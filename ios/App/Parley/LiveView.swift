@@ -586,14 +586,6 @@ struct LiveView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
-        // A grabber says the screen can be pulled down.
-        .overlay(alignment: .top) {
-            Capsule()
-                .fill(Color(.tertiaryLabel))
-                .frame(width: 36, height: 5)
-                .padding(.top, 2)
-                .accessibilityHidden(true)
-        }
         .contentShape(Rectangle())
     }
 

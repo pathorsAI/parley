@@ -149,7 +149,7 @@ struct LiveCoachFeed: View {
                 ForEach(group.items) { item in
                     Text(verbatim: item.text)
                         .font(current ? .parley.body : .parley.subheadline)
-                        .foregroundStyle(current ? Color(.label) : Color(.secondaryLabel))
+                        .foregroundStyle(current ? Theme.primary.opacity(0.85) : Color(.secondaryLabel))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -159,11 +159,8 @@ struct LiveCoachFeed: View {
                 .foregroundStyle(Color(.tertiaryLabel))
         }
         .padding(12)
-        // The one on screen now in the desktop's light blue wash (bg-primary/10),
-        // not a white card standing out of the grey panel.
-        .background(
-            current ? Theme.primary.opacity(0.1) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        // No card for the one on screen now: its words turn a light blue, the
+        // rest stay grey — the panel is one surface, not boxes on it.
         .accessibilityElement(children: .combine)
     }
 

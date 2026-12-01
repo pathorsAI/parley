@@ -262,8 +262,7 @@ private fun SuggestionCard(group: LiveSuggest.ShownGroup, isCurrent: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(CARD_SHAPE)
-            // The one on screen now in the desktop's light blue wash (bg-primary/10).
-            .background(if (isCurrent) primary.copy(alpha = 0.1f) else Color.Transparent, CARD_SHAPE)
+            // No card for the one on screen now: its words turn a light blue.
             .padding(12.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.Top,
@@ -280,7 +279,7 @@ private fun SuggestionCard(group: LiveSuggest.ShownGroup, isCurrent: Boolean) {
                 Text(
                     text = item.text,
                     style = if (isCurrent) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
-                    color = if (isCurrent) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isCurrent) primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
