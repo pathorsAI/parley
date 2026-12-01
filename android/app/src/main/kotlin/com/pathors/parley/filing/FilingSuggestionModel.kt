@@ -543,23 +543,7 @@ class FilingSuggestionModel(
         _state.update { it.copy(isWriting = true) }
         val renamed = try {
             when (target) {
-                is FilingTarget.Cloud -> {
-                    var wrote = false
-                    cloud.editRecording(target.recordingId) { meta ->
-                        val pending = if (folders.isEmpty()) {
-                            meta.withFilingAnswered()
-                        } else {
-                            meta.withFilingSuggestion(FilingSuggestion(title = "", folders = folders))
-                        }
-                        if (meta.title == expected) {
-                            wrote = true
-                            pending.withTitle(title)
-                        } else {
-                            pending
-                        }
-                    }
-                    wrote
-                }
+                is FilingTarget.Cloud -> writeCloudTitle(target.recordingId, title, expected, folders)
                 is FilingTarget.Sample -> {
                     target.store.setTitle(title)
                     true
@@ -580,6 +564,37 @@ class FilingSuggestionModel(
         }
         if (target is FilingTarget.Sample && !_state.value.hasSomethingToOffer) target.store.answerSuggestion()
         return renamed
+    }
+
+    /**
+     * [applyProposedTitle]'s read-modify-write of a cloud recording's meta: the
+     * title half answered, the folder half left pending title-less (or the
+     * whole offer answered when it had no folder), and the name written only
+     * if the recording is still called [expected].
+     *
+     * @return whether the name was written.
+     */
+    private suspend fun writeCloudTitle(
+        id: String,
+        title: String,
+        expected: String,
+        folders: List<FilingFolderSuggestion>,
+    ): Boolean {
+        var wrote = false
+        cloud.editRecording(id) { meta ->
+            val pending = if (folders.isEmpty()) {
+                meta.withFilingAnswered()
+            } else {
+                meta.withFilingSuggestion(FilingSuggestion(title = "", folders = folders))
+            }
+            if (meta.title == expected) {
+                wrote = true
+                pending.withTitle(title)
+            } else {
+                pending
+            }
+        }
+        return wrote
     }
 
     // ── declining ────────────────────────────────────────────────────────────

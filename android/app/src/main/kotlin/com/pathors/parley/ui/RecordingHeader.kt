@@ -310,7 +310,6 @@ internal class FilingRowActions(
  *   organization's recording).
  * @param highlighted the guide bar's "look here" wash.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FilingRow(
     folderName: String?,
@@ -321,8 +320,10 @@ internal fun FilingRow(
     actions: FilingRowActions,
     modifier: Modifier = Modifier,
 ) {
-    val offering = offer != null && orgName == null && folderName == null &&
-        offer.phase == FilingPhase.OFFERING && offer.proposedFolders.isNotEmpty()
+    val suggestion = offer?.takeIf {
+        orgName == null && folderName == null &&
+            it.phase == FilingPhase.OFFERING && it.proposedFolders.isNotEmpty()
+    }
     val wash by animateColorAsState(
         targetValue = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = WASH_ALPHA) else Color.Transparent,
         animationSpec = tween(WASH_FADE_MS),
@@ -336,42 +337,55 @@ internal fun FilingRow(
             .background(wash)
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        if (offering && offer != null) {
-            FilingSuggestionLine(offer, actions)
+        if (suggestion != null) {
+            FilingSuggestionLine(suggestion, actions)
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Filed: the glyph rides inside each pill. Unfiled: it leads the row.
-                if (orgName == null && folderName == null) {
-                    Icon(ResultIcons.Folder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    when {
-                        orgName != null -> {
-                            FolderPill(orgName, tinted = true, icon = LibraryIcons.Group)
-                            if (folderName != null) FolderPill(folderName, tinted = false, icon = ResultIcons.Folder)
-                            if (movable) RowTextButton(stringResource(R.string.result_filing_change), onClick = actions.openPicker)
-                        }
-                        folderName != null -> {
-                            FolderPill(folderName, tinted = false, icon = ResultIcons.Folder)
-                            if (movable) RowTextButton(stringResource(R.string.result_filing_change), onClick = actions.openPicker)
-                        }
-                        else -> {
-                            Text(
-                                text = stringResource(R.string.result_filing_not_filed),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .heightIn(min = 30.dp)
-                                    .padding(top = 5.dp),
-                            )
-                            if (movable) RowTextButton(stringResource(R.string.result_filing_move), onClick = actions.openPicker)
-                        }
-                    }
-                }
-            }
+            FilingPlacementLine(folderName, orgName, movable, actions.openPicker)
+        }
+    }
+}
+
+/** Where the recording is filed, or that it is not, with the way to change it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FilingPlacementLine(folderName: String?, orgName: String?, movable: Boolean, openPicker: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Filed: the glyph rides inside each pill. Unfiled: it leads the row.
+        if (orgName == null && folderName == null) {
+            Icon(ResultIcons.Folder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilingPlacementItems(folderName, orgName, movable, openPicker)
+        }
+    }
+}
+
+/** The pills and the button inside [FilingPlacementLine]'s flow row. */
+@Composable
+private fun FilingPlacementItems(folderName: String?, orgName: String?, movable: Boolean, openPicker: () -> Unit) {
+    when {
+        orgName != null -> {
+            FolderPill(orgName, tinted = true, icon = LibraryIcons.Group)
+            if (folderName != null) FolderPill(folderName, tinted = false, icon = ResultIcons.Folder)
+            if (movable) RowTextButton(stringResource(R.string.result_filing_change), onClick = openPicker)
+        }
+        folderName != null -> {
+            FolderPill(folderName, tinted = false, icon = ResultIcons.Folder)
+            if (movable) RowTextButton(stringResource(R.string.result_filing_change), onClick = openPicker)
+        }
+        else -> {
+            Text(
+                text = stringResource(R.string.result_filing_not_filed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .heightIn(min = 30.dp)
+                    .padding(top = 5.dp),
+            )
+            if (movable) RowTextButton(stringResource(R.string.result_filing_move), onClick = openPicker)
         }
     }
 }
@@ -590,44 +604,47 @@ internal fun ResultTabBar(
                     if (secondary.isNotEmpty()) MoreTab(secondary, selection, onSelect)
                 }
             }
-            if (playingElsewhere) {
-                val pause = stringResource(R.string.result_pause)
-                Box(
-                    modifier = Modifier
-                        .padding(end = 8.dp)
-                        .size(width = 44.dp, height = 40.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onPause)
-                        .semantics { contentDescription = pause },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            repeat(2) {
-                                Box(
-                                    Modifier
-                                        .size(width = 3.dp, height = 10.dp)
-                                        .background(MaterialTheme.colorScheme.onPrimary),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            if (playingElsewhere) PauseElsewhereButton(onPause)
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
+/** The small pause at the end of the tab row while 回放 is out of sight. */
+@Composable
+private fun PauseElsewhereButton(onPause: () -> Unit) {
+    val pause = stringResource(R.string.result_pause)
+    Box(
+        modifier = Modifier
+            .padding(end = 8.dp)
+            .size(width = 44.dp, height = 40.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onPause)
+            .semantics { contentDescription = pause },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(2) {
+                    Box(
+                        Modifier
+                            .size(width = 3.dp, height = 10.dp)
+                            .background(MaterialTheme.colorScheme.onPrimary),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TabButton(label: String, active: Boolean, count: Int, onClick: () -> Unit) {
-    val tint = MaterialTheme.colorScheme.primary
     // Intrinsic width, so the underline under it spans the label (the strip scrolls: no bounded width).
     Column(
         modifier = Modifier
@@ -649,25 +666,30 @@ private fun TabButton(label: String, active: Boolean, count: Int, onClick: () ->
                 color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
-            if (count > 0) {
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 16.dp)
-                        .widthIn(min = 16.dp)
-                        .clip(CircleShape)
-                        .background(if (active) tint.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = count.toString(),
-                        style = ParleyTextStyles.caption2.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
-                        color = if (active) tint else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            if (count > 0) TabCount(count, active)
         }
         TabUnderline(active)
+    }
+}
+
+/** The count next to a tab's label, tinted on the active tab. */
+@Composable
+private fun TabCount(count: Int, active: Boolean) {
+    val tint = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .heightIn(min = 16.dp)
+            .widthIn(min = 16.dp)
+            .clip(CircleShape)
+            .background(if (active) tint.copy(alpha = 0.1f) else MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = count.toString(),
+            style = ParleyTextStyles.caption2.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+            color = if (active) tint else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

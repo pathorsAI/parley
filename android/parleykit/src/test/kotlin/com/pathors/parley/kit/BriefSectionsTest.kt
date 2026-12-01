@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val BACKGROUND_ONLY = "Just a background."
+
 /** iOS `BriefSectionsTests`: the brief cut at its headings, and the meeting context's two halves. */
 class BriefSectionsTest {
 
@@ -69,8 +71,8 @@ class BriefSectionsTest {
     fun `notes only and background only`() {
         assertEquals("- one", MeetingContextParts.notes("Notes taken during the meeting:\n- one"))
         assertEquals("", MeetingContextParts.background("Notes taken during the meeting:\n- one"))
-        assertEquals("", MeetingContextParts.notes("Just a background."))
-        assertEquals("Just a background.", MeetingContextParts.background("Just a background."))
+        assertEquals("", MeetingContextParts.notes(BACKGROUND_ONLY))
+        assertEquals(BACKGROUND_ONLY, MeetingContextParts.background(BACKGROUND_ONLY))
     }
 
     @Test

@@ -212,10 +212,11 @@ fun RecordingDetailScreen(
     }
     // The filing row's "Choose another folder…" asked of the card's cues (the
     // guide, the `adjust` route): the page's one folder picker.
-    val cueChoosing = viewModel.filingCard?.cues?.choosing?.collectAsState()?.value == true
+    val filingCard = viewModel.filingCard
+    val cueChoosing = filingCard?.cues?.choosing?.collectAsState()?.value == true
     LaunchedEffect(cueChoosing) {
-        if (cueChoosing) {
-            viewModel.filingCard?.closePicker()
+        if (cueChoosing && filingCard != null) {
+            filingCard.closePicker()
             openPicker()
         }
     }
@@ -763,6 +764,24 @@ private fun ConnectAiButton(enabled: Boolean, onClick: () -> Unit) {
  */
 @Composable
 private fun DetailOverflowMenu(menu: DetailMenu, copy: TabCopy, download: DownloadItem?) {
+    val copied = rememberCopiedTick(menu)
+    Box {
+        IconButton(onClick = { menu.open = true }) {
+            if (copied) {
+                Icon(Icons.Default.Check, stringResource(R.string.result_copied))
+            } else {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.detail_more_actions))
+            }
+        }
+        DropdownMenu(expanded = menu.open, onDismissRequest = { menu.open = false }) {
+            DetailMenuItems(menu, copy, download)
+        }
+    }
+}
+
+/** True for [COPIED_MS] after each copy [menu] makes: the `⋯` glyph's tick. */
+@Composable
+private fun rememberCopiedTick(menu: DetailMenu): Boolean {
     var copied by remember { mutableStateOf(false) }
     // Keyed on the menu: a new one (the recording reloaded) starts its count again.
     var handledCopies by remember(menu) { mutableIntStateOf(menu.copies) }
@@ -773,71 +792,77 @@ private fun DetailOverflowMenu(menu: DetailMenu, copy: TabCopy, download: Downlo
         delay(COPIED_MS)
         copied = false
     }
-    Box {
-        IconButton(onClick = { menu.open = true }) {
-            if (copied) {
-                Icon(Icons.Default.Check, stringResource(R.string.result_copied))
-            } else {
-                Icon(Icons.Default.MoreVert, stringResource(R.string.detail_more_actions))
-            }
-        }
-        DropdownMenu(expanded = menu.open, onDismissRequest = { menu.open = false }) {
-            val text = copy.text()
-            if (text != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(copy.label)) },
-                    leadingIcon = { Icon(ResultIcons.Copy, contentDescription = null) },
-                    onClick = {
-                        menu.open = false
-                        menu.copy(text)
-                    },
-                )
-            }
-            if (download != null) {
-                if (text != null) HorizontalDivider()
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (download.downloading) {
-                                stringResource(R.string.result_downloading, download.percent)
-                            } else {
-                                stringResource(R.string.result_download)
-                            },
-                        )
-                    },
-                    leadingIcon = { Icon(LibraryIcons.Download, contentDescription = null) },
-                    enabled = !download.downloading,
-                    onClick = {
-                        menu.open = false
-                        download.onClick()
-                    },
-                )
-            }
-            val onRetranscribe = menu.onRetranscribe
-            if (onRetranscribe != null) {
-                HorizontalDivider()
-                RetranscribeMenuItem(menu.retranscribe) {
-                    menu.open = false
-                    onRetranscribe()
-                }
-            }
-            val onDelete = menu.onDelete
-            if (onDelete != null) {
-                HorizontalDivider()
-                // The glyph in the same red as the word, not the app's tint.
-                val red = MaterialTheme.colorScheme.error
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.result_delete)) },
-                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                    colors = MenuDefaults.itemColors(textColor = red, leadingIconColor = red),
-                    onClick = {
-                        menu.open = false
-                        onDelete()
-                    },
-                )
-            }
+    return copied
+}
+
+/** The `⋯` menu's rows, each closing the menu before it acts. */
+@Composable
+private fun DetailMenuItems(menu: DetailMenu, copy: TabCopy, download: DownloadItem?) {
+    val text = copy.text()
+    if (text != null) {
+        DropdownMenuItem(
+            text = { Text(stringResource(copy.label)) },
+            leadingIcon = { Icon(ResultIcons.Copy, contentDescription = null) },
+            onClick = {
+                menu.open = false
+                menu.copy(text)
+            },
+        )
+    }
+    if (download != null) {
+        if (text != null) HorizontalDivider()
+        DownloadMenuItem(download) {
+            menu.open = false
+            download.onClick()
         }
     }
+    val onRetranscribe = menu.onRetranscribe
+    if (onRetranscribe != null) {
+        HorizontalDivider()
+        RetranscribeMenuItem(menu.retranscribe) {
+            menu.open = false
+            onRetranscribe()
+        }
+    }
+    val onDelete = menu.onDelete
+    if (onDelete != null) {
+        HorizontalDivider()
+        DeleteMenuItem {
+            menu.open = false
+            onDelete()
+        }
+    }
+}
+
+/** Download, with its progress in the label while it runs. */
+@Composable
+private fun DownloadMenuItem(download: DownloadItem, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                if (download.downloading) {
+                    stringResource(R.string.result_downloading, download.percent)
+                } else {
+                    stringResource(R.string.result_download)
+                },
+            )
+        },
+        leadingIcon = { Icon(LibraryIcons.Download, contentDescription = null) },
+        enabled = !download.downloading,
+        onClick = onClick,
+    )
+}
+
+/** Delete, the glyph in the same red as the word, not the app's tint. */
+@Composable
+private fun DeleteMenuItem(onClick: () -> Unit) {
+    val red = MaterialTheme.colorScheme.error
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.result_delete)) },
+        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+        colors = MenuDefaults.itemColors(textColor = red, leadingIconColor = red),
+        onClick = onClick,
+    )
 }
 
 /**
@@ -1581,32 +1606,13 @@ private fun DetailBody(
             .weight(1f)
         when (tab) {
             ResultTab.SUMMARY -> Box(pageModifier) {
-                // The analysis chip leads 總結 where the phone runs the analysis.
-                val chip: (@Composable () -> Unit)? = if (study != null) {
-                    {
-                        StudyChip(
-                            study = study,
-                            onRegenerate = summary.regenerate,
-                            onRegenerateAll = summary.regenerateAll,
-                            openInitially = DemoMode.navigation.value?.report == DemoMode.ReportScenario.MENU,
-                        )
-                    }
-                } else {
-                    null
-                }
-                SummaryPage(
+                SummaryTab(
                     brief = state.brief,
-                    pending = pendingLine(
-                        layout.brief,
-                        queued = R.string.report_brief_queued,
-                        running = R.string.report_brief_generating,
-                        error = stringResource(R.string.report_brief_error),
-                    ),
+                    briefDisplay = layout.brief,
+                    study = study,
                     canGenerate = segments.isNotEmpty(),
-                    offerHandoff = study == null || !study.canSpend,
+                    summary = summary,
                     seek = jump,
-                    generate = summary.generate,
-                    header = chip,
                 )
             }
 
@@ -1636,8 +1642,10 @@ private fun DetailBody(
                     segments = kitSegments,
                     speakerNames = meta.speakerNames,
                     selfSpeaker = meta.selfSpeaker,
-                    assessment = state.delivery,
-                    toneStatus = study?.display(StudyArtifact.DELIVERY),
+                    tone = DeliveryTone(
+                        assessment = state.delivery,
+                        status = study?.display(StudyArtifact.DELIVERY),
+                    ),
                     strings = strings,
                     markSelf = summary.markSelf,
                     seek = jump,
@@ -1652,43 +1660,40 @@ private fun DetailBody(
                 ContextPage(stringResource(R.string.result_context_caption), background, jump)
             }
 
-            ResultTab.REPLAY -> Column(pageModifier) {
-                playbackBar()
-                // Under the player: searching is a thing you do *to the transcript*.
-                if (searching) {
-                    SearchField(
-                        query = query,
-                        onQueryChange = { query = it },
-                        hint = stringResource(R.string.transcript_search_hint),
-                        onClose = onCloseSearch,
+            ResultTab.REPLAY -> ReplayTab(
+                playbackBar = playbackBar,
+                search = ReplaySearch(
+                    open = searching,
+                    query = query,
+                    onQueryChange = { query = it },
+                    onClose = onCloseSearch,
+                ),
+                transcript = {
+                    TranscriptPage(
+                        content = TranscriptContent(segments, labels, annotations, emptyTranscript),
+                        scroll = scroll,
+                        decoration = TurnDecoration(
+                            currentIndex = currentIndex,
+                            isSeekable = playback.isSeekable,
+                            matches = matches,
+                            activeHit = activeHit,
+                            onSeek = player.jumpTo,
+                            onRename = summary.renameSpeaker,
+                        ),
+                        lit = lit,
+                        isHoldingTwoX = playback.isHoldingTwoX,
+                        onHoldTwoX = player.holdTwoX,
+                        modifier = it,
                     )
-                }
-                TranscriptPage(
-                    content = TranscriptContent(segments, labels, annotations, emptyTranscript),
-                    scroll = scroll,
-                    decoration = TurnDecoration(
-                        currentIndex = currentIndex,
-                        isSeekable = playback.isSeekable,
-                        matches = matches,
-                        activeHit = activeHit,
-                        onSeek = player.jumpTo,
-                        onRename = summary.renameSpeaker,
-                    ),
-                    lit = lit,
-                    isHoldingTwoX = playback.isHoldingTwoX,
-                    onHoldTwoX = player.holdTwoX,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-                if (query.isNotBlank()) {
+                },
+                matchBar = {
                     MatchBar(
                         hits = matches.hits,
                         currentHit = currentHit,
                         onStep = { delta ->
                             stepHit(currentHit, delta, matches.hits.size)?.let { next ->
                                 currentHit = next
-                                // The playhead gives way — see this function's doc.
+                                // The playhead gives way — see DetailBody's doc.
                                 followsAudio = false
                                 scope.launch {
                                     scroll.toHit(matches.hits[next], matches.turnIndexById)
@@ -1696,9 +1701,89 @@ private fun DetailBody(
                             }
                         },
                     )
-                }
-            }
+                },
+                modifier = pageModifier,
+            )
         }
+    }
+}
+
+/** 總結: the brief, led by the analysis chip where the phone runs the analysis. */
+@Composable
+private fun SummaryTab(
+    brief: String,
+    briefDisplay: ArtifactDisplay?,
+    study: RecordingStudy?,
+    canGenerate: Boolean,
+    summary: SummaryHooks,
+    seek: (Long) -> Unit,
+) {
+    val chip: (@Composable () -> Unit)? = if (study != null) {
+        {
+            StudyChip(
+                study = study,
+                onRegenerate = summary.regenerate,
+                onRegenerateAll = summary.regenerateAll,
+                openInitially = DemoMode.navigation.value?.report == DemoMode.ReportScenario.MENU,
+            )
+        }
+    } else {
+        null
+    }
+    SummaryPage(
+        brief = brief,
+        pending = pendingLine(
+            briefDisplay,
+            queued = R.string.report_brief_queued,
+            running = R.string.report_brief_generating,
+            error = stringResource(R.string.report_brief_error),
+        ),
+        canGenerate = canGenerate,
+        offerHandoff = study == null || !study.canSpend,
+        seek = seek,
+        generate = summary.generate,
+        header = chip,
+    )
+}
+
+/** 回放's search field: whether it is open, what is typed, and how to close it. */
+private class ReplaySearch(
+    val open: Boolean,
+    val query: String,
+    val onQueryChange: (String) -> Unit,
+    val onClose: () -> Unit,
+)
+
+/**
+ * 回放: the player, the search field under it while searching, the transcript
+ * ([transcript] gets the modifier that makes it fill the rest), and the match
+ * bar while there is a query.
+ */
+@Composable
+private fun ReplayTab(
+    playbackBar: @Composable () -> Unit,
+    search: ReplaySearch,
+    transcript: @Composable (Modifier) -> Unit,
+    matchBar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        playbackBar()
+        // Under the player: searching is a thing you do *to the transcript*.
+        if (search.open) {
+            SearchField(
+                query = search.query,
+                onQueryChange = search.onQueryChange,
+                hint = stringResource(R.string.transcript_search_hint),
+                onClose = search.onClose,
+            )
+        }
+        transcript(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        )
+        if (search.query.isNotBlank()) matchBar()
     }
 }
 

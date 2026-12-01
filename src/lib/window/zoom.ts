@@ -9,7 +9,6 @@ import {
   glideRemainingMs,
   screenArea,
   type Frame,
-  type ScreenArea,
 } from "./frame";
 
 /**
@@ -34,7 +33,7 @@ const RESTORE_GAP = 8;
 
 /** Pure: does `frame` cover the work area `area`, give or take FILL_SLACK on
  *  each edge? */
-export function isFilling(frame: Frame, area: ScreenArea): boolean {
+export function isFilling(frame: Frame, area: Frame): boolean {
   return (
     frame.x <= area.x + FILL_SLACK &&
     frame.y <= area.y + FILL_SLACK &&
@@ -44,7 +43,7 @@ export function isFilling(frame: Frame, area: ScreenArea): boolean {
 }
 
 /** Pure: `size` centred on `area`, fitted inside it. */
-export function centredFrame(size: { width: number; height: number }, area: ScreenArea): Frame {
+export function centredFrame(size: { width: number; height: number }, area: Frame): Frame {
   const centred = {
     x: area.x + (area.width - size.width) / 2,
     y: area.y + (area.height - size.height) / 2,
@@ -60,7 +59,7 @@ export function centredFrame(size: { width: number; height: number }, area: Scre
  * the-screen cap here, the user chose that size. A frame remembered on another
  * screen (its middle is off this one) keeps its size, centred here.
  */
-export function restoreFrame(remembered: Frame, area: ScreenArea): Frame {
+export function restoreFrame(remembered: Frame, area: Frame): Frame {
   const cx = remembered.x + remembered.width / 2;
   const cy = remembered.y + remembered.height / 2;
   const onArea = cx >= area.x && cx < area.x + area.width && cy >= area.y && cy < area.y + area.height;
@@ -69,7 +68,7 @@ export function restoreFrame(remembered: Frame, area: ScreenArea): Frame {
 
 /** The frame a window goes back to when it remembers none, for the screen
  *  `area`. */
-export type ZoomFallback = (area: ScreenArea) => Frame;
+export type ZoomFallback = (area: Frame) => Frame;
 
 /** The main window: its default size (tauri.conf.json), centred. */
 export const mainZoomFallback: ZoomFallback = (area) => centredFrame(MAIN_DEFAULT, area);

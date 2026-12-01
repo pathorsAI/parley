@@ -206,7 +206,11 @@ export function buildDeliveryMarkdown(a: DeliveryAssessment | null | undefined, 
   lines.push(`- ${t("delivery.card.tone")}: ${t(TONE_KEY[a.tone])}${evidence}`);
   const examples = a.fillers.examples.length ? ` (${a.fillers.examples.join(", ")})` : "";
   const note = a.fillers.note.trim() ? ` — ${a.fillers.note.trim()}` : "";
-  lines.push(`- ${t("delivery.card.fillers")}: ${t(`delivery.filler.${a.fillers.level}`)}${examples}${note}`);
-  if (a.pace) lines.push(`- ${t("delivery.card.pace")}: ${t(`delivery.pace.${a.pace}`)}`);
+  const fillerLevel = t(`delivery.filler.${a.fillers.level}`);
+  lines.push(`- ${t("delivery.card.fillers")}: ${fillerLevel}${examples}${note}`);
+  if (a.pace) {
+    const pace = t(`delivery.pace.${a.pace}`);
+    lines.push(`- ${t("delivery.card.pace")}: ${pace}`);
+  }
   return lines.join("\n");
 }

@@ -255,40 +255,12 @@ private fun AccountChoosing(container: AppContainer, onBack: () -> Unit) {
                 )
             },
         ) {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OnboardingBlueButton(
-                    text = stringResource(if (signingIn) R.string.sign_in_in_progress else R.string.sign_in_button),
-                    trailingIcon = OnboardingIcons.SignIn,
-                    busy = signingIn,
-                    onClick = signIn,
-                )
-                if (signingIn) {
-                    Text(
-                        stringResource(R.string.sign_in_waiting),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.secondary,
-                        textAlign = TextAlign.End,
-                    )
-                    // The Custom Tab hands nothing back when it is simply
-                    // closed, so the way out of "waiting" is an explicit retry.
-                    TextButton(onClick = { container.setSigningIn(false) }) {
-                        Text(stringResource(R.string.action_retry))
-                    }
-                }
-                val message = when {
-                    noBrowser -> stringResource(R.string.sign_in_no_browser)
-                    error == SignInError.DIDNT_FINISH -> stringResource(R.string.sign_in_didnt_finish)
-                    else -> null
-                }
-                if (message != null) {
-                    Text(
-                        message,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.End,
-                    )
-                }
-            }
+            CloudSignInActions(
+                signingIn = signingIn,
+                failure = signInFailure(noBrowser, error),
+                onSignIn = signIn,
+                onRetry = { container.setSigningIn(false) },
+            )
         }
 
         OnboardingOrDivider()
@@ -341,6 +313,60 @@ private fun AccountChoosing(container: AppContainer, onBack: () -> Unit) {
             TextButton(onClick = { CustomTabsLauncher.launch(context, ParleyLinks.PRIVACY) }) {
                 Text(stringResource(R.string.link_privacy_policy), style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+}
+
+/**
+ * What went wrong with the last sign-in, worded for under its button: no
+ * browser to sign in with, or a sign-in that did not finish; null for neither.
+ */
+@Composable
+private fun signInFailure(noBrowser: Boolean, error: SignInError?): String? = when {
+    noBrowser -> stringResource(R.string.sign_in_no_browser)
+    error == SignInError.DIDNT_FINISH -> stringResource(R.string.sign_in_didnt_finish)
+    else -> null
+}
+
+/**
+ * The cloud card's sign-in: the button, the "waiting" note with its retry
+ * while a sign-in is out in the browser, and [failure] when there is one.
+ */
+@Composable
+private fun CloudSignInActions(
+    signingIn: Boolean,
+    failure: String?,
+    onSignIn: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val palette = onboardingPalette()
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OnboardingBlueButton(
+            text = stringResource(if (signingIn) R.string.sign_in_in_progress else R.string.sign_in_button),
+            trailingIcon = OnboardingIcons.SignIn,
+            busy = signingIn,
+            onClick = onSignIn,
+        )
+        if (signingIn) {
+            Text(
+                stringResource(R.string.sign_in_waiting),
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.secondary,
+                textAlign = TextAlign.End,
+            )
+            // The Custom Tab hands nothing back when it is simply
+            // closed, so the way out of "waiting" is an explicit retry.
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.action_retry))
+            }
+        }
+        if (failure != null) {
+            Text(
+                failure,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.End,
+            )
         }
     }
 }

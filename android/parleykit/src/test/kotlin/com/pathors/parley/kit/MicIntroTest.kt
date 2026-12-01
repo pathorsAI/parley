@@ -12,6 +12,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val MEETINGS_LINE = "主要用 Parley 整理客戶會議"
+
 /** Onboarding's microphone check — iOS `MicIntroTests`, case for case. */
 class MicIntroTest {
 
@@ -110,9 +112,9 @@ class MicIntroTest {
     @Test
     fun `append keeps what is there and skips lines it has`() {
         val before = "• 我是設計師\n\n常和東森談外撥  \n"
-        val out = MicIntro.append(listOf("我是設計師", "主要用 Parley 整理客戶會議"), to = before)
+        val out = MicIntro.append(listOf("我是設計師", MEETINGS_LINE), to = before)
         assertEquals("• 我是設計師\n\n常和東森談外撥\n主要用 Parley 整理客戶會議", out.text)
-        assertEquals(listOf("主要用 Parley 整理客戶會議"), out.lines)
+        assertEquals(listOf(MEETINGS_LINE), out.lines)
         assertEquals("a", MicIntro.append(listOf("a"), to = "").text)
         assertEquals("nothing new, nothing changed", emptyList<String>(), MicIntro.append(listOf("- a"), to = "a").lines)
     }
@@ -120,7 +122,7 @@ class MicIntroTest {
     @Test
     fun `remove takes out only those lines`() {
         val bg = "• 我是設計師\n\n常和東森談外撥\n主要用 Parley 整理客戶會議"
-        assertEquals("• 我是設計師\n\n常和東森談外撥", MicIntro.remove(listOf("主要用 Parley 整理客戶會議"), from = bg))
+        assertEquals("• 我是設計師\n\n常和東森談外撥", MicIntro.remove(listOf(MEETINGS_LINE), from = bg))
         assertEquals(bg, MicIntro.remove(emptyList(), from = bg))
     }
 

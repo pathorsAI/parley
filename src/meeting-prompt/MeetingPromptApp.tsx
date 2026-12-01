@@ -52,6 +52,13 @@ function useCountdown(key: string | null, paused: boolean, onDone: () => void): 
  * call another app just started. The answer goes back to the main window,
  * which records and closes this window.
  */
+/** Who the meeting was detected in: a browser, an unknown app, or a named one. */
+function whoLabel(app: PromptState["app"], t: ReturnType<typeof useI18n>["t"]): string {
+  if (app.kind === "browser") return t("detect.who.browser");
+  if (app.kind === "unknown") return t("detect.who.unknown");
+  return t("detect.who.app", { app: app.appName });
+}
+
 export function MeetingPromptApp() {
   useThemePreference();
   const { t } = useI18n();
@@ -93,12 +100,7 @@ export function MeetingPromptApp() {
 
   if (!state) return null;
   const { app, draft } = state;
-  const who =
-    app.kind === "browser"
-      ? t("detect.who.browser")
-      : app.kind === "unknown"
-        ? t("detect.who.unknown")
-        : t("detect.who.app", { app: app.appName });
+  const who = whoLabel(app, t);
   const draftTitle = draft ? draft.title.trim() || t("floating.untitled") : null;
   const startLabel = draftTitle ? t("detect.startDraft", { title: draftTitle }) : t("detect.start");
   const canMute = app.kind !== "unknown" && app.appId !== "";
@@ -110,7 +112,10 @@ export function MeetingPromptApp() {
           prompt. Always shown: the prompt window never takes focus (it mustn't
           pull the call out of focus), and macOS sends no hover to a web view in
           a window that isn't key, so a hover-only × would never appear. */}
+      {/* role="presentation": the hover only holds the countdown while the
+          pointer rests on the prompt; it is not a control of its own. */}
       <div
+        role="presentation"
         className="group relative"
         style={{ width: PILL_SIZE.width, height: PILL_SIZE.height }}
         onMouseEnter={() => setHovered(true)}
@@ -177,7 +182,8 @@ export function MeetingPromptApp() {
           />
           <div
             role="menu"
-            className="absolute right-[24px] flex min-w-[200px] max-w-[300px] flex-col rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"
+            tabIndex={-1}
+            className="absolute right-[24px] flex min-w-[200px] max-w-[300px] flex-col rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
             style={{ top: PROMPT_MARGIN + PILL_SIZE.height + 6 }}
             onMouseEnter={() => setHovered(true)}
           >

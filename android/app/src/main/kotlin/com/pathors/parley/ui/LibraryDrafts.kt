@@ -133,30 +133,39 @@ private fun DraftSectionHeading(title: String, count: Int, trailing: @Composable
 }
 
 /**
+ * What a draft section's rows do: name a draft's folder, open its page, and —
+ * on 即將開始的會議 only — 開始 ([onStart]; null = none, a later draft is
+ * started from its page).
+ */
+internal class DraftRowCallbacks(
+    val folderName: (String?) -> String?,
+    val onOpen: (String) -> Unit,
+    val onStart: ((CloudMeetingDraft) -> Unit)? = null,
+)
+
+/** 會議草稿's cap: at most [limit] rows, then 查看全部 ([onSeeAll]) when there are more. */
+internal class DraftSectionLimit(val limit: Int, val onSeeAll: () -> Unit)
+
+/**
  * One of the overview's draft sections — 即將開始的會議 (all of them) or 會議草稿
- * (at most [limit], then 查看全部 when there are more). The caller leaves a
- * section out when [drafts] is empty rather than drawing it empty: two empty
- * boxes around the folders would push the library down for nothing.
+ * (capped by [limit]). The caller leaves a section out when [drafts] is empty
+ * rather than drawing it empty: two empty boxes around the folders would push
+ * the library down for nothing.
  */
 @Composable
 internal fun DraftSection(
     title: String,
     drafts: List<CloudMeetingDraft>,
     now: Long,
-    folderName: (String?) -> String?,
-    onOpen: (String) -> Unit,
-    // 開始 on the rows only for 即將開始的會議; null = none (a later draft is
-    // started from its page).
-    onStart: ((CloudMeetingDraft) -> Unit)?,
+    rows: DraftRowCallbacks,
     modifier: Modifier = Modifier,
-    limit: Int? = null,
-    onSeeAll: (() -> Unit)? = null,
+    limit: DraftSectionLimit? = null,
 ) {
-    val shown = if (limit != null) drafts.take(limit) else drafts
+    val shown = if (limit != null) drafts.take(limit.limit) else drafts
     Column(modifier.fillMaxWidth()) {
         DraftSectionHeading(title = title, count = drafts.size) {
-            if (limit != null && drafts.size > limit && onSeeAll != null) {
-                OverviewLink(stringResource(R.string.library_overview_see_all), leading = false, onClick = onSeeAll)
+            if (limit != null && drafts.size > limit.limit) {
+                OverviewLink(stringResource(R.string.library_overview_see_all), leading = false, onClick = limit.onSeeAll)
             }
         }
         shown.forEachIndexed { index, draft ->
@@ -166,9 +175,9 @@ internal fun DraftSection(
             DraftRow(
                 draft = draft,
                 now = now,
-                folder = folderName(draft.meetingFolderId),
-                onClick = { onOpen(draft.id) },
-                onStart = onStart?.let { start -> { start(draft) } },
+                folder = rows.folderName(draft.meetingFolderId),
+                onClick = { rows.onOpen(draft.id) },
+                onStart = rows.onStart?.let { start -> { start(draft) } },
             )
         }
     }
