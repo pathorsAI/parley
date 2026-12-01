@@ -47,7 +47,7 @@ class HandoffStringsParityTest {
         // iOS #781 reworked its result page (report, filing card, guide bar) and
         // dropped "Share to AI (with analysis prompt)", "Copy with analysis prompt",
         // and some of the summary, filing-card and guide sentences listed here
-        // before; Android keeps its own copy of those until it ports that page.
+        // before; Android's port of that page (#785) is paired below.
         "getting_started_title" to "Do one lap, five minutes",
         "getting_started_not_now" to "Not now",
         "getting_started_recorded" to "Record your first meeting",
@@ -188,6 +188,44 @@ class HandoffStringsParityTest {
         "guide_start_meeting" to "Start your first real meeting",
         "guide_mac_footnote" to "On a Mac, Claude Code can also read your whole recording library directly over MCP.",
         "action_close" to "Close",
+        // Connect AI moved off the result page into Settings (#810); the
+        // row's name is the one the result page's button had.
+        "settings_connect_ai" to "Connect AI",
+        // The result page, ported from iOS #781: its menu, header, filing row,
+        // brief sections and 後續行動 read the same on both phones.
+        "result_tab_more" to "More",
+        "result_copied" to "Copied",
+        "result_copy_summary" to "Copy Summary",
+        "result_copy_actions" to "Copy Actions",
+        "result_copy_transcript" to "Copy transcript",
+        "result_copy_notes" to "Copy Notes",
+        "result_copy_background" to "Copy Background",
+        "result_delete_title" to "Delete this recording?",
+        "result_delete_body" to "The recording, its transcript and its summary are deleted everywhere. This cannot be undone.",
+        "result_rename_speaker" to "Rename speaker",
+        "result_rename_speaker_body" to "Every line of this speaker takes the new name.",
+        "result_unassigned" to "Unassigned",
+        "result_items_count" to "%lld items",
+        "result_notes_caption" to "Notes you took in the floating window during the meeting",
+        "result_context_caption" to "Prepared before the meeting; the AI reads it with the transcript",
+        "result_play_from" to "Play from %@",
+        "result_brief_highlights" to "Highlights",
+        "result_brief_decisions" to "Decisions",
+        "result_brief_open_questions" to "Open questions",
+        "result_brief_next_agenda" to "For the next meeting",
+        "result_brief_where_landed" to "Where it landed",
+        "result_brief_pain_objections" to "Pain & objections",
+        "result_brief_unknowns" to "Still unknown",
+        "result_brief_next_steps" to "Moving it forward",
+        "result_brief_outcome" to "Outcome",
+        "result_brief_fell_short" to "Fell short",
+        "result_brief_improve" to "Do better",
+        "result_brief_key_moments" to "Key moments",
+        "result_filing_change" to "Change",
+        "result_filing_not_filed" to "Not filed yet",
+        "result_filing_file_under" to "File under",
+        "result_filing_choose" to "Choose another folder…",
+        "result_filing_new_folder" to "New folder “%@”",
     )
 
     /**

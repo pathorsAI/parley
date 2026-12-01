@@ -129,6 +129,42 @@ class FilingCardController(
         return folder
     }
 
+    /**
+     * The result page's one-tap chip: file into [chip] now — selected and
+     * saved in one go, the title left as it is (it was applied already, see
+     * [nameNow]).
+     */
+    fun file(chip: FilingFolderSuggestion) {
+        model.pick(FolderPick.Chosen(FolderTarget.of(chip), chip.name))
+        scope.launch {
+            if (model.save(null)) onWritten()
+        }
+    }
+
+    /**
+     * Give the recording the offer's name at once, leaving the folder to the
+     * row — see [FilingSuggestionModel.applyProposedTitle]. [onNamed] hears
+     * whether the name landed (the header types it in).
+     */
+    fun nameNow(onNamed: (Boolean) -> Unit = {}) {
+        if (state.value.proposedTitle == null) return
+        scope.launch {
+            val named = model.applyProposedTitle()
+            onWritten()
+            onNamed(named)
+        }
+    }
+
+    /**
+     * The recording was filed some other way (the folder picker), so the
+     * offer is spent — retired for good, as the desktop's `FilingRow` resolves
+     * a spent suggestion. Nothing when there is no offer up.
+     */
+    fun retire() {
+        if (state.value.phase != FilingPhase.OFFERING || !state.value.hasSomethingToOffer) return
+        skip()
+    }
+
     /** The user said no: the card goes now, the answer is written behind it. */
     fun skip() {
         cues.closePicker()

@@ -4,10 +4,13 @@ name: Android onboarding screenshots
 # step, the Library's pages and the record screen in demo mode
 # (android/scripts/demo-screenshots.sh), so they can be reviewed from a PR
 # without a local Android toolchain. Slower than android-ci.yml (an emulator
-# boot), so it runs only when that UI or its strings change, or by hand. Three
+# boot), so it runs only when that UI or its strings change, or by hand. Five
 # artifacts: the onboarding set (`onboarding-screenshots`), the Library set
-# (`library-screenshots`) and the record set (`record-screenshots`: before,
-# during and paused, and End's result page).
+# (`library-screenshots`), the record set (`record-screenshots`: before,
+# during and paused, and End's result page), the result page's tabs
+# (`result-screenshots`) and Settings (`settings-screenshots`: the sheet, its
+# Account page with one and with three organizations, and the personal
+# dictionary).
 
 on:
   workflow_dispatch:
@@ -23,8 +26,15 @@ on:
       - "android/app/src/main/kotlin/com/pathors/parley/ui/Meeting*.kt"
       - "android/app/src/main/kotlin/com/pathors/parley/ui/Live*.kt"
       - "android/app/src/main/kotlin/com/pathors/parley/ui/RecordingDetail*.kt"
-      - "android/app/src/main/kotlin/com/pathors/parley/ui/FilingSuggestionCard.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/ui/FilingRow.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/ui/Result*.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/ui/DeliveryPage.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/ui/RecordingHeader.kt"
       - "android/app/src/main/kotlin/com/pathors/parley/ui/ParleyRoot.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/ui/AccountSheet.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/ui/SettingsComponents.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/playback/AudioStorageRows.kt"
+      - "android/app/src/main/kotlin/com/pathors/parley/dictionary/PersonalDictionaryScreen.kt"
       - "android/app/src/main/kotlin/com/pathors/parley/screenshot/DemoMeetingSession.kt"
       - "android/app/src/main/kotlin/com/pathors/parley/ui/Format.kt"
       - "android/app/src/main/kotlin/com/pathors/parley/ui/theme/**"
@@ -43,7 +53,7 @@ permissions:
 
 jobs:
   capture:
-    name: Capture onboarding, Library and Record
+    name: Capture onboarding, Library, Record and the result page
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -110,4 +120,20 @@ jobs:
         with:
           name: record-screenshots
           path: screenshots/record/
+          retention-days: 14
+
+      - name: Upload the result page screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: result-screenshots
+          path: screenshots/result/
+          retention-days: 14
+
+      - name: Upload the settings screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: settings-screenshots
+          path: screenshots/settings/
           retention-days: 14
