@@ -67,6 +67,7 @@ import com.pathors.parley.R
 import com.pathors.parley.cloud.CloudFolder
 import com.pathors.parley.cloud.CloudOrg
 import com.pathors.parley.kit.FolderSearch
+import com.pathors.parley.library.FolderColor
 import com.pathors.parley.library.FolderScope
 import com.pathors.parley.library.SaveDestination
 import kotlinx.coroutines.CancellationException
@@ -432,6 +433,8 @@ private fun PickerList(
     onSelect: (SaveDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // A coloured folder's row carries its mark before the name.
+    val colors = rememberFolderColors()
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -452,6 +455,7 @@ private fun PickerList(
                     isCurrent = item.destination == list.current,
                     enabled = !list.busy,
                     onClick = { onSelect(item.destination) },
+                    dot = item.destination.folderId?.let { colors[it] },
                 )
             }
         }
@@ -575,7 +579,8 @@ private fun CreateRow(
 /**
  * One place to put the recording. Plain rows with no fill except the selected
  * one, washed in the tint with a tick — the one place the confirm button will
- * file into. Where the recording is now says so in a caption instead.
+ * file into. Where the recording is now says so in a caption instead. A folder
+ * with a colour mark ([dot]) shows it before its name.
  */
 @Composable
 private fun PickerRow(
@@ -586,6 +591,7 @@ private fun PickerRow(
     enabled: Boolean,
     onClick: () -> Unit,
     accent: Boolean = false,
+    dot: FolderColor? = null,
 ) {
     val tinted = accent || isSelected
     Row(
@@ -612,13 +618,19 @@ private fun PickerRow(
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (tinted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (dot != null) {
+                    FolderColorDot(dot)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (tinted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (isCurrent) {
                 Text(
                     text = stringResource(R.string.folder_picker_current),

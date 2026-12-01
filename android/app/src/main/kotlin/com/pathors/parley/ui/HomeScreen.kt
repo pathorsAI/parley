@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -95,6 +95,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -112,6 +113,7 @@ import com.pathors.parley.cloud.CloudOrg
 import com.pathors.parley.cloud.OrgRole
 import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.kit.CloudMeetingDraft
+import com.pathors.parley.library.FolderColor
 import com.pathors.parley.library.FolderFilter
 import com.pathors.parley.library.LibraryFolders
 import com.pathors.parley.library.SaveDestination
@@ -199,8 +201,15 @@ fun HomeScreen(
     // The page a draft's page goes back to: the overview, or the drafts list
     // it was opened from.
     var draftReturnKey by rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
+    // The page a folder's page goes back to: the overview, or every folder
+    // (資料夾's 查看全部) when it was opened from there.
+    var folderReturnKey by rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
     // A demo request to scroll the overview down to its drafts, by serial.
     var draftScrollRequest by remember { mutableStateOf<Long?>(null) }
+    // Each folder's colour mark and the every-folder page's layout, on this phone.
+    val folderColorStore = container.folderColors
+    val folderColors = rememberFolderColors()
+    val foldersAsList by folderColorStore.foldersAsList.collectAsState()
 
     // The personal library with the bundled sample merged in — see
     // `SampleRecordingStore`. Everything below reads this, not the cloud's list.
@@ -247,6 +256,13 @@ fun HomeScreen(
                 LibraryPage.Overview.key
             }
         }
+        if (target is LibraryPage.Folder) {
+            folderReturnKey = if (LibraryPage.parse(pageKey) == LibraryPage.Folders) {
+                LibraryPage.Folders.key
+            } else {
+                LibraryPage.Overview.key
+            }
+        }
         query = ""
         viewModel.selectFolder(
             when (target) {
@@ -256,17 +272,23 @@ fun HomeScreen(
         )
         pageKey = target.key
     }
-    // Back from a draft returns to where it was opened; from anything else, to the overview.
+    // Back from a draft or a folder returns to where it was opened; from
+    // anything else, to the overview.
     fun goBack() {
-        val current = LibraryPage.parse(pageKey)
-        openPage(if (current is LibraryPage.Draft) LibraryPage.parse(draftReturnKey) else LibraryPage.Overview)
+        openPage(
+            when (LibraryPage.parse(pageKey)) {
+                is LibraryPage.Draft -> LibraryPage.parse(draftReturnKey)
+                is LibraryPage.Folder -> LibraryPage.parse(folderReturnKey)
+                else -> LibraryPage.Overview
+            },
+        )
     }
     BackHandler(enabled = page != LibraryPage.Overview) { goBack() }
     // A folder page whose folder has gone (deleted here or elsewhere, or a
-    // scope switch) has nothing left to show: back to the overview.
+    // scope switch) has nothing left to show: back to where it was opened.
     LaunchedEffect(page, state.folders, state.loading) {
         if (page is LibraryPage.Folder && !state.loading && state.folders.none { it.id == page.id }) {
-            openPage(LibraryPage.Overview)
+            goBack()
         }
     }
     // Likewise a draft's page whose draft has gone (deleted on the desktop,
@@ -306,6 +328,7 @@ fun HomeScreen(
             when (target.library) {
                 DemoMode.LibraryPage.ALL -> LibraryPage.All
                 DemoMode.LibraryPage.FOLDER_EMPTY -> LibraryPage.Folder(DemoMode.EMPTY_FOLDER_ID)
+                DemoMode.LibraryPage.FOLDERS -> LibraryPage.Folders
                 DemoMode.LibraryPage.DRAFTS -> LibraryPage.Drafts
                 DemoMode.LibraryPage.DRAFT -> LibraryPage.Draft(DemoMode.DRAFT_FULL_ID)
                 DemoMode.LibraryPage.DRAFT_SHORT -> LibraryPage.Draft(DemoMode.DRAFT_SHORT_ID)
@@ -354,6 +377,8 @@ fun HomeScreen(
             onCreate = { namingFolder = FolderNaming.Create },
             onRename = { namingFolder = FolderNaming.Rename(it) },
             onDelete = { confirmingFolderDelete = it },
+            colors = folderColors,
+            onColor = { folder, color -> folderColorStore.set(folder.id, color) },
         ),
         syncPrompt = SyncPromptActions(
             onSend = viewModel::sendSyncDiagnostics,
@@ -440,15 +465,27 @@ fun HomeScreen(
                 else -> FullListHeader(
                     title = when (page) {
                         is LibraryPage.Folder -> state.folders.firstOrNull { it.id == page.id }?.name.orEmpty()
+                        LibraryPage.Folders -> stringResource(R.string.library_overview_folders)
                         LibraryPage.Drafts -> stringResource(R.string.library_drafts_title)
                         is LibraryPage.Draft -> stringResource(R.string.draft_page_title)
                         else -> stringResource(R.string.library_all_recordings)
                     },
                     onBack = { goBack() },
-                )
+                    // A coloured folder's page carries its mark beside the title.
+                    dot = (page as? LibraryPage.Folder)?.let { folderColors[it.id] },
+                ) {
+                    if (page == LibraryPage.Folders) {
+                        FoldersPageActions(
+                            asList = foldersAsList,
+                            onToggleLayout = { folderColorStore.setFoldersAsList(!foldersAsList) },
+                            onAdd = { namingFolder = FolderNaming.Create },
+                        )
+                    }
+                }
             }
-            // The search is the recordings'; the drafts' pages have nothing it finds.
-            if (!page.isDraftPage) {
+            // The search is the recordings'; the drafts' pages and the folders
+            // page have nothing it finds.
+            if (page.searchesRecordings) {
                 PageSearchField(
                     query = query,
                     onQueryChange = { query = it },
@@ -460,6 +497,17 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .weight(1f)
             when {
+                page == LibraryPage.Folders -> FoldersPageBody(
+                    folders = state.folders,
+                    countOf = { HomeViewModel.folderRecordingCount(library, it.id) },
+                    asList = foldersAsList,
+                    actions = callbacks.folderActions,
+                    loading = state.loading,
+                    onRefresh = callbacks.onRefresh,
+                    onOpen = { openPage(LibraryPage.Folder(it.id)) },
+                    modifier = body,
+                )
+
                 page == LibraryPage.Drafts -> MeetingDraftsList(
                     drafts = drafts,
                     folderName = draftFolderName,
@@ -601,6 +649,11 @@ private sealed interface LibraryPage {
         override val key = FOLDER_PREFIX + id
     }
 
+    /** Every folder in the scope, from 資料夾's 查看全部. */
+    data object Folders : LibraryPage {
+        override val key = "folders"
+    }
+
     /** Every 會議草稿, from the overview's 查看全部. */
     data object Drafts : LibraryPage {
         override val key = "drafts"
@@ -614,12 +667,16 @@ private sealed interface LibraryPage {
     /** The drafts list or a draft: pages with no recordings, so no search field. */
     val isDraftPage: Boolean get() = this == Drafts || this is Draft
 
+    /** Whether the page has the recordings' search field: not the drafts' pages, nor every folder. */
+    val searchesRecordings: Boolean get() = !isDraftPage && this != Folders
+
     companion object {
         private const val FOLDER_PREFIX = "folder:"
         private const val DRAFT_PREFIX = "draft:"
 
         fun parse(key: String): LibraryPage = when {
             key == All.key -> All
+            key == Folders.key -> Folders
             key == Drafts.key -> Drafts
             key.startsWith(FOLDER_PREFIX) -> Folder(key.removePrefix(FOLDER_PREFIX))
             key.startsWith(DRAFT_PREFIX) -> Draft(key.removePrefix(DRAFT_PREFIX))
@@ -776,11 +833,18 @@ private fun LibraryActions(
 
 /**
  * The full list's top: back to the overview, and what this page is — 全部錄音,
- * or the folder's name. A plain Android app bar row: this page is pushed over
- * the overview, so it reads as one level down rather than as a tab root.
+ * or the folder's name, with its colour mark ([dot]) when it has one. A plain
+ * Android app bar row: this page is pushed over the overview, so it reads as
+ * one level down rather than as a tab root. [actions] sit at the trailing end
+ * (the folders page's layout switch and "+").
  */
 @Composable
-private fun FullListHeader(title: String, onBack: () -> Unit) {
+private fun FullListHeader(
+    title: String,
+    onBack: () -> Unit,
+    dot: FolderColor? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -792,12 +856,20 @@ private fun FullListHeader(title: String, onBack: () -> Unit) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
         }
         Spacer(Modifier.width(4.dp))
+        if (dot != null) {
+            FolderColorDot(dot)
+            Spacer(Modifier.width(8.dp))
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
         )
+        actions()
     }
 }
 
@@ -982,10 +1054,9 @@ private val OverviewInset = 20.dp
 private const val DRAFTS_SOON_KEY = "drafts-soon"
 
 /**
- * 資料夾: the heading with + 新增資料夾 beside it (a folder is made from the
- * heading, not from a card in the row: the row is for the folders there are),
- * then a card per folder in the scope, in one row that scrolls sideways and
- * runs to both edges of the screen.
+ * 資料夾: the heading ([FoldersHeading]: a "+" beside the title, 查看全部 at the
+ * trailing end once there is a folder), then a card per folder in the scope,
+ * in one row that scrolls sideways and runs to both edges of the screen.
  */
 @Composable
 private fun OverviewFolders(
@@ -995,9 +1066,14 @@ private fun OverviewFolders(
     onOpen: (LibraryPage) -> Unit,
 ) {
     Column(Modifier.padding(top = 8.dp)) {
-        OverviewHeading(title = stringResource(R.string.library_overview_folders)) {
-            OverviewLink(stringResource(R.string.library_folder_add), leading = true, onClick = actions.onCreate)
-        }
+        FoldersHeading(
+            onAdd = actions.onCreate,
+            onSeeAll = if (state.folders.isNotEmpty()) {
+                { onOpen(LibraryPage.Folders) }
+            } else {
+                null
+            },
+        )
         if (state.folders.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = OverviewInset, vertical = 4.dp),
@@ -1009,8 +1085,7 @@ private fun OverviewFolders(
                         name = folder.name,
                         count = HomeViewModel.folderRecordingCount(library, folder.id),
                         onOpen = { onOpen(LibraryPage.Folder(folder.id)) },
-                        onRename = { actions.onRename(folder) },
-                        onDelete = { actions.onDelete(folder) },
+                        menu = actions.menuFor(folder),
                     )
                 }
             }
@@ -1430,17 +1505,12 @@ private fun FolderChips(
                 label = label,
                 selected = page == selected,
                 onClick = { onSelect(page) },
-                menu = folder?.let {
-                    FolderChipMenu(onRename = { actions.onRename(it) }, onDelete = { actions.onDelete(it) })
-                },
+                menu = folder?.let(actions::menuFor),
             )
         }
         item(key = "new-folder") { NewFolderButton(onClick = actions.onCreate) }
     }
 }
-
-/** A real folder's long-press menu. */
-private class FolderChipMenu(val onRename: () -> Unit, val onDelete: () -> Unit)
 
 /**
  * The trailing "+": a new folder in whatever library is showing.
@@ -1479,11 +1549,12 @@ private fun NewFolderButton(onClick: () -> Unit) {
  * height on tap. The colour change runs 0.2 s, iOS's `easeInOut(0.2)`, so the
  * underline and the blue carry across to the new chip instead of snapping.
  *
- * A real folder's chip also carries [menu]: a long-press opens Rename and
- * Delete under it (iOS's context menu). All and Unfiled get none.
+ * A real folder's chip also carries [menu]: a long-press opens Rename, Color
+ * and Delete under it (iOS's context menu), and a coloured folder's chip a
+ * 6dp dot of its colour before the label. All and Unfiled get neither.
  */
 @Composable
-private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit, menu: FolderChipMenu? = null) {
+private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit, menu: FolderMenuActions? = null) {
     val signal = MaterialTheme.colorScheme.primary
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val textColor by animateColorAsState(
@@ -1514,14 +1585,20 @@ private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit, me
                 // The rule is as wide as the label, not as the 220dp cap.
                 .width(IntrinsicSize.Max),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                menu?.color?.let { color ->
+                    FolderColorDot(color, size = 6.dp)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(5.dp))
             Canvas(
                 Modifier
@@ -1530,28 +1607,7 @@ private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit, me
             ) { drawRect(ruleColor) }
         }
         if (menu != null) {
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.library_folder_rename)) },
-                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                    onClick = {
-                        menuOpen = false
-                        menu.onRename()
-                    },
-                )
-                DropdownMenuItem(
-                    text = {
-                        Text(stringResource(R.string.library_folder_delete), color = MaterialTheme.colorScheme.error)
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                    },
-                    onClick = {
-                        menuOpen = false
-                        menu.onDelete()
-                    },
-                )
-            }
+            FolderActionsMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
         }
     }
 }
