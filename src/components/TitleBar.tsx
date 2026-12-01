@@ -44,6 +44,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LevelMeter } from "./LevelMeter";
+import { ConnectAiButton } from "./CloudMcpConnector";
 import { McpStatusChip } from "./McpStatusChip";
 import { MicChip } from "./MicChip";
 import { StudyGenerationChip } from "./study/StudyGenerationChip";
@@ -808,6 +809,9 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
             {t("titlebar.newDraft")}
           </Button>
         )}
+        {/* 連接 AI: the whole library to the user's own AI, from any page
+            (#810) — no longer on a recording's header. */}
+        <ConnectAiButton />
         {confirmCancel && (
           <CancelMeetingDialog
             t={t}
@@ -816,6 +820,9 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
           />
         )}
 
+
+        {/* The local server's activity monitor (who connected, which tools
+            read or wrote what); it hides itself on the cloud route. */}
         <McpStatusChip />
 
         {/* History is a ROUTE in this window (#195). While a meeting runs the

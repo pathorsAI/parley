@@ -25,7 +25,6 @@ vi.mock("../lib/onboarding/useHandoff", () => ({
   useHandoff: () => ({
     questions: [],
     mcpQuestions: [],
-    mcpLabels: [],
     canCopy: true,
     copyPrompt: async () => true,
     reportMarkdown: () => "",

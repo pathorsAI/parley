@@ -23,6 +23,16 @@ export const DEFAULT_MCP_ENDPOINT = "http://127.0.0.1:3011/mcp";
  */
 export const CLOUD_MCP_URL = "https://api.parley.tw/mcp";
 
+/**
+ * claude.ai's "add custom connector" form with the name and the server
+ * address filled in, so the user only presses Connect there — the deep link
+ * the Pathors platform's Add to Claude button uses (#810). Pure.
+ */
+export function claudeConnectorUrl(url: string = CLOUD_MCP_URL, name = "Parley"): string {
+  const params = new URLSearchParams({ modal: "add-custom-connector", connectorName: name, connectorUrl: url });
+  return `https://claude.ai/customize/connectors?${params.toString()}`;
+}
+
 /** The public walkthrough for adding the cloud connector to Claude / ChatGPT. */
 export const CLOUD_MCP_GUIDE_URL = "https://parley.tw/guides/connect-claude-chatgpt/";
 
