@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,16 +43,17 @@ import com.pathors.parley.R
 import com.pathors.parley.meeting.MeetingService
 import com.pathors.parley.meeting.MeetingState
 import com.pathors.parley.meeting.isInProgress
+import com.pathors.parley.ui.theme.ParleyTheme
 
 /**
  * The way back to a meeting that is still recording (#803), iOS
  * `RecordingReturnBar`: along the bottom of the Library (and of a recording
  * opened from it) while the record screen is left for them mid-meeting — the
- * way Voice Memos does it. The record glyph and 錄音中 in the primary ink (grey
- * and 已暫停 once paused), the time ticking in grey, a chevron up; a tap
- * returns to the recording screen. A pale-blue capsule, partly see-through,
- * with a primary hairline and a soft shadow — it floats over the page rather
- * than being a part of it.
+ * way Voice Memos does it. The recording screen's clock dot (red and pulsing,
+ * grey and still once paused), 錄音中 or 已暫停 in the text colour, the time
+ * ticking in grey in the clock's own type, a chevron up; a tap returns to the
+ * recording screen. A solid capsule in the page's colour with a hairline and a
+ * soft shadow — it floats over the page rather than being a part of it.
  *
  * Draws nothing unless a meeting is in progress ([MeetingService.activeSession]),
  * so it can be placed unconditionally.
@@ -64,7 +66,7 @@ internal fun RecordingReturnBar(onReturn: () -> Unit, modifier: Modifier = Modif
     if (!state.isInProgress) return
     val elapsed by meeting.elapsedMs.collectAsState()
     val paused = state == MeetingState.Paused
-    val ink = if (paused) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary
+    val dot = if (paused) MaterialTheme.colorScheme.outline else ParleyTheme.colors.recording
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     val word = stringResource(if (paused) R.string.meeting_paused else R.string.meeting_recording)
     val time = formatElapsed(elapsed)
@@ -100,25 +102,29 @@ internal fun RecordingReturnBar(onReturn: () -> Unit, modifier: Modifier = Modif
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = if (paused) MeetingIcons.Pause else OnboardingIcons.RecordTab,
-            contentDescription = null,
-            tint = ink,
-            modifier = Modifier.size(20.dp).alpha(pulse),
+        // The recording screen's clock dot: red and pulsing, grey and still
+        // once paused.
+        Box(
+            Modifier
+                .size(9.dp)
+                .alpha(pulse)
+                .clip(CircleShape)
+                .background(dot),
         )
         Spacer(Modifier.width(10.dp))
         Text(
             text = word,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
-            color = ink,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
         )
         Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+        // The time in the recording clock's own type (`ClockPill`), in grey.
         Text(
             text = time,
-            style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Medium,
             color = grey,
             maxLines = 1,
         )
@@ -145,9 +151,8 @@ internal fun formatElapsed(ms: Long): String {
 private const val RETURN_PULSE_MS = 900
 
 /**
- * The bar's solid white (the page's navy in dark mode), as iOS draws it over
- * a blur. Compose cannot blur what lies behind a node (only the node's own
- * content), so the phone has the veil alone.
+ * The bar's solid white (the page's navy in dark mode, fully opaque), iOS
+ * `systemBackground`.
  */
 private val RETURN_BAR_LIGHT = Color(0xFFFFFFFF)
 private val RETURN_BAR_DARK = Color(0xFF0C1620)

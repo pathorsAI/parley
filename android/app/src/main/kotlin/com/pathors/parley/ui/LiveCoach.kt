@@ -278,7 +278,7 @@ private fun SuggestionCard(group: LiveSuggest.ShownGroup, isCurrent: Boolean) {
             group.items.forEach { item: LiveSuggestCard ->
                 Text(
                     text = item.text,
-                    style = if (isCurrent) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                    style = if (isCurrent) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
                     color = if (isCurrent) primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

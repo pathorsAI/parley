@@ -468,6 +468,9 @@
     <string name="meeting_back_hint">The meeting keeps recording.</string>
     <!-- The bar over the Library while a meeting records (#803): what a tap on it does. -->
     <string name="meeting_return_hint">Back to the meeting</string>
+    <!-- The recording dock's grabber (#803): folds the dock to one line (clock, waveform, End) or opens it again. -->
+    <string name="meeting_dock_show">Show controls</string>
+    <string name="meeting_dock_hide">Hide controls</string>
     <!-- The record screen's panel tabs (#804): the desktop meeting window's 逐字稿 and 教練. -->
     <string name="meeting_tab_transcript">Transcript</string>
     <string name="meeting_tab_coach">Coach</string>

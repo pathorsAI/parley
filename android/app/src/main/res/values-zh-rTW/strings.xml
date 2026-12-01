@@ -455,6 +455,8 @@
     <string name="meeting_back_hint">會議會繼續錄音。</string>
     <!-- The bar over the Library while a meeting records (#803): what a tap on it does. -->
     <string name="meeting_return_hint">回到會議</string>
+    <string name="meeting_dock_show">展開控制列</string>
+    <string name="meeting_dock_hide">收合控制列</string>
     <!-- The record screen's panel tabs (#804): the desktop meeting window's 逐字稿 and 教練. -->
     <string name="meeting_tab_transcript">逐字稿</string>
     <string name="meeting_tab_coach">教練</string>
