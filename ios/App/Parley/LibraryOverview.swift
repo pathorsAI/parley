@@ -205,11 +205,13 @@ enum FolderCardMetrics {
 struct FolderCard: View {
     let name: String
     let count: Int
+    /// The folder's colour mark, if the user gave it one (`FolderColorStore`).
+    var color: FolderColor? = nil
     let open: () -> Void
 
     var body: some View {
         Button(action: open) { EmptyView() }
-            .buttonStyle(FolderCardStyle(name: name, count: count))
+            .buttonStyle(FolderCardStyle(name: name, count: count, color: color))
             .accessibilityLabel(Text(verbatim: name))
             .accessibilityValue(Text("\(count) recordings"))
     }
@@ -218,9 +220,12 @@ struct FolderCard: View {
 private struct FolderCardStyle: ButtonStyle {
     let name: String
     let count: Int
+    let color: FolderColor?
 
     func makeBody(configuration: Configuration) -> some View {
-        FolderDrawing(pressed: configuration.isPressed, empty: count == 0, name: name, count: count)
+        FolderDrawing(
+            pressed: configuration.isPressed, empty: count == 0, name: name, count: count,
+            color: color)
             .contentShape(Rectangle())
             .animation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.35), value: configuration.isPressed)
     }
@@ -231,6 +236,7 @@ private struct FolderDrawing: View {
     let empty: Bool
     let name: String
     let count: Int
+    let color: FolderColor?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -242,10 +248,13 @@ private struct FolderDrawing: View {
                 .scaleEffect(FolderCardMetrics.scale, anchor: .topLeading)
             // The name slot: 95 px down the drawing, 12 px in from each side.
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: name)
-                    .font(.parley.caption)
-                    .foregroundStyle(pressed ? FolderPalette.namePressed : FolderPalette.name)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    if let color { FolderColorDot(color: color, size: 7) }
+                    Text(verbatim: name)
+                        .font(.parley.caption)
+                        .foregroundStyle(pressed ? FolderPalette.namePressed : FolderPalette.name)
+                        .lineLimit(1)
+                }
                 Text("\(count) recordings")
                     .font(.parley.caption2)
                     .foregroundStyle(FolderPalette.count)
@@ -278,8 +287,17 @@ private struct FolderDrawing: View {
                     fill: FolderPalette.paperFront, at: CGPoint(x: 29.14, y: 31.16))
             }
             // The front; the pressed drawing crossfades over the resting one.
+            // A coloured folder's front is the same drawing in its colour —
+            // the pressed front's gradient in another hue.
             ZStack {
-                Image("FolderFront").resizable()
+                if let color {
+                    FolderFrontShape().fill(
+                        LinearGradient(
+                            colors: [color.frontTop, color.frontBottom],
+                            startPoint: .top, endPoint: .bottom))
+                } else {
+                    Image("FolderFront").resizable()
+                }
                 Image("FolderFrontPressed").resizable().opacity(pressed ? 1 : 0)
             }
             .frame(width: 151, height: 107)
@@ -302,6 +320,39 @@ private struct FolderDrawing: View {
 /// The folder cards' colours, from the desktop's (light / dark). Not `Theme`:
 /// these are the drawing's own greys and paper whites, which no other screen
 /// uses.
+/// The folder's front with its tab: the FolderFront drawing's outline, in the
+/// drawing's 151 × 107 space, so a coloured front lines up with the plain one.
+private struct FolderFrontShape: InsettableShape {
+    var inset: CGFloat = 0
+
+    func inset(by amount: CGFloat) -> FolderFrontShape {
+        var s = self
+        s.inset += amount
+        return s
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 151, y: 99))
+        p.addCurve(to: CGPoint(x: 143, y: 107), control1: CGPoint(x: 151, y: 103.418), control2: CGPoint(x: 147.418, y: 107))
+        p.addLine(to: CGPoint(x: 8, y: 107))
+        p.addCurve(to: CGPoint(x: 0, y: 99), control1: CGPoint(x: 3.58172, y: 107), control2: CGPoint(x: 0, y: 103.418))
+        p.addLine(to: CGPoint(x: 0, y: 8))
+        p.addCurve(to: CGPoint(x: 8, y: 0), control1: CGPoint(x: 0, y: 3.58172), control2: CGPoint(x: 3.58172, y: 0))
+        p.addLine(to: CGPoint(x: 70.46, y: 0))
+        p.addCurve(to: CGPoint(x: 78.1197, y: 5.69144), control1: CGPoint(x: 73.9891, y: 0), control2: CGPoint(x: 77.1013, y: 2.31248))
+        p.addLine(to: CGPoint(x: 81.9223, y: 18.3086))
+        p.addCurve(to: CGPoint(x: 89.582, y: 24), control1: CGPoint(x: 82.9407, y: 21.6875), control2: CGPoint(x: 86.0529, y: 24))
+        p.addLine(to: CGPoint(x: 143, y: 24))
+        p.addCurve(to: CGPoint(x: 151, y: 32), control1: CGPoint(x: 147.418, y: 24), control2: CGPoint(x: 151, y: 27.5817))
+        p.closeSubpath()
+        let r = rect.insetBy(dx: inset, dy: inset)
+        return p.applying(
+            CGAffineTransform(translationX: r.minX, y: r.minY)
+                .scaledBy(x: r.width / 151, y: r.height / 107))
+    }
+}
+
 private enum FolderPalette {
     static let back = adaptive(0xE1E1E1, 0x1C2533)
     static let backPressed = adaptive(0xD4E5EF, 0x1D3350)

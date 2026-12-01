@@ -30,6 +30,10 @@ struct LibraryView: View {
     @State private var swipeGeometry = SwipeGeometry()
     @State private var recordings: [CloudRecordingSummary] = []
     @State private var folders: [CloudFolder] = []
+    /// Each folder's colour mark, read by the cards and the chips.
+    private let folderColors = FolderColorStore.shared
+    /// 資料夾's 查看全部 lays the folders out as rows instead of cards.
+    @AppStorage("ParleyFoldersAsList") private var foldersAsList = false
     /// The account's meeting drafts, read-only (#772). Personal: the cloud
     /// keeps drafts per account, not per organization, so an org's scope
     /// shows none. Empty when they could not be loaded — a draft list that
@@ -191,6 +195,8 @@ struct LibraryView: View {
                     fullList(inFolder: folder != nil)
                 case .drafts:
                     allDrafts
+                case .folders:
+                    allFolders
                 case .draft(let id):
                     if let draft = drafts.first(where: { $0.id == id }) {
                         MeetingDraftDetailView(
@@ -249,6 +255,10 @@ struct LibraryView: View {
                 // `-ParleyDemoRoute library-folder-empty` lands on an empty folder.
                 .onChange(of: demo.showFolder, initial: true) { _, folder in
                     if let folder, !showsFullList { openFullList(folder) }
+                }
+                // `-ParleyDemoRoute library-folders` lands on every folder.
+                .onChange(of: demo.showFolders, initial: true) { _, show in
+                    if show, !path.contains(.folders) { path.append(.folders) }
                 }
             #endif
         }
@@ -546,37 +556,184 @@ struct LibraryView: View {
     private var foldersSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             // A folder is made from the heading, not from a card in the row:
-            // the row is for the folders there are.
-            OverviewHeading(title: "Folders") {
+            // the row is for the folders there are. The "+" sits on the title
+            // it adds to; the trailing end is left to 查看全部, the way on, as
+            // on 會議草稿.
+            HStack(spacing: 6) {
+                Text("Folders")
+                    .font(.parley.caption.weight(.semibold))
+                    .foregroundStyle(Color(.secondaryLabel))
+                    .accessibilityAddTraits(.isHeader)
                 Button {
                     folderNameDraft = ""
                     namingFolder = .create
                 } label: {
-                    Label("Add folder", systemImage: "plus")
-                        .labelStyle(OverviewLinkLabelStyle())
+                    Image(systemName: "plus")
+                        .font(.parley.caption.weight(.semibold))
+                        .foregroundStyle(Theme.primary)
+                        // The platform's 44pt target without making the
+                        // heading taller for it.
+                        .contentShape(Rectangle().inset(by: -14))
                 }
                 .buttonStyle(.borderless)
+                .accessibilityLabel(Text("Add folder"))
+                Spacer(minLength: 8)
+                // The row shows a few cards at a time; every folder is a
+                // page of its own, as every draft is.
+                if !folders.isEmpty {
+                    Button {
+                        path.append(.folders)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("See all")
+                            Image(systemName: "arrow.right").imageScale(.small)
+                        }
+                        .font(.parley.caption)
+                    }
+                    .buttonStyle(.borderless)
+                }
             }
+            .frame(minHeight: 24)
             .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
-                    ForEach(folders) { f in
-                        FolderCard(name: f.name, count: recordingCount(in: f)) {
-                            openFullList(f.id)
-                        }
-                        // The chips' long-press, on the card.
-                        .contextMenu {
-                            Button("Rename", systemImage: "pencil") { requestRename(f) }
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                confirmingFolderDelete = f
-                            }
-                        }
-                    }
+                // The cards' 16pt gaps are their own 8pt margins: the margin is
+                // inside the long-press preview, so the lifted card has room for
+                // the papers rising out of the top and the name at the bottom
+                // instead of being cut at the card's own edges.
+                HStack(spacing: 0) {
+                    ForEach(folders) { folderCard($0) }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 20 - Self.folderCardMargin)
+                .padding(.vertical, 4 - Self.folderCardMargin)
+            }
+            // A long-press lifts the card with a shadow that grows past the
+            // row; unclipped, it spreads over the page instead of being cut
+            // off flat at the row's top and bottom. The row already runs to
+            // both screen edges, so nothing shows sideways that didn't before.
+            .scrollClipDisabled()
+        }
+    }
+
+    private static let folderCardMargin: CGFloat = 8
+
+    /// A folder's card, on the overview's row and on the all-folders page:
+    /// opens the folder, long-press for rename, colour and delete.
+    private func folderCard(_ f: CloudFolder) -> some View {
+        FolderCard(
+            name: f.name, count: recordingCount(in: f),
+            color: folderColors.color(for: f.id)
+        ) {
+            openFullList(f.id)
+        }
+        .padding(Self.folderCardMargin)
+        .contentShape(
+            .contextMenuPreview,
+            RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // The chips' long-press, on the card.
+        .contextMenu {
+            Button("Rename", systemImage: "pencil") { requestRename(f) }
+            FolderColorMenu(folderId: f.id)
+            FolderDeleteMenuButton { confirmingFolderDelete = f }
+        }
+    }
+
+    /// 資料夾's 查看全部: every folder in the scope, as the overview's cards in
+    /// a grid or as hairline-split rows (the toolbar switches, remembered), with
+    /// the same long-press either way, and a "+" for a new one.
+    private var allFolders: some View {
+        ScrollView {
+            // A create or rename that failed says so here too, not only on the
+            // pages under this one.
+            if let error {
+                Text(error)
+                    .font(.parley.caption)
+                    .foregroundStyle(Theme.destructive)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+            }
+            if foldersAsList {
+                folderRows
+            } else {
+                folderGrid
             }
         }
+        .background(Theme.background)
+        .navigationTitle(Text("Folders"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { foldersAsList.toggle() }
+                } label: {
+                    // Shows the layout a tap switches to.
+                    Label(
+                        foldersAsList ? "Show as icons" : "Show as list",
+                        systemImage: foldersAsList ? "square.grid.2x2" : "list.bullet")
+                }
+                Button("Add folder", systemImage: "plus") {
+                    folderNameDraft = ""
+                    namingFolder = .create
+                }
+            }
+        }
+    }
+
+    private var folderGrid: some View {
+        LazyVGrid(
+            columns: [
+                GridItem(
+                    .adaptive(minimum: FolderCardMetrics.shown.width + 2 * Self.folderCardMargin),
+                    spacing: 0)
+            ],
+            spacing: 8
+        ) {
+            ForEach(folders) { folderCard($0) }
+        }
+        .padding(.horizontal, 20 - Self.folderCardMargin)
+        .padding(.top, 8)
+        .padding(.bottom, 32)
+    }
+
+    /// The list layout: a folder glyph (in the folder's colour, when it has
+    /// one), the name, the count, a chevron — one row per folder.
+    private var folderRows: some View {
+        HairlineList(items: folders) { f in
+            Button {
+                openFullList(f.id)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill")
+                        .font(.parley.body)
+                        .foregroundStyle(folderColors.color(for: f.id)?.dot ?? Color(.tertiaryLabel))
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    Text(verbatim: f.name)
+                        .font(.parley.body)
+                        .foregroundStyle(Color(.label))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("\(recordingCount(in: f)) recordings")
+                        .font(.parley.caption)
+                        .foregroundStyle(Color(.secondaryLabel))
+                    Image(systemName: "chevron.right")
+                        .font(.parley.caption.weight(.semibold))
+                        .foregroundStyle(Color(.tertiaryLabel))
+                        .accessibilityHidden(true)
+                }
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Rename", systemImage: "pencil") { requestRename(f) }
+                FolderColorMenu(folderId: f.id)
+                FolderDeleteMenuButton { confirmingFolderDelete = f }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 32)
     }
 
     /// 最近錄音: the newest four in the scope, as hairline-split rows that open
@@ -635,6 +792,21 @@ struct LibraryView: View {
             .background(Theme.background)
             .navigationTitle(fullListTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // A coloured folder's page carries its mark beside the title.
+                if let color = folderFilter.flatMap(folderColors.color(for:)) {
+                    ToolbarItem(placement: .principal) {
+                        HStack(spacing: 6) {
+                            FolderColorDot(color: color)
+                            Text(verbatim: fullListTitle)
+                                .font(.parley.bodyEmphasized)
+                                .lineLimit(1)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
             .searchable(text: $search, prompt: Text("Search titles and snippets"))
             .refreshable { await Task { await load() }.value }
     }
@@ -1198,7 +1370,10 @@ struct LibraryView: View {
                         .id(Self.unfiledPage)
                     }
                     ForEach(folders) { f in
-                        chip(f.name, selected: folderFilter == f.id) { select(f.id) }
+                        chip(
+                            f.name, selected: folderFilter == f.id,
+                            color: folderColors.color(for: f.id)
+                        ) { select(f.id) }
                             .id(f.id)
                             // Long-press, the platform's door to "more about this
                             // one", so the row itself stays chips and nothing
@@ -1206,9 +1381,8 @@ struct LibraryView: View {
                             // views of the library, not things anyone made.
                             .contextMenu {
                                 Button("Rename", systemImage: "pencil") { requestRename(f) }
-                                Button("Delete", systemImage: "trash", role: .destructive) {
-                                    confirmingFolderDelete = f
-                                }
+                                FolderColorMenu(folderId: f.id)
+                                FolderDeleteMenuButton { confirmingFolderDelete = f }
                             }
                     }
                     newFolderButton
@@ -1261,12 +1435,17 @@ struct LibraryView: View {
     /// thing above the list; an underline says "this one" using the same signal
     /// colour and no area at all. The rule is always laid out, transparent when
     /// unselected, so a chip does not change height on tap.
-    private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func chip(
+        _ label: String, selected: Bool, color: FolderColor? = nil, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             VStack(spacing: 5) {
-                Text(verbatim: label)
-                    .font(.parley.caption.weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Theme.primary : Color(.secondaryLabel))
+                HStack(spacing: 4) {
+                    if let color { FolderColorDot(color: color, size: 6) }
+                    Text(verbatim: label)
+                        .font(.parley.caption.weight(selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Theme.primary : Color(.secondaryLabel))
+                }
                 Rectangle()
                     .fill(selected ? Theme.primary : Color.clear)
                     .frame(height: 1)
@@ -1337,6 +1516,24 @@ struct LibraryView: View {
         guard !name.isEmpty else { return }
         let orgId = scope
         error = nil
+        #if DEBUG
+            // The demo has no cloud to ask: the folder is made or renamed on
+            // screen, so the flow can be walked through end to end.
+            if ScreenshotDemo.servesFixtures {
+                switch naming {
+                case .create:
+                    folders.append(
+                        CloudFolder(
+                            id: "demo-\(UUID().uuidString)", name: name, orgId: orgId,
+                            createdAt: Date().timeIntervalSince1970 * 1000, updatedAt: nil))
+                case .rename(let folder):
+                    if let index = folders.firstIndex(where: { $0.id == folder.id }) {
+                        folders[index].name = name
+                    }
+                }
+                return
+            }
+        #endif
         do {
             switch naming {
             case .create:
@@ -1392,7 +1589,15 @@ struct LibraryView: View {
         let orgId = scope
         error = nil
         do {
-            if let orgId {
+            #if DEBUG
+                // The demo has no cloud: the folder goes on screen only.
+                let local = ScreenshotDemo.servesFixtures
+            #else
+                let local = false
+            #endif
+            if local {
+                // Nothing to ask.
+            } else if let orgId {
                 try await app.cloud.deleteOrgFolder(orgId: orgId, id: folder.id)
             } else {
                 try await app.cloud.deleteFolder(id: folder.id)
@@ -2048,6 +2253,8 @@ private enum LibraryRoute: Hashable {
     case draft(String)
     /// Every 會議草稿, from the overview's 查看全部.
     case drafts
+    /// Every folder in the scope, from 資料夾's 查看全部.
+    case folders
 
     var isFullList: Bool {
         if case .recordings = self { return true }
