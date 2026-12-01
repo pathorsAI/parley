@@ -29,6 +29,10 @@ enum Theme {
     /// A recording is running. The one colour that outranks the blue.
     static let recording = adaptive(ParleyDesignTokens.Light.recording, ParleyDesignTokens.Dark.recording)
     static let radius = ParleyDesignTokens.radius
+    /// A card standing on `background` — Settings' groups. Light is the grey
+    /// of a Library folder card's front; dark is the folder card's back
+    /// (`FolderPalette.back`), so the two read as the same material.
+    static let card = adaptive(0xF7F7F7, 0x1C2533)
 
     // Status colours, taken from the system rather than tuned here: a red that
     // means "this failed" and a green that means "this is fine" are the
