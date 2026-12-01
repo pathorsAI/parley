@@ -136,10 +136,7 @@ struct LiveCoachFeed: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Theme.primary.opacity(0.35), lineWidth: 1))
+        .background(Theme.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func card(_ group: Group, current: Bool) -> some View {
@@ -162,12 +159,11 @@ struct LiveCoachFeed: View {
                 .foregroundStyle(Color(.tertiaryLabel))
         }
         .padding(12)
+        // The one on screen now in the desktop's light blue wash (bg-primary/10),
+        // not a white card standing out of the grey panel.
         .background(
-            current ? Color(.systemBackground) : Color.clear,
+            current ? Theme.primary.opacity(0.1) : Color.clear,
             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(current ? Theme.primary.opacity(0.35) : Color.clear, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 

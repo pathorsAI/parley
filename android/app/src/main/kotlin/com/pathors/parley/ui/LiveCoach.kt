@@ -224,8 +224,7 @@ private fun OpeningCard(items: List<String>) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(CARD_SHAPE)
-            .background(MaterialTheme.colorScheme.surface, CARD_SHAPE)
-            .border(1.dp, primary.copy(alpha = 0.35f), CARD_SHAPE)
+            .background(primary.copy(alpha = 0.1f), CARD_SHAPE)
             .padding(12.dp)
             .semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -263,8 +262,8 @@ private fun SuggestionCard(group: LiveSuggest.ShownGroup, isCurrent: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(CARD_SHAPE)
-            .background(if (isCurrent) MaterialTheme.colorScheme.surface else Color.Transparent, CARD_SHAPE)
-            .border(1.dp, if (isCurrent) primary.copy(alpha = 0.35f) else Color.Transparent, CARD_SHAPE)
+            // The one on screen now in the desktop's light blue wash (bg-primary/10).
+            .background(if (isCurrent) primary.copy(alpha = 0.1f) else Color.Transparent, CARD_SHAPE)
             .padding(12.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.Top,
