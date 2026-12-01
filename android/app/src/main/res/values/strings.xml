@@ -53,8 +53,6 @@
     <string name="home_error_network">Can\'t reach the cloud right now. Your recordings load automatically once the network is back.</string>
     <string name="home_error_server">The cloud returned an error.</string>
     <string name="home_error_signed_out">Your session expired. Sign in again.</string>
-    <string name="home_recording_in_progress">A meeting is being recorded</string>
-    <string name="home_recording_in_progress_action">Return to it</string>
     <string name="recording_untitled">Untitled recording</string>
     <string name="recording_source_upload">UPLOAD</string>
     <string name="recording_source_live">LIVE</string>
@@ -465,6 +463,11 @@
     <string name="meeting_view_draft">View meeting draft</string>
     <!-- Record screen: the text link at the end of the chip row for a meeting started from a draft. -->
     <string name="meeting_draft_chip">Meeting draft</string>
+    <!-- The recording screen's back button (#803): to the Library, the meeting still recording. -->
+    <string name="meeting_back_library">Library</string>
+    <string name="meeting_back_hint">The meeting keeps recording.</string>
+    <!-- The bar over the Library while a meeting records (#803): what a tap on it does. -->
+    <string name="meeting_return_hint">Back to the meeting</string>
     <!-- The record screen's panel tabs (#804): the desktop meeting window's 逐字稿 and 教練. -->
     <string name="meeting_tab_transcript">Transcript</string>
     <string name="meeting_tab_coach">Coach</string>

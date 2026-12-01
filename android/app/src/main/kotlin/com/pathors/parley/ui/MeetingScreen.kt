@@ -53,6 +53,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -215,15 +216,18 @@ private object ProcessId {
  * @param autoStart start a meeting on arrival, as if Start had been pressed.
  * @param onDone leave the screen (Back over a meeting's outcome).
  * @param onEnded open the result page of the recording that just landed.
+ * @param onLibrary the top bar's back button mid-meeting (#803): to the
+ *   Library, the meeting still recording — its return bar comes back here.
  */
 @Composable
 fun MeetingScreen(
     autoStart: Boolean,
     onDone: () -> Unit,
     onEnded: (recordingId: String) -> Unit,
+    onLibrary: () -> Unit,
 ) {
     if (DemoMode.isActive) {
-        DemoMeetingScreen()
+        DemoMeetingScreen(onLibrary)
         return
     }
 
@@ -302,6 +306,7 @@ fun MeetingScreen(
     MeetingContent(
         session = shown,
         awaitingSession = awaitingSession,
+        onLibrary = onLibrary,
         actions = MeetingActions(
             onStart = { wantsStart = true },
             onStop = { MeetingService.requestStop(context) },
@@ -334,7 +339,7 @@ fun MeetingScreen(
  * meeting named and filed here, as iOS seeds its own.
  */
 @Composable
-private fun DemoMeetingScreen() {
+private fun DemoMeetingScreen(onLibrary: () -> Unit) {
     val context = LocalContext.current
     val navigation by DemoMode.navigation.collectAsState()
     val scenario = navigation?.scenario ?: DemoMode.MeetingScenario.LIVE
@@ -349,7 +354,7 @@ private fun DemoMeetingScreen() {
     }
     val inactive = MeetingActions(onStart = {}, onStop = {}, onDiscard = {}, onTogglePause = {})
     if (scenario == DemoMode.MeetingScenario.IDLE) {
-        MeetingContent(session = null, awaitingSession = false, actions = inactive, onEnded = null)
+        MeetingContent(session = null, awaitingSession = false, onLibrary = onLibrary, actions = inactive, onEnded = null)
         return
     }
     val demo = rememberDemoMeeting(scenario)
@@ -365,7 +370,7 @@ private fun DemoMeetingScreen() {
             onDispose { MeetingService.requestStop(context) }
         }
     }
-    MeetingContent(session = demo, awaitingSession = false, actions = inactive, onEnded = null)
+    MeetingContent(session = demo, awaitingSession = false, onLibrary = onLibrary, actions = inactive, onEnded = null)
 }
 
 /**
@@ -495,6 +500,7 @@ private object NoMeeting {
 private fun MeetingContent(
     session: LiveMeeting?,
     awaitingSession: Boolean,
+    onLibrary: () -> Unit,
     actions: MeetingActions,
     onEnded: ((EndedMeeting) -> Unit)?,
 ) {
@@ -531,12 +537,16 @@ private fun MeetingContent(
         if (inMeeting) {
             WarningStrip(currentWarning(micLine, storageLow, issue))
         }
+        // Recording is its own full-screen mode (#803): during a meeting the
+        // top is a way back to the Library and what is at hand, no heading.
         // Before a meeting the heading is the next one's: name it and pick its
         // folder now, and the recording starts under them. With the last
         // meeting's transcript still up — an upload that did not settle, so
         // no result page took it — the heading would read as that meeting's,
         // so the page keeps only Copy for it. iOS `LiveView.idleScreen`.
-        if (inMeeting || segments.isEmpty()) {
+        if (inMeeting) {
+            MeetingTopBar(segments = segments, onLibrary = onLibrary)
+        } else if (segments.isEmpty()) {
             MeetingHeading(segments = segments, dayMs = System.currentTimeMillis() - elapsed, folders = folders)
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
@@ -657,6 +667,55 @@ private fun MeetingHeading(segments: List<TranscriptSegment>, dayMs: Long, folde
                 DraftLink(snapshot, agenda = choices.agenda, onOpen = { focus.clearFocus() })
             }
         }
+    }
+}
+
+/**
+ * The top of a meeting in progress (#803), iOS `meetingTopBar`: a way back to
+ * the Library, with the meeting still recording, and on the right what is at
+ * hand — the draft it started from, and a copy of the transcript so far. No
+ * name, no date, no folder: a meeting is named and filed when it ends, and
+ * nobody types a title mid-call.
+ */
+@Composable
+private fun MeetingTopBar(segments: List<TranscriptSegment>, onLibrary: () -> Unit) {
+    val choices by MeetingDraft.choices.collectAsState()
+    val focus = LocalFocusManager.current
+    val label = stringResource(R.string.meeting_back_library)
+    val hint = stringResource(R.string.meeting_back_hint)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 8.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clickable(role = Role.Button, onClick = onLibrary)
+                .clearAndSetSemantics { contentDescription = "$label\n$hint" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+        choices.draft?.let { snapshot ->
+            DraftLink(snapshot, agenda = choices.agenda, onOpen = { focus.clearFocus() })
+        }
+        TranscriptCopy(segments)
     }
 }
 
@@ -1018,7 +1077,10 @@ private fun Dock(readout: DockReadout, actions: MeetingActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ClockPill(readout)
             Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-            MicChip(readout)
+            // No input picker during a meeting (#803): a phone records from
+            // the one microphone it has, and trouble with it shows in the
+            // warning strip. Before one it stays, as it was.
+            if (!readout.inMeeting) MicChip(readout)
         }
         LiveWaveform(level = readout.level, active = readout.hearing, height = 30.dp)
         if (readout.inMeeting) {

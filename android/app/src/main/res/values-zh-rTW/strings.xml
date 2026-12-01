@@ -51,8 +51,6 @@
     <string name="home_error_network">目前連不上雲端。網路恢復後錄音會自動載入。</string>
     <string name="home_error_server">雲端回傳了錯誤。</string>
     <string name="home_error_signed_out">登入階段已過期，請重新登入。</string>
-    <string name="home_recording_in_progress">正在錄一場會議</string>
-    <string name="home_recording_in_progress_action">回到會議</string>
     <string name="recording_untitled">未命名錄音</string>
     <string name="recording_source_upload">上傳</string>
     <string name="recording_source_live">現場</string>
@@ -452,6 +450,11 @@
     <string name="draft_edit_on_desktop">會議草稿請在電腦版 Parley 編輯。</string>
     <string name="meeting_view_draft">查看會議草稿</string>
     <string name="meeting_draft_chip">會議草稿</string>
+    <!-- The recording screen's back button (#803): to the Library, the meeting still recording. -->
+    <string name="meeting_back_library">錄音庫</string>
+    <string name="meeting_back_hint">會議會繼續錄音。</string>
+    <!-- The bar over the Library while a meeting records (#803): what a tap on it does. -->
+    <string name="meeting_return_hint">回到會議</string>
     <!-- The record screen's panel tabs (#804): the desktop meeting window's 逐字稿 and 教練. -->
     <string name="meeting_tab_transcript">逐字稿</string>
     <string name="meeting_tab_coach">教練</string>

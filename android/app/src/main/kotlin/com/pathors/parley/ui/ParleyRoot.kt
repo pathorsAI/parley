@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -325,6 +326,10 @@ private fun ParleyNavHost(container: AppContainer) {
                     // page — in place of the record screen, so Back from it is
                     // the Library, the recording's own parent.
                     onEnded = { id -> navController.navigate(Route.recording(id)) { popUpTo(Route.HOME) } },
+                    // Back to the Library with the meeting still recording
+                    // (#803): the service keeps it, and the Library's return
+                    // bar brings this screen back.
+                    onLibrary = { navController.popBackStack(Route.HOME, inclusive = false) },
                 )
             }
         }
@@ -354,16 +359,22 @@ private fun ParleyNavHost(container: AppContainer) {
         ) { entry ->
             val guided = entry.arguments?.getBoolean(Route.ARG_GUIDED) ?: false
             CompositionLocalProvider(LocalLapRecording provides guided) {
-                Box(Modifier.underStatusBarInset()) {
-                    RecordingDetailScreen(
-                        recordingId = entry.arguments?.getString("id").orEmpty(),
-                        orgId = entry.arguments?.getString(Route.ARG_ORG),
-                        openFor = OpenFor.parse(entry.arguments?.getString(Route.ARG_FOR)),
-                        onBack = { navController.popBackStack() },
-                        // The recording is left behind, so the meeting's "done"
-                        // lands back on the library.
-                        onStartMeeting = { navController.openMeeting(start = true) },
-                    )
+                // A recording opened from the Library mid-meeting keeps the
+                // Library's way back to the meeting along its bottom (#803),
+                // as iOS's bar rides the Library tab's whole stack.
+                Column(Modifier.fillMaxSize().underStatusBarInset()) {
+                    Box(Modifier.weight(1f)) {
+                        RecordingDetailScreen(
+                            recordingId = entry.arguments?.getString("id").orEmpty(),
+                            orgId = entry.arguments?.getString(Route.ARG_ORG),
+                            openFor = OpenFor.parse(entry.arguments?.getString(Route.ARG_FOR)),
+                            onBack = { navController.popBackStack() },
+                            // The recording is left behind, so the meeting's "done"
+                            // lands back on the library.
+                            onStartMeeting = { navController.openMeeting(start = true) },
+                        )
+                    }
+                    RecordingReturnBar(onReturn = { navController.openMeeting() })
                 }
             }
         }
