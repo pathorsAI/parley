@@ -54,6 +54,8 @@ describe("a draft a meeting is started from", () => {
     const live = useLiveStore.getState();
     expect(live.meetingStatus).toBe("recording");
     expect(live.meetingDraftId).toBe(id);
+    // Live suggestions start on for a meeting from a draft.
+    expect(live.meetingLiveSuggest).toBe(true);
     expect(live.meetingTitle).toBe("Renewal");
     expect(live.todos.map((t) => t.text)).toEqual(["Did you make it to Hokkaido?", "Confirm volume"]);
     // Still editable over MCP while the meeting runs.
@@ -95,6 +97,8 @@ describe("a draft a meeting is started from", () => {
     useStore.getState().setMeetingTitle("Ad hoc");
     beginLiveSession();
     expect(useLiveStore.getState().meetingDraftId).toBeNull();
+    // No draft, nothing to suggest from: no live suggestions.
+    expect(useLiveStore.getState().meetingLiveSuggest).toBe(false);
     cancelLiveSession();
     expect(useStore.getState().meetingTitle).toBe("Ad hoc");
     expect(draftIds()).toEqual([id]);
