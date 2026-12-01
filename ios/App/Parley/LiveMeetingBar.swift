@@ -29,28 +29,33 @@ struct RecordingReturnBar: View {
                 HStack(spacing: 10) {
                     Image(systemName: status.paused ? "pause.circle.fill" : "record.circle")
                         .font(.parley.body.weight(.semibold))
+                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.recording)
                         .symbolEffect(.pulse, options: .repeating, isActive: !status.paused && !reduceMotion)
                         .accessibilityHidden(true)
                     Text(status.paused ? "Paused" : "Recording")
                         .font(.parley.bodyEmphasized)
+                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.recording)
                     Spacer(minLength: 8)
                     if let clock = status.clock {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: Self.format(clock.elapsed(at: context.date)))
                                 .font(.parley.bodyEmphasized.monospacedDigit())
+                                .foregroundStyle(Color(.label))
                         }
                     }
                     Image(systemName: "chevron.up")
                         .font(.parley.footnote.weight(.bold))
+                        .foregroundStyle(Color(.secondaryLabel))
                         .accessibilityHidden(true)
                 }
-                // The recording red, solid — the one thing on the page that
-                // says a meeting is still going (#803). Grey once paused.
-                .foregroundStyle(.white)
+                // The page's light card, lifted off the list by a firm edge and
+                // shadow; the red is only the dot and the word, as on the
+                // recording screen's clock.
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
-                .background(status.paused ? Color(.systemGray) : Theme.recording, in: Capsule())
-                .shadow(color: (status.paused ? Color.black : Theme.recording).opacity(0.3), radius: 10, y: 3)
+                .background(Color(.systemBackground), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(.separator), lineWidth: 1))
+                .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
