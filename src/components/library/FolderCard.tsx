@@ -225,9 +225,13 @@ function FolderDrawing({
       className="absolute top-0 left-0 origin-top-left"
       style={{ width: DRAWN.w, height: DRAWN.h, transform: `scale(${SCALE})` }}
     >
-      {/* Back panel. */}
+      {/* Back panel. A coloured folder's is a lighter grey, so its pale front
+          isn't swallowed by the grey behind it (an empty one shows the most
+          of it). */}
       <div
-        className={`absolute top-0 left-0 h-[106px] w-[151px] rounded-[8px] bg-[#e1e1e1] transition-colors duration-500 ease-[var(--ob-ease)] dark:bg-[#1c2533] ${
+        className={`absolute top-0 left-0 h-[106px] w-[151px] rounded-[8px] transition-colors duration-500 ease-[var(--ob-ease)] ${
+          color ? "bg-[#ededed] dark:bg-[#18202c]" : "bg-[#e1e1e1] dark:bg-[#1c2533]"
+        } ${
           color
             ? h("group-hover:bg-[var(--fc-top)] dark:group-hover:bg-[var(--fc-top-dark)]")
             : h("group-hover:bg-[#d4d4d4] dark:group-hover:bg-[#243041]")
