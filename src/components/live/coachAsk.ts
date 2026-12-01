@@ -20,12 +20,30 @@ export const ASK_SUGGESTIONS = [
   "ask.suggestion.pushback",
 ] as const;
 
+/**
+ * Pick the quick question a key asks while the list is open and nothing is
+ * typed: 1–5 ask that one, Enter the highlighted one. Null: the key is not a
+ * question (↑ ↓ and Esc are handled by the box itself).
+ */
+export function presetForKey(key: string, highlighted: number, count: number): number | null {
+  const n = Number(key);
+  if (Number.isInteger(n) && n >= 1 && n <= count) return n - 1;
+  if (key === "Enter" && highlighted >= 0 && highlighted < count) return highlighted;
+  return null;
+}
+
 interface CoachAskState {
   cards: AskCard[];
   /** Ask the coach about the meeting so far; the answer streams into a card. */
   ask: (question: string) => Promise<void>;
   /** Forget this meeting's questions (a new meeting starts with none). */
   reset: () => void;
+  /** Set by ⌘J until an ask box takes it: the one on screen — or the mini
+   *  window's, once its 教練 tab has mounted it — takes focus and opens its
+   *  quick questions (AskCoach.tsx). */
+  focusPending: boolean;
+  requestFocus: () => void;
+  takeFocusRequest: () => void;
 }
 
 const patch = (cards: AskCard[], id: string, p: Partial<AskCard>) =>
@@ -39,6 +57,9 @@ const patch = (cards: AskCard[], id: string, p: Partial<AskCard>) =>
 export const useCoachAsk = create<CoachAskState>((set, get) => ({
   cards: [],
   reset: () => set({ cards: [] }),
+  focusPending: false,
+  requestFocus: () => set({ focusPending: true }),
+  takeFocusRequest: () => set({ focusPending: false }),
   ask: async (raw) => {
     const question = raw.trim();
     if (!question || get().cards.some((c) => c.busy)) return;
