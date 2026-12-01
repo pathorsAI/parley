@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUp, Loader2, MessageCircle, Sparkles } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useStickToBottom } from "../../lib/useStickToBottom";
 import { modChordCap } from "../../lib/commands/format";
 import { useI18n } from "../../i18n";
-import { ASK_SUGGESTIONS, presetForKey, useCoachAsk } from "./coachAsk";
+import { log } from "../../lib/log";
+import { ASK_SUGGESTIONS, presetForKey, stepPreset, useCoachAsk } from "./coachAsk";
 
 /** ⌘J / Ctrl+J, spelled for this OS. */
 export function askCoachChord(): string {
@@ -35,6 +36,7 @@ export function AskBox({
   const [idx, setIdx] = useState(-1);
   const presets = ASK_SUGGESTIONS.map((k) => t(k));
   const showPresets = open && !draft;
+  const listId = useId();
 
   // ⌘J: focus here, with the quick questions open (focus alone opens them,
   // but the box may already have focus with them closed).
@@ -47,7 +49,7 @@ export function AskBox({
 
   function send(q: string) {
     if (!q.trim() || busy) return;
-    void ask(q);
+    ask(q).catch((error: unknown) => log.warn("coach: ask failed", { error: String(error) }));
     setDraft("");
     setOpen(false);
     setIdx(-1);
@@ -68,7 +70,7 @@ export function AskBox({
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const step = e.key === "ArrowDown" ? 1 : -1;
-      setIdx((i) => (i < 0 ? (step > 0 ? 0 : presets.length - 1) : (i + step + presets.length) % presets.length));
+      setIdx((i) => stepPreset(i, step, presets.length));
       return;
     }
     const pick = presetForKey(e.key, idx, presets.length);
@@ -90,33 +92,36 @@ export function AskBox({
       }}
     >
       {showPresets && (
-        <div
-          role="listbox"
-          aria-label={t("floating.presetsLabel")}
-          className="absolute right-0 bottom-full left-0 z-10 mb-2 flex flex-col rounded-lg border bg-popover p-1 shadow-lg"
-        >
+        // The keys stay with the input (it keeps focus); the list is a plain
+        // list of buttons, the highlighted one marked aria-current.
+        <div className="absolute right-0 bottom-full left-0 z-10 mb-2 flex flex-col rounded-lg border bg-popover p-1 shadow-lg">
           <span className="px-2 pt-1 pb-1.5 text-[11px] text-muted-foreground">{t("floating.presetsHint")}</span>
-          {presets.map((q, i) => (
-            <button
-              key={q}
-              type="button"
-              role="option"
-              aria-selected={i === idx}
-              // mousedown, not click: the input's blur would close the list first.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                send(q);
-              }}
-              className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                i === idx ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"
-              }`}
-            >
-              <span className={`w-3 shrink-0 text-center font-mono text-[11px] ${i === idx ? "" : "text-muted-foreground"}`}>
-                {i + 1}
-              </span>
-              {q}
-            </button>
-          ))}
+          <ul id={listId} aria-label={t("floating.presetsLabel")} className="flex flex-col">
+            {presets.map((q, i) => (
+              <li key={q}>
+                <button
+                  type="button"
+                  aria-current={i === idx ? "true" : undefined}
+                  tabIndex={-1}
+                  // mousedown, not click: the input's blur would close the list first.
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    send(q);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                    i === idx ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"
+                  }`}
+                >
+                  <span
+                    className={`w-3 shrink-0 text-center font-mono text-[11px] ${i === idx ? "" : "text-muted-foreground"}`}
+                  >
+                    {i + 1}
+                  </span>
+                  {q}
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       <Sparkles aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -130,6 +135,8 @@ export function AskBox({
           setIdx(-1);
         }}
         onKeyDown={onKeyDown}
+        aria-controls={showPresets ? listId : undefined}
+        aria-expanded={showPresets}
         aria-label={t("floating.askPlaceholder")}
         placeholder={t("floating.askPlaceholder")}
         className={`min-w-0 flex-1 bg-transparent text-foreground outline-none select-text placeholder:text-muted-foreground ${

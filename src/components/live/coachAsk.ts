@@ -32,6 +32,15 @@ export function presetForKey(key: string, highlighted: number, count: number): n
   return null;
 }
 
+/**
+ * The quick question ↑ (-1) or ↓ (+1) highlights next, wrapping at either end.
+ * From none highlighted, ↓ starts at the first and ↑ at the last.
+ */
+export function stepPreset(highlighted: number, step: 1 | -1, count: number): number {
+  if (highlighted < 0) return step > 0 ? 0 : count - 1;
+  return (highlighted + step + count) % count;
+}
+
 interface CoachAskState {
   cards: AskCard[];
   /** Ask the coach about the meeting so far; the answer streams into a card. */
