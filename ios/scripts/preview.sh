@@ -51,6 +51,7 @@ ROUTES=(
   "adjust:the same, with the filing row's folder picker open"
   "library:Library tab"
   "library-all:Library > See all: the full recordings list"
+  "library-folders:Library > every folder (資料夾's See all)"
   "library-folder-empty:Library > an empty folder (the empty state)"
   "library-org:Library on the demo organization's scope"
   "draft:Library > a meeting draft's read-only page"

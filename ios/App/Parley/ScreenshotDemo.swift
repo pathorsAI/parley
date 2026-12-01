@@ -128,6 +128,7 @@
         /// card opens it (`library-folder-empty`: the empty "Team syncs", for
         /// the empty state).
         @Published var showFolder: String?
+        @Published var showFolders = false
         /// Library switches its scope to the demo org (`library-org`).
         @Published var showOrg = false
         /// Library pushes the first demo draft's page over the overview (`draft`).
@@ -249,6 +250,7 @@
             showVoiceTyping = false
             showAllRecordings = false
             showFolder = nil
+            showFolders = false
             showOrg = false
             showDraft = false
             keyboardHarness = false
@@ -290,6 +292,10 @@
                 tab = .library
                 draftID = route == "draft" ? "demo-draft-northwind" : "demo-draft-weekly"
                 showDraft = true
+            case "library-folders":
+                // Every folder, from 資料夾's 查看全部.
+                tab = .library
+                showFolders = true
             case "library-folder-empty":
                 // A folder with nothing in it, as its card opens it.
                 tab = .library
