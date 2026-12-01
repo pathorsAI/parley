@@ -52,12 +52,7 @@ struct RecordingReturnBar: View {
                 // blue on the glyph and the word, the time in grey.
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
-                .background {
-                    ZStack {
-                        Capsule().fill(.ultraThinMaterial).opacity(0.75)
-                        Capsule().fill(Self.tint)
-                    }
-                }
+                .background(Color(.systemBackground), in: Capsule())
                 .overlay(Capsule().strokeBorder(Color(.separator).opacity(0.6), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
                 .contentShape(Capsule())
@@ -69,14 +64,6 @@ struct RecordingReturnBar: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
-
-    /// White at 55% over the blur at 75%: the material whitens too, so
-    /// together they read as about 80% white, the list behind a soft blur.
-    private static let tint = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.55)
-            : UIColor.white.withAlphaComponent(0.55)
-    })
 
     private static func format(_ seconds: TimeInterval) -> String {
         let s = Int(seconds)
