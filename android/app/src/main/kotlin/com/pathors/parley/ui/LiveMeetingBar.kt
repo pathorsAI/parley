@@ -94,7 +94,7 @@ internal fun RecordingReturnBar(onReturn: () -> Unit, modifier: Modifier = Modif
             )
             .clip(CircleShape)
             .background(if (dark) RETURN_BAR_DARK else RETURN_BAR_LIGHT, CircleShape)
-            .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), CircleShape)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
             .clickable(role = Role.Button, onClickLabel = hint, onClick = onReturn)
             .semantics(mergeDescendants = true) { contentDescription = "$word $time" }
             .padding(horizontal = 18.dp),
@@ -145,9 +145,9 @@ internal fun formatElapsed(ms: Long): String {
 private const val RETURN_PULSE_MS = 900
 
 /**
- * The bar's pale-blue wash at 35%, as iOS draws it over a light blur. Compose
- * cannot blur what lies behind a node (only the node's own content), so the
- * phone has the tint alone.
+ * The bar's white at 70% (the page's navy in dark mode), as iOS draws it over
+ * a blur. Compose cannot blur what lies behind a node (only the node's own
+ * content), so the phone has the veil alone.
  */
-private val RETURN_BAR_LIGHT = Color(0x59EAF3FF)
-private val RETURN_BAR_DARK = Color(0x591D3350)
+private val RETURN_BAR_LIGHT = Color(0xB3FFFFFF)
+private val RETURN_BAR_DARK = Color(0xB30C1620)
