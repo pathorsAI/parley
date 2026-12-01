@@ -230,7 +230,28 @@ struct MainTabs: View {
         }
     }
 
+    /// A disabled tab (Record, while a meeting runs from elsewhere) a shade
+    /// lighter than the system's grey, so it reads as off rather than dim.
+    private static let tabBarAppearance: Void = {
+        let disabled = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor.white.withAlphaComponent(0.22) : UIColor.black.withAlphaComponent(0.18)
+        }
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        for layout in [
+            appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
+            appearance.compactInlineLayoutAppearance,
+        ] {
+            layout.disabled.iconColor = disabled
+            layout.disabled.titleTextAttributes = [.foregroundColor: disabled]
+        }
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+    }()
+
     var body: some View {
+        let _ = Self.tabBarAppearance
         tabs
         .environmentObject(router)
         // A lock-screen "start recording" lands on the Record tab whatever tab

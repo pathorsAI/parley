@@ -28,6 +28,11 @@ struct LiveView: View {
     @StateObject private var recorder = MeetingRecorder()
     /// 逐字稿 or 教練, over the meeting panel.
     @State private var panelTab: LivePanelTab = .transcript
+    /// How far the meeting screen is being pulled down (the fold-away gesture).
+    @State private var pullDown: CGFloat = 0
+    /// A pull that starts in the top this many points (the top bar) folds the
+    /// screen; anywhere lower it is the transcript's scroll.
+    private static let pullZone: CGFloat = 80
     /// The live suggestions for the meeting on screen (`LiveSuggestEngine`,
     /// the desktop's liveSuggestRun), asked of Parley Cloud through
     /// `CoachTransport`, which `app.cloud` is handed to on appear.
@@ -290,6 +295,23 @@ struct LiveView: View {
             transcriptPanel
             controlDock
         }
+        // Pulled down from the top, the screen follows the finger and, far
+        // enough, folds away to the Library — the back button's move as a
+        // gesture, the way a card is swiped down (#803). Only a drag that
+        // starts on the top bar counts, so the transcript still scrolls.
+        .offset(y: pullDown)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                .onChanged { drag in
+                    guard drag.startLocation.y < Self.pullZone else { return }
+                    pullDown = max(0, drag.translation.height) * 0.6
+                }
+                .onEnded { drag in
+                    guard drag.startLocation.y < Self.pullZone else { return }
+                    let far = drag.translation.height > 120 || drag.predictedEndTranslation.height > 260
+                    withAnimation(.spring(duration: 0.3)) { pullDown = 0 }
+                    if far { router.tab = .library }
+                })
         // Recording is its own full-screen mode (#803): no tab bar under it.
         // The back button leaves for the Library while the meeting runs on,
         // and the bar over the other tabs brings it back.
@@ -564,6 +586,15 @@ struct LiveView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
+        // A grabber says the screen can be pulled down.
+        .overlay(alignment: .top) {
+            Capsule()
+                .fill(Color(.tertiaryLabel))
+                .frame(width: 36, height: 5)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
     }
 
     /// 查看會議草稿, from the top bar.
