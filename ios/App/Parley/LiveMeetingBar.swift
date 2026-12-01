@@ -27,32 +27,30 @@ struct RecordingReturnBar: View {
                 router.tab = .record
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "circle.fill")
-                        .font(.system(size: 8))
-                        .foregroundStyle(status.paused ? Color(.tertiaryLabel) : Theme.recording)
+                    Image(systemName: status.paused ? "pause.circle.fill" : "record.circle")
+                        .font(.parley.body.weight(.semibold))
                         .symbolEffect(.pulse, options: .repeating, isActive: !status.paused && !reduceMotion)
                         .accessibilityHidden(true)
                     Text(status.paused ? "Paused" : "Recording")
-                        .font(.parley.subheadlineEmphasized)
-                        .foregroundStyle(Color(.label))
+                        .font(.parley.bodyEmphasized)
                     Spacer(minLength: 8)
                     if let clock = status.clock {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: Self.format(clock.elapsed(at: context.date)))
-                                .font(.parley.subheadline.monospacedDigit())
-                                .foregroundStyle(Color(.secondaryLabel))
+                                .font(.parley.bodyEmphasized.monospacedDigit())
                         }
                     }
                     Image(systemName: "chevron.up")
-                        .font(.parley.caption.weight(.semibold))
-                        .foregroundStyle(Color(.tertiaryLabel))
+                        .font(.parley.footnote.weight(.bold))
                         .accessibilityHidden(true)
                 }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 48)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color(.separator).opacity(0.5), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.08), radius: 8, y: 2)
+                // The recording red, solid — the one thing on the page that
+                // says a meeting is still going (#803). Grey once paused.
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 52)
+                .background(status.paused ? Color(.systemGray) : Theme.recording, in: Capsule())
+                .shadow(color: (status.paused ? Color.black : Theme.recording).opacity(0.3), radius: 10, y: 3)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)

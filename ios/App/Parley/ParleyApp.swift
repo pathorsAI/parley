@@ -186,13 +186,32 @@ struct MainTabs: View {
     #if DEBUG
         @ObservedObject private var demo = ScreenshotDemo.shared
     #endif
+    @ObservedObject private var meeting = LiveMeetingStatus.shared
+
+    /// The Record tab, greyed out while a meeting records from another tab:
+    /// the 錄音中 bar is the way back (#803). A tab item can't be disabled
+    /// in SwiftUI, so the glyph is drawn grey in its own colours, and
+    /// `TabRouter.selectFromTabBar` refuses the tap.
+    @ViewBuilder
+    private var recordTabLabel: some View {
+        if meeting.active && router.tab != .record {
+            Label {
+                Text("Record")
+            } icon: {
+                Image(uiImage: (UIImage(systemName: "record.circle") ?? UIImage())
+                    .withTintColor(.tertiaryLabel, renderingMode: .alwaysOriginal))
+            }
+        } else {
+            Label("Record", systemImage: "record.circle")
+        }
+    }
 
     var body: some View {
         TabView(
             selection: Binding(get: { router.tab }, set: { router.selectFromTabBar($0) })
         ) {
             LiveView()
-                .tabItem { Label("Record", systemImage: "record.circle") }
+                .tabItem { recordTabLabel }
                 .tag(AppTab.record)
             // A meeting still recording follows the user here, as a bar to
             // tap back into it (#803).
