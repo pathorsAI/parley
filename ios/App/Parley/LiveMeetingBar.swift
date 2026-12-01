@@ -54,7 +54,7 @@ struct RecordingReturnBar: View {
                 .frame(minHeight: 52)
                 .background {
                     ZStack {
-                        Capsule().fill(.ultraThinMaterial)
+                        Capsule().fill(.ultraThinMaterial).opacity(0.3)
                         Capsule().fill(Self.tint)
                     }
                 }
