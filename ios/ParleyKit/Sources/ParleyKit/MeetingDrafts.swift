@@ -34,9 +34,10 @@ public struct CloudDraftTodo: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// A draft as `GET /v1/drafts` returns it — only the fields the phone shows.
-/// The negotiation fields, the playbook and the org share ride along in the
-/// response and are ignored here.
+/// A draft as `GET /v1/drafts` returns it — the fields the phone shows, plus
+/// the negotiation setup and the playbook the live suggestions read
+/// (`LiveSuggest.meetingBriefText`, `LiveSuggestEngine`). The org share rides
+/// along in the response and is ignored here.
 ///
 /// Read defensively, as the desktop's `fromCloudDraft` does: a malformed
 /// field falls back to empty instead of failing the row.
@@ -48,7 +49,15 @@ public struct CloudMeetingDraft: Decodable, Equatable, Identifiable, Sendable {
     /// Epoch ms it ends; nil = an hour after it starts.
     public let meetingEndAt: Double?
     public let meetingContext: String
+    /// The negotiation setup (`meetingBatna` / `meetingTarget` / `meetingFloor`
+    /// on the wire): nil when absent or not a string.
+    public let meetingBatna: String?
+    public let meetingTarget: String?
+    public let meetingFloor: String?
     public let todos: [CloudDraftTodo]
+    /// How to steer when the other side says something, and where the talk can
+    /// go next. Empty when the row has none (a server from before playbooks).
+    public let playbook: MeetingPlaybook
     /// The personal folder the recording will be filed into.
     public let meetingFolderId: String?
     /// Epoch ms of the last change.
@@ -59,7 +68,9 @@ public struct CloudMeetingDraft: Decodable, Equatable, Identifiable, Sendable {
     public init(
         id: String, title: String, meetingAt: Double? = nil, meetingEndAt: Double? = nil,
         meetingContext: String = "", todos: [CloudDraftTodo] = [],
-        meetingFolderId: String? = nil, updatedAt: Double = 0, deletedAt: Double? = nil
+        meetingFolderId: String? = nil, updatedAt: Double = 0, deletedAt: Double? = nil,
+        meetingBatna: String? = nil, meetingTarget: String? = nil, meetingFloor: String? = nil,
+        playbook: MeetingPlaybook = MeetingPlaybook()
     ) {
         self.id = id
         self.title = title
@@ -70,11 +81,15 @@ public struct CloudMeetingDraft: Decodable, Equatable, Identifiable, Sendable {
         self.meetingFolderId = meetingFolderId
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+        self.meetingBatna = meetingBatna
+        self.meetingTarget = meetingTarget
+        self.meetingFloor = meetingFloor
+        self.playbook = playbook
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, meetingAt, meetingEndAt, meetingContext, todos, meetingFolderId,
-            updatedAt, deletedAt
+            updatedAt, deletedAt, meetingBatna, meetingTarget, meetingFloor, playbook
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,6 +99,14 @@ public struct CloudMeetingDraft: Decodable, Equatable, Identifiable, Sendable {
         meetingAt = Self.finite(try? c.decodeIfPresent(Double.self, forKey: .meetingAt))
         meetingEndAt = Self.finite(try? c.decodeIfPresent(Double.self, forKey: .meetingEndAt))
         meetingContext = (try? c.decodeIfPresent(String.self, forKey: .meetingContext)) ?? ""
+        meetingBatna = (try? c.decodeIfPresent(String.self, forKey: .meetingBatna)) ?? nil
+        meetingTarget = (try? c.decodeIfPresent(String.self, forKey: .meetingTarget)) ?? nil
+        meetingFloor = (try? c.decodeIfPresent(String.self, forKey: .meetingFloor)) ?? nil
+        // `MeetingPlaybook`'s own decode is the desktop's `normalizePlaybook`;
+        // a playbook that is not even an object reads as the empty one.
+        playbook =
+            ((try? c.decodeIfPresent(MeetingPlaybook.self, forKey: .playbook)) ?? nil)
+            ?? MeetingPlaybook()
         // `Lossy` (LexiconStore): one bad agenda item costs that item.
         let rawTodos: [Lossy<CloudDraftTodo>] =
             ((try? c.decodeIfPresent([Lossy<CloudDraftTodo>].self, forKey: .todos)) ?? nil) ?? []

@@ -46,6 +46,7 @@ ROUTES=(
   "record:Record tab, a meeting in progress, named and filed"
   "record-idle:Record tab before a meeting starts"
   "record-draft:a meeting started from a draft, its 查看會議草稿 sheet open"
+  "record-coach:a meeting from a draft, on its 教練 tab with made-up suggestions"
   "record-paused:the same meeting, paused"
   "settled:a meeting just ended: its result page, auto-named, a folder suggested"
   "adjust:the same, with the filing row's folder picker open"

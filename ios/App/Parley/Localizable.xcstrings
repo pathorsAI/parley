@@ -1456,6 +1456,23 @@
         }
       }
     },
+    "Coach" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "教練"
+          }
+        }
+      }
+    },
     "Connect AI" : {
       "localizations" : {
         "en" : {
@@ -3965,6 +3982,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在聽…"
+          }
+        }
+      }
+    },
+    "Live suggestions need a Parley Cloud sign-in." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live suggestions need a Parley Cloud sign-in."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時建議需要登入 Parley Cloud。"
           }
         }
       }
@@ -8383,6 +8417,40 @@
         }
       }
     },
+    "Start the meeting from a meeting draft, and suggestions drawn from its background, agenda and playbook appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the meeting from a meeting draft, and suggestions drawn from its background, agenda and playbook appear here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從會議草稿開始的會議，教練會依草稿的背景、議程和劇本，在這裡給你即時建議。"
+          }
+        }
+      }
+    },
+    "Start with" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先從這些開始"
+          }
+        }
+      }
+    },
     "Start your first real meeting" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8516,6 +8584,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "建議"
+          }
+        }
+      }
+    },
+    "Suggestions appear here, one after another, when the other side finishes a sentence or the talk goes quiet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions appear here, one after another, when the other side finishes a sentence or the talk goes quiet."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對方講完一句或冷場時，建議會一則則出現在這裡。"
           }
         }
       }

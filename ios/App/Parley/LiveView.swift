@@ -26,6 +26,12 @@ struct LiveView: View {
     /// "am I recording?" — see `MeetingRecorder` for why that cannot be a flag
     /// this view sets once the microphone is finally up.
     @StateObject private var recorder = MeetingRecorder()
+    /// 逐字稿 or 教練, over the meeting panel.
+    @State private var panelTab: LivePanelTab = .transcript
+    /// The live suggestions for the meeting on screen (`LiveSuggestEngine`,
+    /// the desktop's liveSuggestRun), asked of Parley Cloud through
+    /// `CoachTransport`, which `app.cloud` is handed to on appear.
+    @StateObject private var coach = LiveSuggestEngine(send: CoachTransport.send)
     /// Only for the microphone-window bar below. The keyboard's window is not
     /// this screen's business, but the orange dot it lights is: someone who
     /// notices that dot opens Parley and lands *here*, and a record screen that
@@ -183,7 +189,10 @@ struct LiveView: View {
                     ScreenshotDemo.seedRecordScreen(recorder)
                     if recorder.isInMeeting { await loadFolders() }
                     // `record-draft` opens the draft sheet with nobody tapping.
-                    if ScreenshotDemo.shared.showDraftMeeting, !demoOpenedDraft,
+                    if ScreenshotDemo.shared.showCoach {
+                        panelTab = .coach
+                        coach.showForDemo(log: ScreenshotDemo.coachCards, currentCount: 1)
+                    } else if ScreenshotDemo.shared.showDraftMeeting, !demoOpenedDraft,
                         recorder.meetingDraft != nil
                     {
                         demoOpenedDraft = true
@@ -737,15 +746,64 @@ struct LiveView: View {
     /// else, so a lone 逐字稿 tab only named what is plainly there. When Notes
     /// or Coach come to the phone, the desktop's tabs come back above it.
     private var transcriptPanel: some View {
-        transcript(inPanel: true)
+        // The selected tab is the panel's own fill, so the panel's corner
+        // under it is square and the two read as one shape.
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: panelTab == .transcript ? 0 : 12,
+            bottomLeadingRadius: 12, bottomTrailingRadius: 12,
+            topTrailingRadius: panelTab == .coach ? 0 : 12, style: .continuous)
+        return VStack(spacing: 0) {
+            LivePanelTabs(selection: $panelTab)
+            Group {
+                switch panelTab {
+                case .transcript:
+                    transcript(inPanel: true)
+                case .coach:
+                    LiveCoachFeed(
+                        engine: coach, hasDraft: recorder.meetingDraft != nil,
+                        signedIn: app.signedIn)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(.quaternarySystemFill)))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
+            .background(shape.fill(Color(.quaternarySystemFill)))
+            .clipShape(shape)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        // Once a second, as the desktop's engine ticks: it decides whether
+        // this moment asks for a suggestion, and lets old ones go.
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+            tickCoach(at: now)
+        }
+        .onAppear { CoachTransport.cloud = app.cloud }
+        // A new meeting starts the coach afresh — and on it, when the meeting
+        // came from a draft: the phone propped beside the laptop is the cheat
+        // sheet (#804).
+        .onChange(of: recorder.startedAt, initial: true) { _, started in
+            guard started != nil else { return }
+            #if DEBUG
+                if ScreenshotDemo.shared.showCoach { return }
+            #endif
+            coach.reset()
+            panelTab = recorder.meetingDraft != nil ? .coach : .transcript
+        }
+    }
+
+    private func tickCoach(at now: Date) {
+        #if DEBUG
+            // The demo has no cloud; its coach tab is seeded instead.
+            if ScreenshotDemo.servesFixtures { return }
+        #endif
+        guard let clock = recorder.clock else { return }
+        coach.tick(LiveSuggestInput(
+            segments: recorder.segments,
+            nowMs: clock.elapsed(at: now) * 1000,
+            recording: recorder.phase == .recording,
+            draft: app.signedIn ? recorder.meetingDraft?.draft : nil,
+            agendaOpen: recorder.agenda.filter { !$0.done }.map(\.text),
+            agendaAll: recorder.agenda.map { ($0.id, $0.text, $0.done) },
+            language: Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-TW" : "en"))
     }
 
     // MARK: Pause and End
@@ -1459,3 +1517,18 @@ struct SegmentRow: View {
         .background(Theme.background)
     }
 #endif
+
+/// Where the live suggestions are sent: Parley Cloud, through the app's
+/// signed-in client. A static rather than an environment value because the
+/// engine is a `@StateObject`, built before the environment is readable.
+@MainActor
+enum CoachTransport {
+    static var cloud: CloudClient?
+
+    @Sendable static func send(_ body: Data) async throws -> Data {
+        guard let cloud = await MainActor.run(body: { Self.cloud }) else {
+            throw CloudError(status: 401, message: "Not signed in")
+        }
+        return try await cloud.liveSuggest(body)
+    }
+}
