@@ -506,6 +506,16 @@
     <string name="library_folder_actions">Folder options</string>
     <string name="library_folder_rename">Rename</string>
     <string name="library_folder_delete">Delete</string>
+    <string name="library_folder_color">Color</string>
+    <string name="library_folder_color_none">None</string>
+    <string name="library_folder_color_blue">Blue</string>
+    <string name="library_folder_color_teal">Teal</string>
+    <string name="library_folder_color_green">Green</string>
+    <string name="library_folder_color_yellow">Yellow</string>
+    <string name="library_folder_color_purple">Purple</string>
+    <string name="library_folder_color_rose">Rose</string>
+    <string name="library_folders_show_list">Show as list</string>
+    <string name="library_folders_show_icons">Show as icons</string>
     <string name="library_folder_new">New folder</string>
     <string name="library_folder_rename_title">Rename folder</string>
     <string name="library_folder_name_hint">Folder name</string>

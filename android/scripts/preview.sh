@@ -48,6 +48,7 @@ ROUTES=(
   "onboarding-done:onboarding 7/7 — you're all set"
   "library:the Library's overview (folders, recent recordings)"
   "library-all:the full list, as See all opens it"
+  "library-folders:every folder, as 資料夾's See all opens it"
   "library-folder-empty:an empty folder's page, as its card opens it"
   "library-org:the organization's library"
   "library-overview-drafts:the overview scrolled to its meeting drafts"

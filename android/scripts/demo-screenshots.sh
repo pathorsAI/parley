@@ -26,14 +26,15 @@ ONBOARDING_ROUTES=(
   onboarding-org onboarding-invited onboarding-joined
   onboarding-perms onboarding-mic onboarding-context onboarding-done
 )
-# The Library: its overview, the full list behind See all, an empty folder's
+# The Library: its overview (the demo's folders come coloured), the full list
+# behind See all, every folder behind 資料夾's See all, an empty folder's
 # page, the organization's overview, then the meeting drafts — the overview
 # scrolled down to them, the full list behind 會議草稿's See all (every row
 # with its 開始), and two drafts' pages, 開始錄音 under the heading: one with
 # context and an agenda, one with only a time and a folder
 # (DemoMode.LibraryPage).
 LIBRARY_ROUTES=(
-  library library-all library-folder-empty library-org
+  library library-all library-folders library-folder-empty library-org
   library-overview-drafts library-drafts library-draft library-draft-short
 )
 # The record screen before a meeting, during one and paused, the result
