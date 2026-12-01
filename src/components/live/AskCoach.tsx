@@ -136,7 +136,6 @@ export function AskBox({
         }}
         onKeyDown={onKeyDown}
         aria-controls={showPresets ? listId : undefined}
-        aria-expanded={showPresets}
         aria-label={t("floating.askPlaceholder")}
         placeholder={t("floating.askPlaceholder")}
         className={`min-w-0 flex-1 bg-transparent text-foreground outline-none select-text placeholder:text-muted-foreground ${
