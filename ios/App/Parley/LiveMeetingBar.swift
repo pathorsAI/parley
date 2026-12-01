@@ -48,11 +48,17 @@ struct RecordingReturnBar: View {
                         .foregroundStyle(Color(.secondaryLabel))
                         .accessibilityHidden(true)
                 }
-                // See-through, blurring the list behind it like the tab bar
-                // under it; the app's blue on the glyph and the word.
+                // White at half opacity over a light blur of the list behind
+                // it — a veil, not frosted glass; the app's blue on the glyph
+                // and the word, the time in grey.
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background {
+                    ZStack {
+                        Capsule().fill(.ultraThinMaterial).opacity(0.45)
+                        Capsule().fill(Color(.systemBackground).opacity(0.5))
+                    }
+                }
                 .overlay(Capsule().strokeBorder(Color(.separator).opacity(0.6), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
                 .contentShape(Capsule())
