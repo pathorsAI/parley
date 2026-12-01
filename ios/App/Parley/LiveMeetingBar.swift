@@ -54,7 +54,7 @@ struct RecordingReturnBar: View {
                 .frame(minHeight: 52)
                 .background {
                     ZStack {
-                        Capsule().fill(.ultraThinMaterial)
+                        Capsule().fill(.ultraThinMaterial).opacity(0.75)
                         Capsule().fill(Self.tint)
                     }
                 }
@@ -70,11 +70,12 @@ struct RecordingReturnBar: View {
         }
     }
 
-    /// White at 80% (the page's colour in dark mode), over the blur.
+    /// White at 55% over the blur at 75%: the material whitens too, so
+    /// together they read as about 80% white, the list behind a soft blur.
     private static let tint = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.8)
-            : UIColor.white.withAlphaComponent(0.8)
+            ? UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.55)
+            : UIColor.white.withAlphaComponent(0.55)
     })
 
     private static func format(_ seconds: TimeInterval) -> String {
