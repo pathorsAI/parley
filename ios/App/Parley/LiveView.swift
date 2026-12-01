@@ -184,6 +184,7 @@ struct LiveView: View {
                 Task { await loadFolders() }
             }
             .sheet(isPresented: $choosingFolder) { folderPicker }
+            .sheet(isPresented: $showingDraft) { draftSheet }
             #if DEBUG
                 .task {
                     ScreenshotDemo.seedRecordScreen(recorder)
@@ -285,10 +286,14 @@ struct LiveView: View {
     private var meetingScreen: some View {
         VStack(spacing: 0) {
             warningStrip
-            meetingHeading
+            meetingTopBar
             transcriptPanel
             controlDock
         }
+        // Recording is its own full-screen mode (#803): no tab bar under it.
+        // The back button leaves for the Library while the meeting runs on,
+        // and the bar over the other tabs brings it back.
+        .toolbar(.hidden, for: .tabBar)
         .confirmationDialog(
             "Cancel this meeting?", isPresented: $showDiscardConfirm, titleVisibility: .visible
         ) {
@@ -312,10 +317,11 @@ struct LiveView: View {
     /// left, so the two ways out are never side by side under a thumb.
     private var controlDock: some View {
         VStack(spacing: 8) {
+            // No input picker here (#803): a phone records from the one
+            // microphone it has; trouble with it shows in the warning strip.
             HStack(spacing: 6) {
                 clockPill
                 Spacer(minLength: 8)
-                micChip
             }
             WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
                 .frame(height: 30)
@@ -528,6 +534,57 @@ struct LiveView: View {
     /// The meeting's name, day and folder, as under the desktop's title bar.
     /// The name and the folder are the recording's: `MeetingRecorder` saves
     /// it under them when it ends.
+    /// The top of a meeting in progress (#803): a way back to the Library,
+    /// with the meeting still recording, and on the right what is at hand —
+    /// the draft it started from, and a copy of the transcript so far. No
+    /// name, no date, no folder: a meeting is named and filed when it ends,
+    /// and nobody types a title mid-call.
+    private var meetingTopBar: some View {
+        HStack(spacing: 4) {
+            Button {
+                router.tab = .library
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.parley.body.weight(.semibold))
+                    .foregroundStyle(Color(.label))
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color(.tertiarySystemFill)).frame(width: 36, height: 36))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Library"))
+            .accessibilityHint(Text("The meeting keeps recording."))
+            Spacer(minLength: 8)
+            if recorder.meetingDraft != nil { draftLink }
+            copyButton
+                .font(.parley.body)
+                .tint(Color(.label).opacity(0.8))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
+    /// 查看會議草稿, from the top bar.
+    @ViewBuilder
+    private var draftSheet: some View {
+        if let meetingDraft = recorder.meetingDraft {
+            NavigationStack {
+                // The agenda is the meeting's, tickable; the rest is the draft.
+                MeetingDraftDetailView(
+                    draft: meetingDraft.draft, folder: meetingDraft.folder,
+                    agenda: $recorder.agenda)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingDraft = false }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
     private var meetingHeading: some View {
         VStack(alignment: .leading, spacing: 4) {
             TextField(
@@ -561,22 +618,6 @@ struct LiveView: View {
                 folderChip
                 Spacer(minLength: 0)
                 if recorder.meetingDraft != nil { draftLink }
-            }
-        }
-        .sheet(isPresented: $showingDraft) {
-            if let meetingDraft = recorder.meetingDraft {
-                NavigationStack {
-                    // The agenda is the meeting's, tickable; the rest is the draft.
-                    MeetingDraftDetailView(
-                        draft: meetingDraft.draft, folder: meetingDraft.folder,
-                        agenda: $recorder.agenda)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showingDraft = false }
-                            }
-                        }
-                }
-                .presentationDetents([.medium, .large])
             }
         }
         .padding(.horizontal, 20)
@@ -777,6 +818,9 @@ struct LiveView: View {
             tickCoach(at: now)
         }
         .onAppear { CoachTransport.cloud = app.cloud }
+        .onChange(of: recorder.clock, initial: true) { _, clock in LiveMeetingStatus.shared.clock = clock }
+        .onChange(of: recorder.isInMeeting, initial: true) { _, on in LiveMeetingStatus.shared.active = on }
+        .onChange(of: recorder.isPaused, initial: true) { _, paused in LiveMeetingStatus.shared.paused = paused }
         // A new meeting starts the coach afresh — and on it, when the meeting
         // came from a draft: the phone propped beside the laptop is the cheat
         // sheet (#804).

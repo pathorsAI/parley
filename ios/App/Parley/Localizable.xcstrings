@@ -1098,6 +1098,23 @@
         }
       }
     },
+    "Back to the meeting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to the meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到會議"
+          }
+        }
+      }
+    },
     "Bopomofo keyboard" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6730,6 +6747,23 @@
         }
       }
     },
+    "Recording" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音中"
+          }
+        }
+      }
+    },
     "Recording now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9124,6 +9158,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "鍵盤上會以遮罩顯示（例如 A1••••••89），點一下才會輸入完整號碼。它永遠不會被複製到剪貼簿。"
+          }
+        }
+      }
+    },
+    "The meeting keeps recording." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The meeting keeps recording."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議會繼續錄音。"
           }
         }
       }

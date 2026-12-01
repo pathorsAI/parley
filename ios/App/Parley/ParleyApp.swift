@@ -194,10 +194,14 @@ struct MainTabs: View {
             LiveView()
                 .tabItem { Label("Record", systemImage: "record.circle") }
                 .tag(AppTab.record)
+            // A meeting still recording follows the user here, as a bar to
+            // tap back into it (#803).
             LibraryView()
+                .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
                 .tabItem { Label("Library", systemImage: "rectangle.stack") }
                 .tag(AppTab.library)
             SettingsView()
+                .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
