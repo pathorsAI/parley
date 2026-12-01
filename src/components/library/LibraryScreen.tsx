@@ -56,6 +56,7 @@ import {
 } from "../../lib/library/libraryView";
 import type { LibraryDestination, OrgHandoffMode } from "../../lib/library/destination";
 import { useFolderColors } from "../../lib/library/folderColors";
+import { orgFolderPinnedAt, setOrgFolderPinned, useOrgFolderPins } from "../../lib/library/orgFolderPins";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -765,6 +766,7 @@ function OrgFolderCards({
 }>) {
   const openLibrary = useStore((s) => s.openLibrary);
   const folderColors = useFolderColors();
+  const orgPins = useOrgFolderPins();
   return (
     <>
       <NewFolderCard
@@ -777,6 +779,19 @@ function OrgFolderCards({
           key={f.id}
           name={f.name}
           color={folderColors[f.id]}
+          actions={{
+            folderId: f.id,
+            onPin: orgFolderPinnedAt(orgPins, orgId, f.id) === undefined ? () => setOrgFolderPinned(orgId, f.id, true) : undefined,
+            onUnpin: orgFolderPinnedAt(orgPins, orgId, f.id) === undefined ? undefined : () => setOrgFolderPinned(orgId, f.id, false),
+            onRename: (name) => void tree.renameOrgFolder(orgId, f.id, name).catch(() => {}),
+            onDelete: () =>
+              void tree
+                .deleteOrgFolder(orgId, f)
+                .then((deleted) => {
+                  if (deleted) setOrgFolderPinned(orgId, f.id, false);
+                })
+                .catch(() => {}),
+          }}
           count={(entries ?? []).filter((e) => e.folderId === f.id).length}
           onOpen={() => openLibrary({ kind: "org", id: orgId, name: orgName, folderId: f.id })}
         />

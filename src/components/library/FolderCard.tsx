@@ -1,8 +1,26 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { Archive, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { folderColorVars, type FolderColor } from "../../lib/library/folderColors";
-import { FolderColorDot } from "./FolderColorMenu";
+import { FolderColorDot, FolderColorSubmenu } from "./FolderColorMenu";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+
+/** What a folder card's right-click menu offers — the sidebar row's menu. */
+export interface FolderCardActions {
+  folderId: string;
+  onPin?: () => void;
+  onUnpin?: () => void;
+  onRename?: (name: string) => void;
+  onArchive?: () => void;
+  onDelete?: () => void;
+}
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 /** The card's drawn size in the UX file (3541:9358 / 3541:9359), and the size
@@ -30,31 +48,126 @@ export function FolderCard({
   name,
   count,
   color,
+  actions,
   onOpen,
 }: Readonly<{
   name: string;
   count: number;
   /** The folder's colour mark (lib/library/folderColors), if it has one. */
   color?: FolderColor | null;
+  /** Right-click: the same menu as the folder's sidebar row. */
+  actions?: FolderCardActions;
   onOpen: () => void;
 }>) {
   const { t } = useI18n();
-  return (
+  const [renaming, setRenaming] = useState(false);
+  // Under the pointer a coloured folder deepens in its own colour; an
+  // uncoloured one takes the design's blue.
+  const nameHover = color
+    ? "group-hover:text-[var(--fc-dot)] dark:group-hover:text-[var(--fc-dot-dark)]"
+    : "group-hover:text-[#3b82f6] dark:group-hover:text-[#60a5fa]";
+  const card = renaming ? (
+    <div className="relative shrink-0" style={{ width: SHOWN_W, height: DRAWN.h * SCALE }}>
+      <FolderDrawing empty={count === 0} color={color}>
+        <NameField
+          initial={name}
+          onDone={(next) => {
+            setRenaming(false);
+            if (next && next !== name) actions?.onRename?.(next);
+          }}
+        />
+        <p className="text-[10px] text-[#a3a3a3] dark:text-[#8b95a3]">{t("library.folderCard.count", { count })}</p>
+      </FolderDrawing>
+    </div>
+  ) : (
     <button
       type="button"
       onClick={onOpen}
       title={name}
       className="group relative shrink-0 cursor-pointer rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      style={{ width: SHOWN_W, height: DRAWN.h * SCALE }}
+      style={{ width: SHOWN_W, height: DRAWN.h * SCALE, ...(color ? folderColorVars(color) : {}) }}
     >
       <FolderDrawing hover empty={count === 0} color={color}>
-        <p className="flex items-center gap-[5px] truncate text-[12px] text-[#333] transition-colors duration-500 ease-[var(--ob-ease)] group-hover:text-[#3b82f6] dark:text-[#e5e7eb] dark:group-hover:text-[#60a5fa]">
+        <p
+          className={`flex items-center gap-[5px] truncate text-[12px] text-[#333] transition-colors duration-500 ease-[var(--ob-ease)] dark:text-[#e5e7eb] ${nameHover}`}
+        >
           {color && <FolderColorDot color={color} className="size-[7px]" />}
           <span className="truncate">{name}</span>
         </p>
         <p className="text-[10px] text-[#a3a3a3] dark:text-[#8b95a3]">{t("library.folderCard.count", { count })}</p>
       </FolderDrawing>
     </button>
+  );
+  if (!actions) return card;
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{card}</ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuLabel>{name}</ContextMenuLabel>
+        <ContextMenuSeparator />
+        {actions.onPin && (
+          <ContextMenuItem onSelect={actions.onPin}>
+            <Pin className="size-3.5" />
+            {t("sidebar.menu.pin")}
+          </ContextMenuItem>
+        )}
+        {actions.onUnpin && (
+          <ContextMenuItem onSelect={actions.onUnpin}>
+            <PinOff className="size-3.5" />
+            {t("sidebar.menu.unpin")}
+          </ContextMenuItem>
+        )}
+        {actions.onRename && (
+          // After the menu has closed, or its focus return steals the field's.
+          <ContextMenuItem onSelect={() => requestAnimationFrame(() => setRenaming(true))}>
+            <Pencil className="size-3.5" />
+            {t("sidebar.menu.rename")}
+          </ContextMenuItem>
+        )}
+        <FolderColorSubmenu folderId={actions.folderId} current={color} />
+        {actions.onArchive && (
+          <ContextMenuItem onSelect={actions.onArchive}>
+            <Archive className="size-3.5" />
+            {t("sidebar.menu.archive")}
+          </ContextMenuItem>
+        )}
+        {actions.onDelete && (
+          <ContextMenuItem variant="destructive" onSelect={() => requestAnimationFrame(() => actions.onDelete?.())}>
+            <Trash2 className="size-3.5" />
+            {t("sidebar.menu.delete")}
+          </ContextMenuItem>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** A folder's name, typed in its own place on the card (rename). Enter or
+ *  clicking away keeps it; Esc puts the old one back. */
+function NameField({ initial, onDone }: Readonly<{ initial: string; onDone: (name: string | null) => void }>) {
+  const { t } = useI18n();
+  const [name, setName] = useState(initial);
+  const settled = useRef(false);
+  const finish = (commit: boolean) => {
+    if (settled.current) return;
+    settled.current = true;
+    onDone(commit && name.trim() ? name.trim() : null);
+  };
+  return (
+    <input
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the field exists only because the user asked to rename
+      autoFocus
+      value={name}
+      aria-label={t("history.folder.namePlaceholder")}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setName(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") finish(true);
+        else if (e.key === "Escape") finish(false);
+      }}
+      onBlur={() => finish(true)}
+      className="w-full min-w-0 border-0 bg-transparent p-0 text-[12px] leading-normal text-[#333] caret-[#3b82f6] outline-none dark:text-[#e5e7eb]"
+    />
   );
 }
 
@@ -113,7 +226,13 @@ function FolderDrawing({
       style={{ width: DRAWN.w, height: DRAWN.h, transform: `scale(${SCALE})` }}
     >
       {/* Back panel. */}
-      <div className={`absolute top-0 left-0 h-[106px] w-[151px] rounded-[8px] bg-[#e1e1e1] transition-colors duration-500 ease-[var(--ob-ease)] dark:bg-[#1c2533] ${h("group-hover:bg-[#d4e5ef] dark:group-hover:bg-[#1d3350]")}`} />
+      <div
+        className={`absolute top-0 left-0 h-[106px] w-[151px] rounded-[8px] bg-[#e1e1e1] transition-colors duration-500 ease-[var(--ob-ease)] dark:bg-[#1c2533] ${
+          color
+            ? h("group-hover:bg-[var(--fc-top)] dark:group-hover:bg-[var(--fc-top-dark)]")
+            : h("group-hover:bg-[#d4e5ef] dark:group-hover:bg-[#1d3350]")
+        }`}
+      />
       {/* The two papers, rising a little on hover. */}
       {!empty && (
         <>
@@ -136,7 +255,7 @@ function FolderDrawing({
               className={`absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none transition-opacity duration-500 ease-[var(--ob-ease)] ${h("group-hover:opacity-0")}`}
             />
           )}
-          {hover && (
+          {hover && !color && (
             <img
               alt=""
               src={`/library/folder-front-hover${v}.svg`}
@@ -153,15 +272,26 @@ function FolderDrawing({
           viewBox="0 0 151 107"
           preserveAspectRatio="none"
           style={folderColorVars(color)}
-          className={`absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none transition-opacity duration-500 ease-[var(--ob-ease)] ${h("group-hover:opacity-0")}`}
+          className="absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none"
         >
           <defs>
             <linearGradient id={`fc-${color}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" className="[stop-color:var(--fc-top)] dark:[stop-color:var(--fc-top-dark)]" />
               <stop offset="1" className="[stop-color:var(--fc-bottom)] dark:[stop-color:var(--fc-bottom-dark)]" />
             </linearGradient>
+            <linearGradient id={`fc-${color}-hover`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopOpacity="0.3" className="[stop-color:var(--fc-dot)] dark:[stop-color:var(--fc-dot-dark)]" />
+              <stop offset="0.85" stopOpacity="0" className="[stop-color:var(--fc-dot)] dark:[stop-color:var(--fc-dot-dark)]" />
+            </linearGradient>
           </defs>
           <path fill={`url(#fc-${color})`} d={FRONT_PATH} />
+          {hover && (
+            <path
+              fill={`url(#fc-${color}-hover)`}
+              d={FRONT_PATH}
+              className="opacity-0 transition-opacity duration-500 ease-[var(--ob-ease)] group-hover:opacity-100"
+            />
+          )}
         </svg>
       )}
       <div className="absolute top-[95px] right-[12px] left-[12px] flex flex-col gap-[2px] leading-normal">{children}</div>

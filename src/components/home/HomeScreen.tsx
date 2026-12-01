@@ -9,7 +9,8 @@ import type { LibraryTree } from "../shell/useLibraryTree";
 import { GettingStarted, openSampleRecording } from "./GettingStarted";
 import { MeetingDrafts, StartingSoon } from "./UpcomingMeetings";
 import { FolderCard, NewFolderCard } from "../library/FolderCard";
-import { isArchived } from "../../lib/history/folders";
+import { isArchived, isPinned } from "../../lib/history/folders";
+import { useArchiveFolder } from "../library/useArchiveFolder";
 import {
   GETTING_STARTED_STEPS,
   isGettingStartedVisible,
@@ -36,6 +37,7 @@ const RECENT_COUNT = 4;
 export function HomeScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
   const { t, language } = useI18n();
   const folderColors = useFolderColors();
+  const archive = useArchiveFolder(tree);
   const userName = useStore((s) => s.settings.userName);
   const openLibrary = useStore((s) => s.openLibrary);
   const gettingStarted = useStore((s) => s.settings.gettingStarted) ?? DEFAULT_GETTING_STARTED;
@@ -116,6 +118,7 @@ export function HomeScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
           </p>
         )}
 
+        {archive.dialog}
         {/* ── Folders, as on an org's page: one row that scrolls sideways ─── */}
         <section className="animate-fade-up flex flex-col gap-1.5" style={delay(120)}>
           <h2 className="text-xs font-semibold text-muted-foreground">{t("library.org.folders")}</h2>
@@ -126,6 +129,14 @@ export function HomeScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
                 key={f.id}
                 name={f.name}
                 color={folderColors[f.id]}
+                actions={{
+                  folderId: f.id,
+                  onPin: isPinned(f) ? undefined : () => tree.pinPersonalFolder(f.id, true),
+                  onUnpin: isPinned(f) ? () => tree.pinPersonalFolder(f.id, false) : undefined,
+                  onRename: (name) => tree.renamePersonalFolder(f.id, name),
+                  onArchive: () => archive.requestArchive(f),
+                  onDelete: () => void tree.deletePersonalFolder(f).catch(() => {}),
+                }}
                 count={tree.summaries.filter((e) => e.folderId === f.id).length}
                 onOpen={() => openLibrary({ kind: "personal", node: { kind: "folder", folderId: f.id } })}
               />
