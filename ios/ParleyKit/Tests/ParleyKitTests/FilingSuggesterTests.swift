@@ -140,6 +140,125 @@ final class FilingSuggesterTests: XCTestCase {
         XCTAssertTrue(menu.contains("isNew: true"))
     }
 
+    // MARK: what each folder holds
+
+    private func recording(
+        _ id: String, folder: String?, _ title: String, at createdAt: Double
+    ) -> CloudRecordingSummary {
+        CloudRecordingSummary(
+            id: id, title: title, source: "live", createdAt: createdAt, durationMs: 0,
+            speakerCount: nil, findingsCount: nil, actionItemsCount: nil, hasAudio: false,
+            snippet: nil, folderId: folder, updatedAt: nil)
+    }
+
+    /// The desktop's pinned example (`src/lib/ai/filing.ts`), byte for byte:
+    /// notes collapsed onto one line, placeholder stamps and the recording being
+    /// filed skipped, long titles clipped with a marker, an empty folder listed
+    /// by name alone.
+    func testTheUserMessageDescribesEachFolderByWhatItHolds() {
+        let recordings = [
+            recording("r1", folder: "f-eng", "英文練習 — The Office S2E9 Email Surveillance 討論場", at: 5),
+            recording("r2", folder: "f-eng", "The Office S1E5", at: 4),
+            recording("r3", folder: "f-eng", "即時會議 · 2026/11/25 下午4:01:02", at: 6),
+            recording("cur", folder: "f-eng", "The Office S3E1", at: 9),
+            recording("r4", folder: "f-int", "Sprint 12 retro\n下週排程", at: 3),
+            recording("r5", folder: "f-int", String(repeating: "x", count: 90), at: 2),
+        ]
+        let recent = FilingSuggester.folderExamples(recordings, excluding: "cur")
+        let menu = [
+            CloudFolder(
+                id: "f-eng", name: "英文練習", orgId: nil, createdAt: 0, updatedAt: 0,
+                note: " 看影集\n練英文 "),
+            folder("f-int", "內部會議"),
+            folder("f-bd", "客戶與 BD"),
+        ]
+        let message = FilingSuggester.userMessage(
+            meetingContext: "", currentTitle: "", folders: menu, recent: recent, transcript: "T")
+        XCTAssertEqual(
+            message,
+            "The recording is currently called: (untitled)\n\nThe user's existing folders (each may show the user's note about it and the titles of its most recent recordings):\n- 英文練習 — note: 看影集 練英文\n  recent: 英文練習 — The Office S2E9 Email Surveillance 討論場; The Office S1E5\n- 內部會議\n  recent: Sprint 12 retro 下週排程; "
+                + String(repeating: "x", count: 80) + "…\n- 客戶與 BD\n\nTranscript:\nT")
+    }
+
+    func testPlaceholderTitlesSayNothingAboutAFolder() {
+        for stamp in [
+            "", "   ", "Meeting Sep 7, 3:20 PM", "會議 2025年9月18日 下午3:20",
+            "即時會議 · 2026/11/25 下午4:01:02", "New Recording 12", "new recording 12",
+            "2025-09-18 15:20", "zoom_0918.m4a", "Live meeting · Nov 25, 4:01 PM (recovered)",
+        ] {
+            XCTAssertTrue(FilingSuggester.isPlaceholderTitle(stamp), stamp)
+        }
+        for real in [
+            "Sprint 12 retro", "Meeting with Acme 2025 plan", "The Office S1E5", "英文練習",
+            "會議 ２０２５ 規劃 Acme",
+        ] {
+            XCTAssertFalse(FilingSuggester.isPlaceholderTitle(real), real)
+        }
+    }
+
+    func testExamplesSkipPlaceholdersAndTheRecordingBeingFiled() {
+        let recent = FilingSuggester.folderExamples(
+            [
+                recording("a", folder: "f", "Meeting Sep 7, 3:20 PM", at: 10),
+                recording("b", folder: "f", "New Recording 12", at: 9),
+                recording("cur", folder: "f", "Acme kickoff", at: 8),
+                recording("c", folder: "f", "Sprint 12 retro", at: 7),
+                recording("d", folder: nil, "Unfiled but real", at: 6),
+                recording("e", folder: "g", "Meeting with Acme 2025 plan", at: 5),
+            ], excluding: "cur")
+        XCTAssertEqual(recent, ["f": ["Sprint 12 retro"], "g": ["Meeting with Acme 2025 plan"]])
+    }
+
+    func testExamplesAreTheFiveNewest() {
+        let rows = (1...8).map { recording("r\($0)", folder: "f", "Episode \($0) notes", at: Double($0)) }
+        let recent = FilingSuggester.folderExamples(rows.shuffled(), excluding: nil)
+        XCTAssertEqual(
+            recent["f"],
+            ["Episode 8 notes", "Episode 7 notes", "Episode 6 notes", "Episode 5 notes",
+                "Episode 4 notes"])
+    }
+
+    func testABlankNoteAndBlankExamplesAddNothing() {
+        let menu = FilingSuggester.folderMenu(
+            [CloudFolder(id: "f", name: "Ops", orgId: nil, createdAt: 0, updatedAt: 0, note: " \n ")],
+            recent: ["f": ["  "]])
+        XCTAssertEqual(menu, FilingPrompt.foldersHeader + "\n- Ops\n\n")
+    }
+
+    func testALongNoteIsClippedToTheSharedCap() {
+        let note = String(repeating: "看", count: 250)
+        let menu = FilingSuggester.folderMenu(
+            [CloudFolder(id: "f", name: "Ops", orgId: nil, createdAt: 0, updatedAt: 0, note: note)])
+        XCTAssertEqual(
+            menu,
+            FilingPrompt.foldersHeader + "\n- Ops" + FilingPrompt.folderNoteSeparator
+                + String(repeating: "看", count: 200) + "…\n\n")
+    }
+
+    // MARK: the folder note on the wire
+
+    func testCloudFolderDecodesItsNote() throws {
+        let decode = { (json: String) in
+            try JSONDecoder().decode(CloudFolder.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(
+            try decode(#"{"id":"f","name":"Ops","orgId":null,"createdAt":1,"updatedAt":2,"note":"weekly ops"}"#).note,
+            "weekly ops")
+        XCTAssertNil(
+            try decode(#"{"id":"f","name":"Ops","orgId":null,"createdAt":1,"updatedAt":2,"note":null}"#).note)
+        XCTAssertNil(try decode(#"{"id":"f","name":"Ops","orgId":null,"createdAt":1,"updatedAt":2}"#).note)
+    }
+
+    func testTheFolderUpdateBodyIsTriState() throws {
+        let body = { (name: String?, note: CloudClient.FolderNoteUpdate) in
+            String(decoding: try CloudClient.folderUpdateBody(name: name, note: note), as: UTF8.self)
+        }
+        XCTAssertEqual(try body("Ops", .unchanged), #"{"name":"Ops"}"#)
+        XCTAssertEqual(try body(nil, .set("weekly")), #"{"note":"weekly"}"#)
+        XCTAssertEqual(try body(nil, .clear), #"{"note":null}"#)
+        XCTAssertEqual(try body("Ops", .set("w")), #"{"name":"Ops","note":"w"}"#)
+    }
+
     // MARK: parsing what came back
 
     func testParsesAPlainJSONObject() {
@@ -390,28 +509,7 @@ final class FilingSuggesterTests: XCTestCase {
         XCTAssertEqual(FilingSuggester.capped(short), short)
     }
 
-    // MARK: the prompt and the request
-
-    /// Every piece of the system message comes out of the shared prompt
-    /// (`shared/prompts/filing.json` → `FilingPrompt`), in the one order all
-    /// three platforms use: rules, language, JSON shape.
-    func testTheSystemPromptIsTheSharedRulesThenLanguageThenJSON() {
-        XCTAssertEqual(
-            FilingSuggester.systemPrompt(language: .traditionalChinese),
-            FilingPrompt.rules + FilingPrompt.languageInstructionZhTW + FilingPrompt.jsonInstruction)
-        XCTAssertEqual(
-            FilingSuggester.systemPrompt(language: .english),
-            FilingPrompt.rules + FilingPrompt.languageInstructionEn + FilingPrompt.jsonInstruction)
-    }
-
-    func testThePromptCarriesTheSharedFilingRules() {
-        let prompt = FilingSuggester.systemPrompt(language: .english)
-        XCTAssertTrue(prompt.contains("No date and no time."))
-        XCTAssertTrue(prompt.contains("Copy an existing folder's name EXACTLY"))
-        XCTAssertTrue(prompt.contains("AT MOST ONE candidate"))
-        XCTAssertTrue(prompt.contains("\"isNew\": boolean"))
-        XCTAssertTrue(prompt.contains("no code fences"))
-    }
+    // MARK: the task and the request
 
     /// The title follows the app's UI language, resolved the way the rest of
     /// the app resolves it: any `zh` localization is Traditional Chinese.
@@ -465,27 +563,22 @@ final class FilingSuggesterTests: XCTestCase {
                 + FilingPrompt.transcriptHeader + "\nx")
     }
 
-    func testTheRequestReadsModelTemperatureAndTokensFromTheSharedPrompt() throws {
-        let request = FilingSuggester.request(
-            meetingContext: "", currentTitle: "t", folders: [], transcript: "x",
-            language: .traditionalChinese)
-        let body = try JSONEncoder().encode(request)
+    /// The rules, the language instruction and the JSON shape are the
+    /// server's: the phone names the language as the task's param and sends
+    /// the user message alone.
+    func testTheTaskIsFilingInTheUILanguage() throws {
+        XCTAssertEqual(FilingSuggester.task(language: .traditionalChinese).params, ["language": "zh-TW"])
+        XCTAssertEqual(FilingSuggester.task(language: .english).params, ["language": "en"])
+        let task = FilingSuggester.task(language: .english)
+        XCTAssertEqual(task.id, "filing")
+        XCTAssertEqual(task.feature, .meeting)
+        XCTAssertEqual(task.path, "v1/ai/filing/chat/completions")
+
+        let body = try JSONEncoder().encode(CloudChat.Request(task: task, input: "hi"))
         let obj = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(obj["model"] as? String, FilingPrompt.model)
-        XCTAssertEqual(obj["temperature"] as? Double, FilingPrompt.temperature)
-        XCTAssertEqual(obj["max_tokens"] as? Int, FilingPrompt.maxTokens, "snake_case, as the OpenAI shape wants")
-        XCTAssertNil(
-            obj["response_format"],
-            "unverified against the worker; a rejected request costs the whole pass")
-        let messages = try XCTUnwrap(obj["messages"] as? [[String: Any]])
-        XCTAssertEqual(messages.map { $0["role"] as? String }, ["system", "user"])
-        XCTAssertEqual(
-            messages[0]["content"] as? String,
-            FilingSuggester.systemPrompt(language: .traditionalChinese))
-        XCTAssertEqual(
-            messages[1]["content"] as? String,
-            FilingSuggester.userMessage(
-                meetingContext: "", currentTitle: "t", folders: [], transcript: "x"))
+        XCTAssertEqual(obj["messages"] as? [[String: String]], [["role": "user", "content": "hi"]])
+        XCTAssertNil(obj["temperature"])
+        XCTAssertNil(obj["max_tokens"])
     }
 
     // MARK: gating the whole answer

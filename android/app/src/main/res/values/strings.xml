@@ -282,15 +282,9 @@
     <string name="batch_error_http_code">Hosted transcription failed (HTTP %1$d): %2$s</string>
 
     <!-- Audio on this phone -->
-    <string name="account_audio_title">Audio on this phone</string>
     <string name="account_keep_audio">Keep audio on this phone</string>
     <string name="account_keep_audio_detail">Recordings made here stay on the device, so they play back without downloading them again.</string>
-    <plurals name="account_audio_stored">
-        <item quantity="one">%1$d recording · %2$s</item>
-        <item quantity="other">%1$d recordings · %2$s</item>
-    </plurals>
-    <string name="account_audio_none">No audio stored on this phone.</string>
-    <string name="account_audio_remove_all">Remove stored audio</string>
+    <string name="account_audio_remove_all">Remove all</string>
     <string name="account_audio_remove_confirm_title">Remove the audio kept on this phone?</string>
     <string name="account_audio_remove_confirm_body">The recordings themselves stay in the cloud. You can download the audio again whenever you need it.</string>
     <string name="account_audio_remove_confirm_action">Remove all</string>
@@ -309,15 +303,11 @@
     </plurals>
     <string name="account_sync_done">Everything is synced</string>
     <string name="account_sync_retry">Retry sync now</string>
-    <string name="account_sync_detail">When the network drops, the server goes quiet, or you run out of quota, the phone holds on to finished recordings until they sync.</string>
 
     <!-- Language -->
     <string name="account_language">Language</string>
-    <string name="account_language_change">Change</string>
-    <string name="account_language_detail">Parley speaks English and Traditional Chinese, and follows your phone\'s language by default. Change it for Parley alone in the system settings.</string>
 
     <!-- Feedback & diagnostics (shared copy with iOS — spec §6) -->
-    <string name="feedback_section_title">Feedback &amp; diagnostics</string>
     <string name="feedback_report_problem">Report a problem</string>
     <string name="feedback_auto_crash">Send crash reports automatically</string>
     <string name="feedback_auto_crash_footnote">Only the app version, device model, and where it crashed. Never your recordings or transcripts.</string>
@@ -358,9 +348,6 @@
     <string name="feedback_screenshot_offer_action">Report</string>
 
     <!-- About -->
-    <string name="account_about_title">About</string>
-    <string name="account_version">Version %1$s (%2$d)</string>
-    <string name="account_about_detail">Live coaching and deep analysis live in the desktop app; the phone handles recording, transcribing, and reading back in-person meetings. On the Mac, Claude Code can also read your whole recording library over MCP.</string>
     <string name="link_desktop">Parley for desktop</string>
     <string name="link_privacy_policy">Privacy Policy</string>
 
@@ -509,6 +496,8 @@
     <string name="library_folder_new">New folder</string>
     <string name="library_folder_rename_title">Rename folder</string>
     <string name="library_folder_name_hint">Folder name</string>
+    <string name="library_folder_note_label">Note</string>
+    <string name="library_folder_note_hint">What goes in this folder, e.g. watching shows to practice English</string>
     <string name="library_folder_create">Create</string>
     <string name="library_folder_save">Save</string>
     <string name="library_folder_delete_title">Delete “%1$s”?</string>
@@ -544,8 +533,6 @@
     <string name="account_save_location_title">Default save location</string>
     <string name="account_save_location_personal_folder">Personal · %1$s</string>
     <string name="account_save_location_org">Organization</string>
-    <string name="account_save_location_change">Change</string>
-    <string name="account_save_location_footer">Picking an organization still saves the recording to your personal space and shares a copy there — same as the desktop app.</string>
 
     <!-- Filing suggestion (iOS FilingSuggestionCard) -->
     <string name="filing_heading">Suggestion</string>
@@ -651,9 +638,8 @@
     <string name="delivery_talk_high">High</string>
     <string name="delivery_talk_balanced">Balanced</string>
     <string name="delivery_talk_low">Low</string>
-    <string name="account_analysis_title">Analysis</string>
     <string name="account_auto_study">Analyze recordings automatically</string>
-    <string name="account_auto_study_footnote">When on, opening a recording that has not been analyzed yet writes its timeline, action items, brief and delivery read with Parley AI (it uses your credits). When off, \"Regenerate\" in a recording\'s analysis menu still analyzes it on demand.</string>
+    <string name="account_auto_study_footnote">Opening a recording that hasn\'t been analyzed writes its brief, action items and delivery read (uses credits).</string>
 
     <!-- Voice typing: the keyboard as the system lists it -->
     <string name="ime_label">Parley voice typing</string>
@@ -720,20 +706,18 @@
 
     <!-- Personal dictionary (iOS PersonalDictionaryView) -->
     <string name="dictionary_title">Personal dictionary</string>
-    <string name="dictionary_account_detail">Names, jargon, and corrections Parley listens for when it transcribes. Synced with your account.</string>
-    <string name="dictionary_account_open">Open</string>
-    <string name="dictionary_corrections_header">Learned corrections</string>
-    <string name="dictionary_corrections_footer">What transcription heard, and what it should have been — added here or learned on your other devices. Parley listens for the right word when it transcribes.</string>
-    <string name="dictionary_corrections_empty">Nothing learned yet.</string>
+    <string name="dictionary_corrections_header">Auto-corrections</string>
+    <string name="dictionary_corrections_footer">Fix the same word twice and it\'s fixed for you from then on. Tap ⋮ to edit or remove one.</string>
+    <string name="dictionary_corrections_empty">None yet</string>
     <string name="dictionary_learning">Learning</string>
     <string name="dictionary_add_correction">Add correction</string>
-    <string name="dictionary_terms_header">Your terms</string>
-    <string name="dictionary_terms_footer">Names, jargon, and anything else you say often. Parley listens for them when it transcribes and keeps your spelling.</string>
+    <string name="dictionary_terms_header">Common words</string>
+    <string name="dictionary_terms_footer">Names and terms. Transcription spells them your way.</string>
     <string name="dictionary_add_term_hint">Add a name or term</string>
     <string name="dictionary_add">Add</string>
     <string name="dictionary_clear">Clear the dictionary</string>
     <string name="dictionary_clear_title">Clear your personal dictionary?</string>
-    <string name="dictionary_clear_message">Parley forgets every correction and every term you added — here and, while you\'re signed in, on your other devices.</string>
+    <string name="dictionary_clear_message">Removes every auto-correction and common word, on your other signed-in devices too.</string>
     <string name="dictionary_clear_confirm">Clear everything</string>
     <string name="dictionary_sync_syncing">Syncing…</string>
     <string name="dictionary_sync_synced">Synced · %1$s</string>
@@ -855,4 +839,105 @@
     <string name="onboarding_done_body">Start from a sample recording for a quick tour of filing, replay and AI analysis.</string>
     <string name="onboarding_start_recording">Start recording</string>
     <string name="onboarding_try_sample">Try the sample</string>
+
+    <!-- The result page (iOS RecordingDetailView since #781): tabs, menu, header, 評分. -->
+    <string name="result_tab_summary">Summary</string>
+    <string name="result_tab_actions">Actions</string>
+    <string name="result_tab_delivery">Delivery</string>
+    <string name="result_tab_notes">Notes</string>
+    <string name="result_tab_context">Background</string>
+    <string name="result_tab_replay">Replay</string>
+    <string name="result_tab_more">More</string>
+    <string name="result_pause">Pause</string>
+    <string name="result_more">More</string>
+    <string name="result_copied">Copied</string>
+    <string name="result_copy_for_ai">Copy for AI</string>
+    <string name="result_copy_for_ai_caption">Transcript with the analysis prompt</string>
+    <string name="result_copy_summary">Copy Summary</string>
+    <string name="result_copy_actions">Copy Actions</string>
+    <string name="result_copy_transcript">Copy transcript</string>
+    <string name="result_copy_notes">Copy Notes</string>
+    <string name="result_copy_background">Copy Background</string>
+    <string name="result_download">Download</string>
+    <string name="result_downloading">Downloading… %1$d%%</string>
+    <string name="result_delete">Delete</string>
+    <string name="result_delete_title">Delete this recording?</string>
+    <string name="result_delete_body">The recording, its transcript and its summary are deleted everywhere. This cannot be undone.</string>
+    <string name="result_rename">Rename</string>
+    <string name="result_title">Title</string>
+    <string name="result_rename_speaker">Rename speaker</string>
+    <string name="result_rename_speaker_body">Every line of this speaker takes the new name.</string>
+    <string name="result_rename_speaker_named">Rename %1$s</string>
+    <string name="result_save">Save</string>
+    <string name="result_unassigned">Unassigned</string>
+    <string name="result_items_count">%1$d items</string>
+    <string name="result_notes_caption">Notes you took in the floating window during the meeting</string>
+    <string name="result_context_caption">Prepared before the meeting; the AI reads it with the transcript</string>
+    <string name="result_play_from">Play from %1$s</string>
+    <string name="result_brief_highlights">Highlights</string>
+    <string name="result_brief_decisions">Decisions</string>
+    <string name="result_brief_open_questions">Open questions</string>
+    <string name="result_brief_next_agenda">For the next meeting</string>
+    <string name="result_brief_where_landed">Where it landed</string>
+    <string name="result_brief_pain_objections">Pain &amp; objections</string>
+    <string name="result_brief_unknowns">Still unknown</string>
+    <string name="result_brief_next_steps">Moving it forward</string>
+    <string name="result_brief_outcome">Outcome</string>
+    <string name="result_brief_fell_short">Fell short</string>
+    <string name="result_brief_improve">Do better</string>
+    <string name="result_brief_key_moments">Key moments</string>
+    <string name="result_filing_change">Change</string>
+    <string name="result_filing_not_filed">Not filed yet</string>
+    <string name="result_filing_move">Move to folder</string>
+    <string name="result_filing_file_under">File under</string>
+    <string name="result_filing_choose">Choose another folder…</string>
+    <string name="result_filing_not_now">Not now</string>
+    <string name="result_filing_new_folder">New folder “%1$s”</string>
+    <string name="delivery_kpi_pace">Average pace</string>
+    <string name="delivery_kpi_pace_from_text">From the transcript</string>
+    <string name="delivery_kpi_fillers">Fillers</string>
+    <string name="delivery_kpi_pauses">Pauses</string>
+    <string name="delivery_kpi_per_min">%1$s per min</string>
+    <string name="delivery_kpi_avg_sec">%1$ss on average</string>
+    <string name="delivery_group_pace">Pace and pauses</string>
+    <string name="delivery_group_pace_desc">How fast you spoke, where you paused and for how long</string>
+    <string name="delivery_group_habits">Speech habits</string>
+    <string name="delivery_group_habits_desc">Filler sounds and words, and the ones you used most</string>
+    <string name="delivery_group_tone">Tone and overall delivery</string>
+    <string name="delivery_group_tone_desc">The tone and overall impression the AI read from the transcript</string>
+    <string name="delivery_chart_pace">Pace over the meeting (per min)</string>
+    <string name="delivery_chart_pace_avg">avg %1$s</string>
+    <string name="delivery_chart_pace_fastest">Fastest %1$s</string>
+    <string name="delivery_chart_pace_slowest">Slowest %1$s</string>
+    <string name="delivery_chart_pauses">Where you paused (taller = longer)</string>
+    <string name="delivery_chart_pauses_longest">Longest %1$ss</string>
+    <string name="delivery_chart_fillers">Your most frequent fillers</string>
+    <string name="delivery_chart_fillers_none">No filler sounds or words caught in this one.</string>
+    <string name="delivery_chart_fillers_ai">AI read: %1$s</string>
+    <string name="delivery_chart_repeats">Repeated words</string>
+    <string name="delivery_chart_repeats_none">No words repeated back to back.</string>
+    <string name="delivery_speaker_aria">Which speaker to show</string>
+    <string name="delivery_speaker_mark_me">Mark as me</string>
+    <string name="delivery_speaker_me">Me</string>
+    <string name="delivery_speaker_unmark">Unmark</string>
+    <string name="delivery_tone_desktop">The tone read appears once this meeting is analyzed on the desktop.</string>
+    <string name="delivery_tone_others">The tone read covers only your own speech.</string>
+    <!-- Settings (iOS #788): the sheet's title and its groups -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_group_recordings">Recordings</string>
+    <string name="settings_group_general">General</string>
+    <string name="settings_group_support">Support</string>
+    <string name="settings_connect_ai">Connect AI</string>
+    <string name="connect_ai_add_to_claude">Add to Claude</string>
+    <string name="connect_ai_mcp_header">Other AI: MCP server address</string>
+    <string name="account_orgs_title">Organizations</string>
+    <plurals name="account_org_count">
+        <item quantity="one">%1$d organization</item>
+        <item quantity="other">%1$d organizations</item>
+    </plurals>
+    <string name="account_audio_downloaded">Downloaded audio · %1$s</string>
+    <string name="account_sync_caption">Recordings stay on this phone until they sync.</string>
+    <string name="account_sync_retry_short">Retry</string>
+    <string name="account_version_label">Version</string>
+    <string name="account_version_value">%1$s (%2$d)</string>
 </resources>

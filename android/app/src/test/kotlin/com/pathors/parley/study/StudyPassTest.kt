@@ -3,7 +3,8 @@ package com.pathors.parley.study
 import com.pathors.parley.cloud.CloudException
 import com.pathors.parley.cloud.RecordingMeta
 import com.pathors.parley.kit.ChatCompletions
-import com.pathors.parley.kit.CloudChat
+import com.pathors.parley.kit.AiTask
+import com.pathors.parley.kit.AnalysisLens
 import com.pathors.parley.kit.FilingLanguage
 import com.pathors.parley.kit.StageStatus
 import com.pathors.parley.kit.StudyArtifact
@@ -95,10 +96,11 @@ class StudyPassTest {
         }
     }
 
-    /** The model: answers by stage, recognised from the request's model and system prompt. */
+    /** The model: answers by stage, recognised from the task the request names. */
     private class FakeModel : ChatCompletions {
         val asked = mutableListOf<String>()
-        val models = mutableListOf<String>()
+        val tasks = mutableListOf<AiTask>()
+        val userMessages = mutableListOf<String>()
         val features = mutableListOf<String>()
         var answers: MutableMap<String, suspend () -> String> = mutableMapOf(
             "kind" to { """{"kind":"pricing"}""" },
@@ -112,20 +114,19 @@ class StudyPassTest {
             },
         )
 
-        override suspend fun chatCompletion(requestJson: String, feature: CloudChat.Feature): String {
-            val body = Json.parseToJsonElement(requestJson).jsonObject
-            val model = body["model"]!!.jsonPrimitive.content
-            val system = body["messages"]!!.jsonArray[0].jsonObject["content"]!!.jsonPrimitive.content
-            val stage = when {
-                system.startsWith("Classify a finished meeting") -> "kind"
-                system.contains("\"moments\"") -> "findings"
-                system.contains("\"actions\"") -> "actions"
-                system.contains("delivery coach") -> "delivery"
-                else -> "brief"
+        override suspend fun chatCompletion(task: AiTask, userMessage: String): String {
+            val stage = when (task.id) {
+                "meeting_kind" -> "kind"
+                "timeline" -> "findings"
+                "action_items" -> "actions"
+                "delivery" -> "delivery"
+                "report" -> "brief"
+                else -> error("unexpected task ${task.id}")
             }
             asked += stage
-            models += "$stage:$model"
-            features += "$stage:${feature.wire}"
+            tasks += task
+            userMessages += userMessage
+            features += "$stage:${task.feature.wire}"
             val content = answers.getValue(stage)()
             return buildJsonObject {
                 put("choices", buildJsonArray { add(buildJsonObject { put("message", buildJsonObject { put("content", content) }) }) })
@@ -167,14 +168,19 @@ class StudyPassTest {
         assertEquals("findings", model.asked[1])
         assertEquals("brief", model.asked.last())
         assertEquals(
+            "each stage is its cloud task, with the detected lens and the UI language",
             setOf(
-                "kind:${StudyPrompts.MODEL_MEETING_KIND}",
-                "findings:${StudyPrompts.MODEL_FINDINGS}",
-                "actions:${StudyPrompts.MODEL_ACTION_ITEMS}",
-                "brief:${StudyPrompts.MODEL_BRIEF}",
-                "delivery:${StudyPrompts.MODEL_DELIVERY}",
+                AiTask.meetingKind(),
+                AiTask.timeline(AnalysisLens.ADVERSARIAL, FilingLanguage.EN),
+                AiTask.actionItems(AnalysisLens.ADVERSARIAL, FilingLanguage.EN),
+                AiTask.report(AnalysisLens.ADVERSARIAL, FilingLanguage.EN),
+                AiTask.delivery(FilingLanguage.EN),
             ),
-            model.models.toSet(),
+            model.tasks.toSet(),
+        )
+        assertTrue(
+            "the phone sends only the user message: no system prompt rides along",
+            model.userMessages.none { it.contains("Return JSON") },
         )
         assertEquals(
             "the brief bills to the report, every other stage to the meeting",
@@ -322,6 +328,35 @@ class StudyPassTest {
         advanceUntilIdle()
 
         assertEquals(StudyFailure.QUOTA, pass.state.value[id]!!.failures[StudyArtifact.FINDINGS])
+    }
+
+    @Test
+    fun `the task API's own refusals read as a server failure`() {
+        val refusals = listOf(
+            CloudException(404, "no such task", "unknown_task"),
+            CloudException(410, "this version is retired", "task_version_retired"),
+            CloudException(400, "bad params", "invalid_task_params"),
+            CloudException(429, "daily limit", "task_daily_limit"),
+            CloudException(413, "too long", "payload_too_large"),
+        )
+        for (refusal in refusals) {
+            assertEquals(refusal.code, StudyFailure.SERVER, StudyPass.classify(refusal))
+        }
+    }
+
+    @Test
+    fun `a retired task version fails the stage without crashing the chain`() = runTest {
+        val cloud = FakeCloud(baseMeta())
+        val model = FakeModel()
+        model.answers["findings"] = { throw CloudException(410, "retired", "task_version_retired") }
+        val pass = pass(cloud, model)
+
+        pass.open(id, cloud.meta)
+        advanceUntilIdle()
+
+        assertEquals(StageStatus.ERROR, pass.statuses()[StudyArtifact.FINDINGS])
+        assertEquals(StudyFailure.SERVER, pass.state.value[id]!!.failures[StudyArtifact.FINDINGS])
+        assertFalse(pass.state.value[id]!!.anyRunning)
     }
 
     @Test

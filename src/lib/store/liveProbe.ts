@@ -10,14 +10,15 @@ export function setLiveMeetingProbe(fn: () => boolean): void {
 }
 
 /** A draft was just taken to record (takeDraft): the prep now holds THAT
- *  draft, not the loaded recording's context. Read once by the meeting start. */
-let draftTaken = false;
-export function noteDraftTaken(): void {
-  draftTaken = true;
+ *  draft, not the loaded recording's context. Read once by the meeting start,
+ *  which keeps the id: the draft stays on the list until its recording is saved. */
+let draftTaken: string | null = null;
+export function noteDraftTaken(id: string): void {
+  draftTaken = id;
 }
-export function consumeDraftTaken(): boolean {
+export function consumeDraftTaken(): string | null {
   const was = draftTaken;
-  draftTaken = false;
+  draftTaken = null;
   return was;
 }
 

@@ -43,7 +43,7 @@ export function pressTitleBar(e: Press, onDoubleClick?: () => void): void {
       return;
     }
     const { clientX, clientY } = e;
-    window.addEventListener(
+    globalThis.addEventListener(
       "mouseup",
       (up) => {
         if (up.button === 0 && up.detail === 2 && up.clientX === clientX && up.clientY === clientY) onDoubleClick();

@@ -51,6 +51,7 @@ import { pushToCloud } from "./cloudPush";
 import { loadHistoryEntry } from "./open";
 import { PendingSaves } from "../meeting/pendingSaves";
 import { contextWithNotes } from "./meetingNotes";
+import { closeRecordedDraft } from "../meeting/usedDrafts";
 
 // Storage access, opening, external writes and the folder repair live in their
 // own modules; these keep their old import path.
@@ -195,6 +196,9 @@ export interface LiveMeetingSnapshot {
   agenda?: TodoItem[];
   /** The live suggestions shown during the meeting. Absent = none. */
   liveSuggestions?: ShownSuggestion[];
+  /** The saved draft the meeting was started from: closed once this save has
+   *  written the recording. Absent = not started from a draft. */
+  draftId?: string;
   /** The backend recorded it without this window knowing (the page reloaded
    *  under a running capture): its transcript is gone, keep the audio. */
   orphan: boolean;
@@ -240,6 +244,7 @@ export function snapshotLiveMeeting(): LiveMeetingSnapshot | null {
     title: s.meetingTitle.trim() || undefined,
     ...agendaField(s.todos),
     ...liveSuggestionsField(s.liveSuggestLog),
+    ...(s.meetingDraftId ? { draftId: s.meetingDraftId } : {}),
     orphan: false,
     interrupted: interruptedMeetings.has(s.liveMeetingId),
   };
@@ -538,6 +543,7 @@ export async function saveLiveToHistory(
     throw e;
   }
   finishJournal(snap.id);
+  if (snap.draftId) closeRecordedDraft(snap.draftId, entry.id);
   // A transcript that covers much less than the recording (a relay that never
   // came back, a refused session, a quit mid-meeting) is re-transcribed from
   // the file in the background (#728).

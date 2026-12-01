@@ -80,6 +80,23 @@ function ReportGroup({
 
 // ── Charts ─────────────────────────────────────────────────────────────────────
 
+/** Tooltip value for the pace chart: the number, then its unit in muted text. */
+function paceTooltipValue(unit: string) {
+  return (value: unknown) => (
+    <span className="font-mono tabular-nums">
+      {String(value)}
+      <span className="ml-1 font-sans text-muted-foreground">{unit}</span>
+    </span>
+  );
+}
+
+/** Tooltip value for the pause strip: the pause length in seconds. */
+function pauseTooltipValue(t: TFn) {
+  return (value: unknown) => (
+    <span className="font-mono tabular-nums">{t("delivery.chart.pauses.length", { s: String(value) })}</span>
+  );
+}
+
 /** Pace over the meeting: a thin line per bucket, the average dashed across. */
 function PaceLine({ stats, t }: Readonly<{ stats: SpeechStats; t: TFn }>) {
   const pts = stats.paceTimeline;
@@ -142,12 +159,7 @@ function PaceLine({ stats, t }: Readonly<{ stats: SpeechStats; t: TFn }>) {
                 hideIndicator
                 className="min-w-0"
                 labelFormatter={(_, payload) => clock(Number(payload?.[0]?.payload?.atMs ?? 0))}
-                formatter={(value) => (
-                  <span className="font-mono tabular-nums">
-                    {String(value)}
-                    <span className="ml-1 font-sans text-muted-foreground">{unit}</span>
-                  </span>
-                )}
+                formatter={paceTooltipValue(unit)}
               />
             }
           />
@@ -226,9 +238,7 @@ function PauseStrip({ stats, t }: Readonly<{ stats: SpeechStats; t: TFn }>) {
                 hideIndicator
                 className="min-w-0"
                 labelFormatter={(_, payload) => clock(Number(payload?.[0]?.payload?.atMs ?? 0))}
-                formatter={(value) => (
-                  <span className="font-mono tabular-nums">{t("delivery.chart.pauses.length", { s: String(value) })}</span>
-                )}
+                formatter={pauseTooltipValue(t)}
               />
             }
           />

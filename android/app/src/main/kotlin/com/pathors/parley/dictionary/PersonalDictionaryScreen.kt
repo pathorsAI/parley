@@ -2,19 +2,19 @@ package com.pathors.parley.dictionary
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -27,7 +27,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +34,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +62,14 @@ import com.pathors.parley.kit.Lexicon
 import com.pathors.parley.kit.LexiconPair
 import com.pathors.parley.kit.LexiconStore
 import com.pathors.parley.kit.LexiconTerm
+import com.pathors.parley.screenshot.DemoMode
+import com.pathors.parley.ui.CardSlice
+import com.pathors.parley.ui.SettingsActionRow
+import com.pathors.parley.ui.SettingsCardSlice
+import com.pathors.parley.ui.SettingsGroupFooter
+import com.pathors.parley.ui.SettingsGroupHeader
+import com.pathors.parley.ui.SettingsMetrics
+import com.pathors.parley.ui.SettingsRow
 import com.pathors.parley.ui.SearchField
 import com.pathors.parley.ui.rememberContainer
 import kotlinx.coroutines.delay
@@ -74,8 +85,12 @@ import kotlinx.coroutines.delay
  *
  * Opened full screen over the account sheet rather than as a route: the sheet
  * is not on the nav graph either (see `AccountSheet`), and a pushed page over
- * it is what iOS does from Settings. Android adds a search, which iOS does not
- * have — the list syncs from the desktop and can run to hundreds of rows.
+ * it is what iOS does from Settings. It wears Settings' look (iOS #788): the
+ * page background, a small title, and each section a card of rows (see
+ * `SettingsComponents.kt`), drawn a slice per lazy item. Android adds a search,
+ * which iOS does not have — the list syncs from the desktop and can run to
+ * hundreds of rows. Rows are edited or removed from their ⋮ menu rather than
+ * by swiping, which Android lists like this do not do.
  *
  * Not here (iOS has them, Android does not yet): "Fix this word" from a
  * transcript, and the keyboard learning corrections from edits. Rows still
@@ -89,7 +104,9 @@ fun PersonalDictionaryScreen(onDismiss: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val container = rememberContainer()
-        val lexicon by container.lexicon.lexicon.collectAsState()
+        val stored by container.lexicon.lexicon.collectAsState()
+        // A screenshot run shows the fixture's words, never what this phone holds.
+        val lexicon = if (DemoMode.isActive) DemoMode.lexicon() else stored
         val status by container.dictionarySync.status.collectAsState()
         val active by container.dictionarySync.active.collectAsState()
         DictionaryContent(
@@ -129,6 +146,7 @@ private fun DictionaryContent(
     val listing = DictionaryRules.filter(lexicon, if (searching) query else "")
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             DictionaryTopBar(
                 searching = searching,
@@ -146,14 +164,24 @@ private fun DictionaryContent(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 24.dp,
-                end = 24.dp,
                 top = padding.calculateTopPadding() + 8.dp,
                 bottom = padding.calculateBottomPadding() + 32.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            syncStatus?.let { item { SyncStatusLine(it) } }
+            syncStatus?.let { status ->
+                item(key = "sync-status") {
+                    // A quiet line above the cards, lined up with their text.
+                    Box(
+                        Modifier.padding(
+                            start = SettingsMetrics.CardInset + SettingsMetrics.RowPadding,
+                            end = SettingsMetrics.CardInset + SettingsMetrics.RowPadding,
+                            bottom = 8.dp,
+                        ),
+                    ) {
+                        SyncStatusLine(status)
+                    }
+                }
+            }
             if (searching && query.isNotBlank()) {
                 searchResults(listing, onEdit = { edit = it }, store = store)
             } else {
@@ -178,6 +206,11 @@ private fun DictionaryTopBar(
     Column {
         TopAppBar(
             title = { Text(stringResource(R.string.dictionary_title)) },
+            // The page's colour, not a bar of its own: the title sits on the page.
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+                scrolledContainerColor = MaterialTheme.colorScheme.background,
+            ),
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
@@ -239,7 +272,7 @@ private fun EditDialogs(edit: DictionaryEdit?, store: LexiconStore, onClear: () 
 
 // ── sections ─────────────────────────────────────────────────────────────────
 
-/** The unfiltered page: both sections with their add controls, then "Clear the dictionary". */
+/** The unfiltered page: both groups with their add rows, then "Clear the dictionary" on its own. */
 private fun LazyListScope.dictionaryLists(
     listing: DictionaryRules.Listing,
     showClear: Boolean,
@@ -249,74 +282,157 @@ private fun LazyListScope.dictionaryLists(
     correctionsSection(listing.pairs, onEdit, store)
     termsSection(listing.terms, onEdit, store)
     if (showClear) {
-        item {
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            TextButton(onClick = { onEdit(DictionaryEdit.Clear) }) {
-                Text(stringResource(R.string.dictionary_clear), color = MaterialTheme.colorScheme.error)
+        item(key = "clear") {
+            // Alone in its card, so its red never sits beside the blue add rows.
+            SettingsCardSlice(CardSlice.ONLY, Modifier.padding(top = SettingsMetrics.GroupSpacing)) {
+                SettingsActionRow(
+                    label = stringResource(R.string.dictionary_clear),
+                    destructive = true,
+                    onClick = { onEdit(DictionaryEdit.Clear) },
+                )
             }
         }
     }
 }
 
+/**
+ * 自動修正: "Add correction" first, then the corrections newest first, so one
+ * just added sits where its author looks — or "None yet".
+ */
 private fun LazyListScope.correctionsSection(
     pairs: List<LexiconPair>,
     onEdit: (DictionaryEdit) -> Unit,
     store: LexiconStore,
 ) {
-    item { SectionHeader(R.string.dictionary_corrections_header) }
-    item {
-        TextButton(onClick = { onEdit(DictionaryEdit.Correction(null)) }) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.dictionary_add_correction), fontWeight = FontWeight.SemiBold)
+    item(key = "corrections-header") {
+        SettingsGroupHeader(stringResource(R.string.dictionary_corrections_header), Modifier.padding(top = 8.dp))
+    }
+    item(key = "corrections-add") {
+        // Something always follows it: the empty line or the corrections.
+        SettingsCardSlice(CardSlice.FIRST) {
+            SettingsRow(onClick = { onEdit(DictionaryEdit.Correction(null)) }) {
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.dictionary_add_correction),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
     if (pairs.isEmpty()) {
-        item { Muted(stringResource(R.string.dictionary_corrections_empty)) }
+        item(key = "corrections-empty") {
+            SettingsCardSlice(CardSlice.LAST) { Muted(stringResource(R.string.dictionary_corrections_empty)) }
+        }
     }
-    // Newest first, so a correction just added sits where its author looks.
-    items(pairs, key = { "p:${it.original}" }) { pair ->
-        CorrectionRow(pair, onEdit = { onEdit(DictionaryEdit.Correction(pair)) }, onDelete = {
-            store.removePair(pair.original)
-        })
-    }
-    item { Footer(R.string.dictionary_corrections_footer) }
+    pairRows(pairs, onEdit, store, afterFirst = true)
+    item(key = "corrections-footer") { SettingsGroupFooter(stringResource(R.string.dictionary_corrections_footer)) }
 }
 
+/** 常用詞: the add field, then the terms newest first. */
 private fun LazyListScope.termsSection(
     terms: List<LexiconTerm>,
     onEdit: (DictionaryEdit) -> Unit,
     store: LexiconStore,
 ) {
-    item { SectionHeader(R.string.dictionary_terms_header) }
-    item { AddTermRow(onAdd = store::addTerm) }
-    items(terms, key = { "t:${it.text}" }) { term ->
-        TermRow(term, onEdit = { onEdit(DictionaryEdit.Term(term)) }, onDelete = { store.removeTerm(term.text) })
+    item(key = "terms-header") {
+        SettingsGroupHeader(
+            stringResource(R.string.dictionary_terms_header),
+            Modifier.padding(top = SettingsMetrics.GroupSpacing),
+        )
     }
-    item { Footer(R.string.dictionary_terms_footer) }
+    item(key = "terms-add") {
+        SettingsCardSlice(if (terms.isEmpty()) CardSlice.ONLY else CardSlice.FIRST) {
+            AddTermRow(onAdd = store::addTerm)
+        }
+    }
+    termRows(terms, onEdit, store, afterFirst = true)
+    item(key = "terms-footer") { SettingsGroupFooter(stringResource(R.string.dictionary_terms_footer)) }
 }
 
-/** A search shows only the rows that match, both kinds, without the add controls. */
+/** A search shows only the rows that match, both kinds, without the add rows. */
 private fun LazyListScope.searchResults(
     listing: DictionaryRules.Listing,
     onEdit: (DictionaryEdit) -> Unit,
     store: LexiconStore,
 ) {
     if (listing.isEmpty) {
-        item { Muted(stringResource(R.string.dictionary_no_matches)) }
+        item(key = "no-matches") {
+            Text(
+                text = stringResource(R.string.dictionary_no_matches),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(
+                    horizontal = SettingsMetrics.CardInset + SettingsMetrics.RowPadding,
+                    vertical = 8.dp,
+                ),
+            )
+        }
         return
     }
-    if (listing.pairs.isNotEmpty()) item { SectionHeader(R.string.dictionary_corrections_header) }
-    items(listing.pairs, key = { "p:${it.original}" }) { pair ->
-        CorrectionRow(pair, onEdit = { onEdit(DictionaryEdit.Correction(pair)) }, onDelete = {
-            store.removePair(pair.original)
-        })
+    if (listing.pairs.isNotEmpty()) {
+        item(key = "corrections-header") {
+            SettingsGroupHeader(stringResource(R.string.dictionary_corrections_header), Modifier.padding(top = 8.dp))
+        }
+        pairRows(listing.pairs, onEdit, store, afterFirst = false)
     }
-    if (listing.terms.isNotEmpty()) item { SectionHeader(R.string.dictionary_terms_header) }
-    items(listing.terms, key = { "t:${it.text}" }) { term ->
-        TermRow(term, onEdit = { onEdit(DictionaryEdit.Term(term)) }, onDelete = { store.removeTerm(term.text) })
+    if (listing.terms.isNotEmpty()) {
+        item(key = "terms-header") {
+            SettingsGroupHeader(
+                stringResource(R.string.dictionary_terms_header),
+                Modifier.padding(top = SettingsMetrics.GroupSpacing),
+            )
+        }
+        termRows(listing.terms, onEdit, store, afterFirst = false)
     }
 }
+
+/**
+ * The corrections as slices of a card. [afterFirst]: a row (the add row)
+ * already opens the card, so none of these is its first.
+ */
+private fun LazyListScope.pairRows(
+    pairs: List<LexiconPair>,
+    onEdit: (DictionaryEdit) -> Unit,
+    store: LexiconStore,
+    afterFirst: Boolean,
+) {
+    itemsIndexed(pairs, key = { _, pair -> "p:${pair.original}" }) { index, pair ->
+        SettingsCardSlice(sliceAt(index, pairs.size, afterFirst)) {
+            CorrectionRow(pair, onEdit = { onEdit(DictionaryEdit.Correction(pair)) }, onDelete = {
+                store.removePair(pair.original)
+            })
+        }
+    }
+}
+
+private fun LazyListScope.termRows(
+    terms: List<LexiconTerm>,
+    onEdit: (DictionaryEdit) -> Unit,
+    store: LexiconStore,
+    afterFirst: Boolean,
+) {
+    itemsIndexed(terms, key = { _, term -> "t:${term.text}" }) { index, term ->
+        SettingsCardSlice(sliceAt(index, terms.size, afterFirst)) {
+            TermRow(term, onEdit = { onEdit(DictionaryEdit.Term(term)) }, onDelete = { store.removeTerm(term.text) })
+        }
+    }
+}
+
+/** Where row [index] of [count] sits in its card, when [afterFirst] another row opens it. */
+private fun sliceAt(index: Int, count: Int, afterFirst: Boolean): CardSlice =
+    if (afterFirst) {
+        if (index == count - 1) CardSlice.LAST else CardSlice.MIDDLE
+    } else {
+        CardSlice.of(index, count)
+    }
 
 // ── rows ─────────────────────────────────────────────────────────────────────
 
@@ -328,7 +444,10 @@ private fun LazyListScope.searchResults(
 @Composable
 private fun CorrectionRow(pair: LexiconPair, onEdit: () -> Unit, onDelete: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SettingsMetrics.RowMinHeight)
+            .padding(start = SettingsMetrics.RowPadding, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -337,7 +456,10 @@ private fun CorrectionRow(pair: LexiconPair, onEdit: () -> Unit, onDelete: () ->
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            // Capped rather than weighted: a weight here splits the spare
+            // width with the replacement, which pushed the count and ⋮ inward
+            // by a different amount on every row.
+            modifier = Modifier.widthIn(max = 120.dp),
         )
         Icon(
             Icons.AutoMirrored.Filled.ArrowForward,
@@ -373,7 +495,10 @@ private fun CorrectionRow(pair: LexiconPair, onEdit: () -> Unit, onDelete: () ->
 @Composable
 private fun TermRow(term: LexiconTerm, onEdit: () -> Unit, onDelete: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SettingsMetrics.RowMinHeight)
+            .padding(start = SettingsMetrics.RowPadding, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(term.text, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -385,27 +510,37 @@ private fun TermRow(term: LexiconTerm, onEdit: () -> Unit, onDelete: () -> Unit)
 @Composable
 private fun RowMenu(label: String, onEdit: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) {
-        Icon(Icons.Default.MoreVert, stringResource(R.string.dictionary_row_actions, label))
-    }
-    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.dictionary_edit)) },
-            onClick = {
-                open = false
-                onEdit()
-            },
-        )
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.dictionary_delete), color = MaterialTheme.colorScheme.error) },
-            onClick = {
-                open = false
-                onDelete()
-            },
-        )
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(
+                Icons.Default.MoreVert,
+                stringResource(R.string.dictionary_row_actions, label),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.dictionary_edit)) },
+                onClick = {
+                    open = false
+                    onEdit()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.dictionary_delete), color = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    open = false
+                    onDelete()
+                },
+            )
+        }
     }
 }
 
+/**
+ * The add field as the card's first row: a borderless field (the card is the
+ * box) and Add at the trailing edge.
+ */
 @Composable
 private fun AddTermRow(onAdd: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
@@ -415,14 +550,29 @@ private fun AddTermRow(onAdd: (String) -> Unit) {
             text = ""
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
+    val clear = Color.Transparent
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = SettingsMetrics.RowMinHeight)
+            .padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextField(
             value = text,
             onValueChange = { text = it },
             placeholder = { Text(stringResource(R.string.dictionary_add_term_hint)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = clear,
+                unfocusedContainerColor = clear,
+                disabledContainerColor = clear,
+                focusedIndicatorColor = clear,
+                unfocusedIndicatorColor = clear,
+                disabledIndicatorColor = clear,
+            ),
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = submit, enabled = text.isNotBlank()) {
@@ -560,31 +710,14 @@ private fun agoText(atMs: Long, nowMs: Long): String = when (val ago = Dictionar
     is DictionaryRules.Ago.Days -> stringResource(R.string.dictionary_ago_days, ago.n)
 }
 
-@Composable
-private fun SectionHeader(@StringRes title: Int) {
-    Text(
-        text = stringResource(title),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun Footer(@StringRes text: Int) {
-    Text(
-        text = stringResource(text),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 4.dp),
-    )
-}
-
+/** A quiet line as a card row — 「目前沒有」. */
 @Composable
 private fun Muted(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(vertical = 8.dp),
-    )
+    SettingsRow {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }

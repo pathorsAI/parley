@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -156,7 +157,7 @@ fun IntroStage(film: IntroFilm, modifier: Modifier = Modifier, frozenAt: Double?
     val context = LocalContext.current
     val schedule = film.schedule
     val reduceMotion = remember { animationsRemoved(context) }
-    val still = frozenAt ?: schedule.end.takeIf { reduceMotion }
+    val still = stillTime(frozenAt, schedule.end, reduceMotion)
     var run by remember { mutableStateOf(Run(from = 0.0, serial = 0, fromOverview = true)) }
     val time = remember { mutableDoubleStateOf(still ?: 0.0) }
 
@@ -184,6 +185,16 @@ fun IntroStage(film: IntroFilm, modifier: Modifier = Modifier, frozenAt: Double?
         Phone(film, t, beat)
         Caption(beat, onReplay = if (interactive) ({ play(WelcomeBeat.OVERVIEW) }) else null)
     }
+}
+
+/**
+ * The time the demo holds still at, or null when it plays: [frozenAt] when
+ * given, else the final frame ([end]) when the system's animations are removed.
+ */
+private fun stillTime(frozenAt: Double?, end: Double, reduceMotion: Boolean): Double? = when {
+    frozenAt != null -> frozenAt
+    reduceMotion -> end
+    else -> null
 }
 
 /** One run of the demo: where it starts and whether the row lands step by step. */
@@ -243,9 +254,6 @@ private fun StepRow(
         R.string.intro_step_file,
         R.string.intro_step_ai,
     )
-    val primary = MaterialTheme.colorScheme.primary
-    val greys = Greys(onboardingPalette().dark)
-    val playHint = stringResource(R.string.intro_play_from_step)
     Row(
         Modifier
             .fillMaxWidth()
@@ -253,76 +261,109 @@ private fun StepRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         WelcomeBeat.STEPS.forEachIndexed { i, step ->
-            val state = when {
-                beat == step -> StepState.CURRENT
-                beat > step -> StepState.DONE
-                else -> StepState.UPCOMING
+            val state = stepState(step, beat)
+            StepColumn(
+                number = i + 1,
+                label = stringResource(labels[i]),
+                state = state,
+                rise = if (fromOverview) progress(t, WelcomeSchedule.overviewLanding(i), 0.4) else 1f,
+                fill = if (state == StepState.UPCOMING) 0f else schedule.fill(step, t).toFloat().coerceIn(0f, 1f),
+                onClick = onPlay?.let { play -> { play(step) } },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+private fun stepState(step: WelcomeBeat, beat: WelcomeBeat): StepState = when {
+    beat == step -> StepState.CURRENT
+    beat > step -> StepState.DONE
+    else -> StepState.UPCOMING
+}
+
+/**
+ * One step of the row: its number (a check once done) and label over its bar,
+ * [fill] of which is filled. It rises into place by [rise]; [onClick] plays
+ * from it (null: not playable).
+ */
+@Composable
+private fun StepColumn(
+    number: Int,
+    label: String,
+    state: StepState,
+    rise: Float,
+    fill: Float,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val greys = Greys(onboardingPalette().dark)
+    val playHint = stringResource(R.string.intro_play_from_step)
+    val ink by animateColorAsState(
+        when (state) {
+            StepState.UPCOMING -> MaterialTheme.colorScheme.onSurfaceVariant
+            StepState.CURRENT -> primary
+            StepState.DONE -> MaterialTheme.colorScheme.onSurface
+        },
+        ease(500),
+        label = "step-ink",
+    )
+    val dot by animateColorAsState(
+        if (state == StepState.UPCOMING) greys.gray5 else primary,
+        ease(500),
+        label = "step-dot",
+    )
+    Column(
+        modifier
+            .fillMaxHeight()
+            .graphicsLayer {
+                alpha = rise
+                translationY = 6.dp.toPx() * (1f - rise)
             }
-            val rise = if (fromOverview) progress(t, WelcomeSchedule.overviewLanding(i), 0.4) else 1f
-            val ink by animateColorAsState(
-                when (state) {
-                    StepState.UPCOMING -> MaterialTheme.colorScheme.onSurfaceVariant
-                    StepState.CURRENT -> primary
-                    StepState.DONE -> MaterialTheme.colorScheme.onSurface
-                },
-                ease(500),
-                label = "step-ink",
-            )
-            val dot by animateColorAsState(
-                if (state == StepState.UPCOMING) greys.gray5 else primary,
-                ease(500),
-                label = "step-dot",
-            )
-            val label = stringResource(labels[i])
-            val fill = if (state == StepState.UPCOMING) 0f else schedule.fill(step, t).toFloat().coerceIn(0f, 1f)
-            Column(
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
+            .clearAndSetSemantics { contentDescription = "$label. $playHint" },
+    ) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            StepBadge(number = number, state = state, color = dot)
+            // Balanced breaks: a label that needs two lines splits evenly
+            // ("AI 分析／與摘要") instead of orphaning its last character.
+            Text(label, style = mini(12, FontWeight.Medium).copy(lineBreak = LineBreak.Heading), color = ink, maxLines = 2)
+        }
+        Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(greys.gray5),
+        ) {
+            Box(
                 Modifier
-                    .weight(1f)
+                    .fillMaxWidth(fill)
                     .fillMaxHeight()
-                    .graphicsLayer {
-                        alpha = rise
-                        translationY = 6.dp.toPx() * (1f - rise)
-                    }
-                    .clickable(enabled = onPlay != null) { onPlay?.invoke(step) }
-                    .clearAndSetSemantics { contentDescription = "$label. $playHint" },
-            ) {
-                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(
-                        Modifier
-                            .size(15.dp)
-                            .background(dot, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (state == StepState.DONE) {
-                            Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(9.dp))
-                        } else {
-                            Text(
-                                "${i + 1}",
-                                style = mini(9, FontWeight.SemiBold, tabular = true),
-                                color = if (state == StepState.UPCOMING) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
-                            )
-                        }
-                    }
-                    // Balanced breaks: a label that needs two lines splits evenly
-                    // ("AI 分析／與摘要") instead of orphaning its last character.
-                    Text(label, style = mini(12, FontWeight.Medium).copy(lineBreak = LineBreak.Heading), color = ink, maxLines = 2)
-                }
-                Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(greys.gray5),
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(fill)
-                            .fillMaxHeight()
-                            .background(primary, CircleShape),
-                    )
-                }
-            }
+                    .background(primary, CircleShape),
+            )
+        }
+    }
+}
+
+/** A step's dot: its number, or a check once the step is done. */
+@Composable
+private fun StepBadge(number: Int, state: StepState, color: Color) {
+    Box(
+        Modifier
+            .size(15.dp)
+            .background(color, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (state == StepState.DONE) {
+            Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(9.dp))
+        } else {
+            Text(
+                "$number",
+                style = mini(9, FontWeight.SemiBold, tabular = true),
+                color = if (state == StepState.UPCOMING) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
+            )
         }
     }
 }
@@ -657,35 +698,37 @@ private fun LibraryChip(
     flashing: Boolean = false,
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val wash by animateFloatAsState(
-        if (lit) (if (flashing) 0.22f else 0.1f) else 0f,
-        ease(500),
-        label = "chip-wash",
-    )
-    val ink = if (selected || lit) primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val wash by animateFloatAsState(chipWash(lit, flashing), ease(500), label = "chip-wash")
+    val emphasized = selected || lit
+    val ink = if (emphasized) primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val weight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal
+    val inset = if (lit) PaddingValues(horizontal = 6.dp, vertical = 3.dp) else PaddingValues(0.dp)
+    val underline = if (selected) primary else Color.Transparent
     Column(modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             Modifier
                 .background(primary.copy(alpha = wash), CircleShape)
-                .padding(horizontal = if (lit) 6.dp else 0.dp, vertical = if (lit) 3.dp else 0.dp),
+                .padding(inset),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             if (lit) Icon(LibraryIcons.Folder, null, tint = ink, modifier = Modifier.size(10.dp))
-            Text(
-                label,
-                style = mini(11, if (selected || lit) FontWeight.SemiBold else FontWeight.Normal),
-                color = ink,
-                maxLines = 1,
-            )
+            Text(label, style = mini(11, weight), color = ink, maxLines = 1)
         }
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(if (selected) primary else Color.Transparent),
+                .background(underline),
         )
     }
+}
+
+/** A chip's wash: none unless lit, stronger while it flashes. */
+private fun chipWash(lit: Boolean, flashing: Boolean): Float = when {
+    !lit -> 0f
+    flashing -> 0.22f
+    else -> 0.1f
 }
 
 /** The new recording as the library lists it: LIVE, its title, a line. */

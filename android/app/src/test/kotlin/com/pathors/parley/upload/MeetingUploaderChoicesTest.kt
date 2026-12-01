@@ -13,6 +13,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** A pending upload's manifest as written before the choice flags, the agenda or the meeting context existed. */
+private const val LEGACY_MANIFEST = """{"id":"rec-1","title":"Meeting","startedAtMs":1,"durationMs":2.0}"""
+
 /**
  * The name and folder chosen on the record screen ride the upload, so the
  * filing pass never proposes over a typed name or second-guesses a picked
@@ -48,7 +51,7 @@ class MeetingUploaderChoicesTest {
 
     @Test
     fun `a manifest written before the flags existed reads as neither`() {
-        val old = """{"id":"rec-1","title":"Meeting","startedAtMs":1,"durationMs":2.0}"""
+        val old = LEGACY_MANIFEST
         val decoded = CloudJson.decodeFromString(PendingUpload.serializer(), old)
         assertFalse(decoded.namedByUser)
         assertFalse(decoded.filedByUser)
@@ -80,7 +83,7 @@ class MeetingUploaderChoicesTest {
             pending(named = true, filed = true).copy(meetingContext = "Renewal with Acme."),
         )
         assertEquals("Renewal with Acme.", CloudJson.decodeFromString(PendingUpload.serializer(), written).meetingContext)
-        val old = """{"id":"rec-1","title":"Meeting","startedAtMs":1,"durationMs":2.0}"""
+        val old = LEGACY_MANIFEST
         assertEquals("", CloudJson.decodeFromString(PendingUpload.serializer(), old).meetingContext)
     }
 
@@ -124,7 +127,7 @@ class MeetingUploaderChoicesTest {
             pending(named = true, filed = true).copy(agenda = ticked),
         )
         assertEquals(ticked, CloudJson.decodeFromString(PendingUpload.serializer(), written).agenda)
-        val old = """{"id":"rec-1","title":"Meeting","startedAtMs":1,"durationMs":2.0}"""
+        val old = LEGACY_MANIFEST
         assertTrue(CloudJson.decodeFromString(PendingUpload.serializer(), old).agenda.isEmpty())
     }
 }

@@ -55,9 +55,10 @@ function ChartContainer({
 }) {
   const uniqueId = React.useId()
   const chartId = `chart-${id ?? uniqueId.replace(/:/g, "")}`
+  const contextValue = React.useMemo(() => ({ config }), [config])
 
   return (
-    <ChartContext.Provider value={{ config }}>
+    <ChartContext.Provider value={contextValue}>
       <div
         data-slot="chart"
         data-chart={chartId}
@@ -192,7 +193,7 @@ function ChartTooltipContent({
         className
       )}
     >
-      {!nestLabel ? tooltipLabel : null}
+      {nestLabel ? null : tooltipLabel}
       <div className="grid gap-1.5">
         {payload
           .filter((item) => item.type !== "none")
@@ -203,7 +204,7 @@ function ChartTooltipContent({
 
             return (
               <div
-                key={index}
+                key={seriesKey(item.dataKey, item.name)}
                 className={cn(
                   "flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
                   indicator === "dot" && "items-center"
@@ -295,13 +296,13 @@ function ChartLegendContent({
     >
       {payload
         .filter((item) => item.type !== "none")
-        .map((item, index) => {
+        .map((item) => {
           const key = `${nameKey ?? item.dataKey ?? "value"}`
           const itemConfig = getPayloadConfigFromPayload(config, item, key)
 
           return (
             <div
-              key={index}
+              key={seriesKey(item.dataKey, item.value)}
               className={cn(
                 "flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground"
               )}
@@ -322,6 +323,12 @@ function ChartLegendContent({
         })}
     </div>
   )
+}
+
+/** A React key for one tooltip / legend entry: its series (dataKey) plus its
+ *  name, which tells apart entries sharing a dataKey (e.g. pie slices). */
+function seriesKey(dataKey: unknown, name: unknown): string {
+  return `${String(dataKey)}:${String(name)}`
 }
 
 function getPayloadConfigFromPayload(

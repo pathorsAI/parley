@@ -12,6 +12,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val MEETINGS_LINE = "主要用 Parley 整理客戶會議"
+
 /** Onboarding's microphone check — iOS `MicIntroTests`, case for case. */
 class MicIntroTest {
 
@@ -110,9 +112,9 @@ class MicIntroTest {
     @Test
     fun `append keeps what is there and skips lines it has`() {
         val before = "• 我是設計師\n\n常和東森談外撥  \n"
-        val out = MicIntro.append(listOf("我是設計師", "主要用 Parley 整理客戶會議"), to = before)
+        val out = MicIntro.append(listOf("我是設計師", MEETINGS_LINE), to = before)
         assertEquals("• 我是設計師\n\n常和東森談外撥\n主要用 Parley 整理客戶會議", out.text)
-        assertEquals(listOf("主要用 Parley 整理客戶會議"), out.lines)
+        assertEquals(listOf(MEETINGS_LINE), out.lines)
         assertEquals("a", MicIntro.append(listOf("a"), to = "").text)
         assertEquals("nothing new, nothing changed", emptyList<String>(), MicIntro.append(listOf("- a"), to = "a").lines)
     }
@@ -120,7 +122,7 @@ class MicIntroTest {
     @Test
     fun `remove takes out only those lines`() {
         val bg = "• 我是設計師\n\n常和東森談外撥\n主要用 Parley 整理客戶會議"
-        assertEquals("• 我是設計師\n\n常和東森談外撥", MicIntro.remove(listOf("主要用 Parley 整理客戶會議"), from = bg))
+        assertEquals("• 我是設計師\n\n常和東森談外撥", MicIntro.remove(listOf(MEETINGS_LINE), from = bg))
         assertEquals(bg, MicIntro.remove(emptyList(), from = bg))
     }
 
@@ -155,27 +157,15 @@ class MicIntroTest {
     }
 
     @Test
-    fun `the request carries the desktop prompt and language`() {
-        val body = Json.parseToJsonElement(MicIntro.requestJson("我是小明", chinese = true)).jsonObject
-        assertEquals(FilingPrompt.MODEL, body["model"]?.jsonPrimitive?.content)
-        assertEquals("400", body["max_tokens"]?.jsonPrimitive?.content)
-        val messages = body["messages"]!!.jsonArray.map { it.jsonObject }
-        assertEquals("system", messages[0]["role"]?.jsonPrimitive?.content)
-        val system = messages[0]["content"]!!.jsonPrimitive.content
-        assertTrue(system.startsWith("The user introduced themself out loud"))
-        assertTrue(system.contains("Traditional Chinese (繁體中文)"))
-        assertTrue(system.contains("Use the schema's property names EXACTLY"))
-        assertEquals("TRANSCRIPT:\n我是小明", messages[1]["content"]?.jsonPrimitive?.content)
-
-        val english = MicIntro.request(transcript = "x", chinese = false)
-        assertTrue(english.messages[0].content.contains("in English"))
+    fun `the summary is the cloud's summarize_intro task in the UI language`() {
+        assertEquals(AiTask.summarizeIntro(FilingLanguage.ZH_TW), MicIntro.task(chinese = true))
+        assertEquals(mapOf("language" to "en"), MicIntro.task(chinese = false).params)
+        assertEquals(CloudChat.Feature.MEETING, MicIntro.task(chinese = true).feature)
     }
 
     @Test
-    fun `the request body has exactly the fields the cloud expects`() {
-        val body = Json.parseToJsonElement(MicIntro.requestJson("x", chinese = false)) as JsonObject
-        assertEquals(setOf("model", "temperature", "max_tokens", "messages"), body.keys)
-        assertEquals(2, (body["messages"] as JsonArray).size)
-        assertEquals("0.2", (body["temperature"] as JsonPrimitive).content)
+    fun `the user message is the desktop's`() {
+        assertEquals("TRANSCRIPT:\n我是小明", MicIntro.userMessage("  我是小明 "))
     }
 }
+

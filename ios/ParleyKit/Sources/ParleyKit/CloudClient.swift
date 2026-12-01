@@ -7,6 +7,15 @@ public struct CloudError: Error, Equatable {
     public var retryAfter: TimeInterval?
     public var isAuthExpired: Bool { status == 401 }
 
+    /// The machine-readable reason in a `{"error": "<code>"}` body, when the
+    /// body is one — `task_daily_limit`, `unknown_task` — and `nil` otherwise.
+    public var code: String? {
+        guard let data = message.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return obj["error"] as? String
+    }
+
     public init(status: Int, message: String, retryAfter: TimeInterval? = nil) {
         self.status = status
         self.message = message
@@ -320,9 +329,41 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
     /// Rename a personal folder (`PATCH /folders/:id`). The server trims the
     /// name and answers `{ ok: true }`, so there is nothing to read back.
     public func renameFolder(id: String, name: String) async throws {
-        let body = try JSONSerialization.data(withJSONObject: ["name": name])
+        try await updateFolder(id: id, name: name)
+    }
+
+    /// What a folder update does to the folder's note: leave it, set it, or
+    /// clear it. Three states because the wire has three — the key omitted,
+    /// a string, or JSON null.
+    public enum FolderNoteUpdate: Equatable, Sendable {
+        case unchanged
+        case set(String)
+        case clear
+    }
+
+    /// Update a personal folder (`PATCH /folders/:id`): its name, its note, or
+    /// both in one request. A nil name and an `.unchanged` note leave that field
+    /// alone. The server trims both and caps the note at
+    /// `FilingPrompt.maxFolderNoteCharacters` code points.
+    public func updateFolder(
+        id: String, name: String? = nil, note: FolderNoteUpdate = .unchanged
+    ) async throws {
+        let body = try Self.folderUpdateBody(name: name, note: note)
         _ = try await request(
             "folders/\(id)", method: "PATCH", body: body, contentType: "application/json")
+    }
+
+    /// The PATCH body for `updateFolder`, separated out so the tri-state note
+    /// can be pinned by a test without a server.
+    static func folderUpdateBody(name: String?, note: FolderNoteUpdate) throws -> Data {
+        var payload: [String: Any] = [:]
+        if let name { payload["name"] = name }
+        switch note {
+        case .unchanged: break
+        case .set(let value): payload["note"] = value
+        case .clear: payload["note"] = NSNull()
+        }
+        return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     }
 
     /// Delete a personal folder (`DELETE /folders/:id`). The server re-homes the
@@ -466,22 +507,30 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
 
     // MARK: chat
 
-    /// `POST v1/chat/completions` with a JSON body, handing back the raw
-    /// response body: the OpenAI-compatible endpoint the dictation polish and
-    /// filing passes use, which own their request/response shapes (`CloudChat`).
-    /// Tagged with the feature the call bills to (`X-Parley-Feature`). Same
+    /// `POST v1/ai/<task>/chat/completions` — one hosted AI task, with `input`
+    /// as its user message — handing back the raw chat-completion body, which
+    /// the caller reads (`CloudChat.content`). The server builds the prompt
+    /// from the task; see `AiTask`. Tagged with the feature the task bills to
+    /// (`X-Parley-Feature`), and, like every call, with `X-Parley-Client`. Same
     /// auth header and same 2xx-or-`CloudError` discipline as every call above.
     ///
     /// Every chat call in the process goes through one `ConcurrencyGate` (two
     /// at a time) and `ChatRetryPolicy` (429 honours `Retry-After`, 502 gets a
     /// couple of short retries), so a run of passes after a long meeting
     /// queues instead of hitting the provider's rate limit all at once.
-    func chatCompletion(_ body: Data, feature: CloudChat.Feature) async throws -> Data {
-        try await CloudChat.gate.withSlot {
+    ///
+    /// The task API's own refusals — 404 `unknown_task`, 410
+    /// `task_version_retired`, 400 `invalid_task_params`, 413
+    /// `payload_too_large`, 429 `task_daily_limit` — arrive as an ordinary
+    /// `CloudError` (`code` names which), and every caller already reads a
+    /// throw as "keep what the user has".
+    func chatCompletion(_ task: AiTask, input: String) async throws -> Data {
+        let body = try JSONEncoder().encode(CloudChat.Request(task: task, input: input))
+        return try await CloudChat.gate.withSlot {
             try await CloudChat.retryPolicy.run {
                 try await self.request(
-                    CloudChat.path, method: "POST", body: body, contentType: "application/json",
-                    headers: [CloudChat.featureHeader: feature.rawValue])
+                    task.path, method: "POST", body: body, contentType: "application/json",
+                    headers: [CloudChat.featureHeader: task.feature.rawValue])
             }
         }
     }

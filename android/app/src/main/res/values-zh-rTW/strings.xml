@@ -277,15 +277,10 @@
     <string name="batch_error_http_code">雲端轉錄失敗（HTTP %1$d）：%2$s</string>
 
     <!-- Audio on this phone -->
-    <string name="account_audio_title">這支手機上的音檔</string>
     <string name="account_keep_audio">保留音檔在手機上</string>
     <string name="account_keep_audio_detail">在這裡錄的會議，音檔會留在裝置上，不用重新下載就能播放。</string>
     <!-- Chinese has no singular/plural distinction: one "other" form is the whole set. -->
-    <plurals name="account_audio_stored">
-        <item quantity="other">%1$d 筆錄音・%2$s</item>
-    </plurals>
-    <string name="account_audio_none">這支手機沒有存任何音檔。</string>
-    <string name="account_audio_remove_all">刪除已存的音檔</string>
+    <string name="account_audio_remove_all">全部移除</string>
     <string name="account_audio_remove_confirm_title">要移除手機上保留的音檔嗎？</string>
     <string name="account_audio_remove_confirm_body">錄音本身仍在雲端，音檔隨時可以再下載。</string>
     <string name="account_audio_remove_confirm_action">全部移除</string>
@@ -303,15 +298,11 @@
     </plurals>
     <string name="account_sync_done">所有錄音都已同步</string>
     <string name="account_sync_retry">立即重試同步</string>
-    <string name="account_sync_detail">網路中斷、伺服器暫時無回應或額度不足時，手機會保留完成的錄音，直到同步成功。</string>
 
     <!-- Language -->
     <string name="account_language">語言</string>
-    <string name="account_language_change">變更</string>
-    <string name="account_language_detail">Parley 支援英文與繁體中文，預設跟隨手機的語言。只想改 Parley 的話，到系統設定裡調整。</string>
 
     <!-- Feedback & diagnostics (shared copy with iOS — spec §6) -->
-    <string name="feedback_section_title">回饋與診斷</string>
     <string name="feedback_report_problem">回報問題</string>
     <string name="feedback_auto_crash">自動傳送當機報告</string>
     <string name="feedback_auto_crash_footnote">只傳 App 版本、裝置型號與當機位置，不含錄音或逐字稿。</string>
@@ -350,9 +341,6 @@
     <string name="feedback_screenshot_offer_action">回報</string>
 
     <!-- About -->
-    <string name="account_about_title">關於</string>
-    <string name="account_version">版本 %1$s（%2$d）</string>
-    <string name="account_about_detail">即時教練與深度分析以桌面版為主；手機負責面對面會議的錄音、轉錄與閱讀。在 Mac 上還能讓 Claude Code 透過 MCP 直接讀整個錄音資料庫。</string>
     <string name="link_desktop">Parley 桌面版</string>
     <string name="link_privacy_policy">隱私權政策</string>
 
@@ -495,6 +483,8 @@
     <string name="library_folder_new">新資料夾</string>
     <string name="library_folder_rename_title">重新命名資料夾</string>
     <string name="library_folder_name_hint">資料夾名稱</string>
+    <string name="library_folder_note_label">說明</string>
+    <string name="library_folder_note_hint">這個資料夾放什麼，例如：看影集練英文</string>
     <string name="library_folder_create">建立</string>
     <string name="library_folder_save">儲存</string>
     <string name="library_folder_delete_title">刪除「%1$s」？</string>
@@ -529,8 +519,6 @@
     <string name="account_save_location_title">預設儲存位置</string>
     <string name="account_save_location_personal_folder">個人 · %1$s</string>
     <string name="account_save_location_org">組織</string>
-    <string name="account_save_location_change">變更</string>
-    <string name="account_save_location_footer">選擇組織時，錄音仍會保存在個人空間，並自動分享一份到該組織——與桌面版行為一致。</string>
 
     <!-- Filing suggestion (iOS FilingSuggestionCard) -->
     <string name="filing_heading">建議</string>
@@ -629,9 +617,8 @@
     <string name="delivery_talk_high">偏高</string>
     <string name="delivery_talk_balanced">均衡</string>
     <string name="delivery_talk_low">偏少</string>
-    <string name="account_analysis_title">分析</string>
     <string name="account_auto_study">自動分析錄音</string>
-    <string name="account_auto_study_footnote">開啟時，打開還沒分析過的錄音會用 Parley AI 產生時間軸、後續行動、重點與評分（會使用額度）。關閉後，仍可從錄音的分析選單點「重新產生」單獨分析。</string>
+    <string name="account_auto_study_footnote">打開還沒分析的錄音時，自動產生重點、後續行動和評分（會使用額度）。</string>
 
     <!-- Voice typing: the keyboard as the system lists it -->
     <string name="ime_label">Parley 語音輸入</string>
@@ -698,20 +685,18 @@
 
     <!-- Personal dictionary (iOS PersonalDictionaryView) -->
     <string name="dictionary_title">個人詞庫</string>
-    <string name="dictionary_account_detail">轉錄時 Parley 會優先辨識的名字、行話與更正，並和你的帳號同步。</string>
-    <string name="dictionary_account_open">開啟</string>
-    <string name="dictionary_corrections_header">學到的更正</string>
-    <string name="dictionary_corrections_footer">聽成什麼、應該是什麼——在這裡加的，或在你其他裝置上學到的。轉錄時 Parley 會優先辨識正確的詞。</string>
-    <string name="dictionary_corrections_empty">還沒學到任何東西。</string>
+    <string name="dictionary_corrections_header">自動修正</string>
+    <string name="dictionary_corrections_footer">同一個字改過兩次，之後會自動改好。點 ⋮ 可編輯或刪除。</string>
+    <string name="dictionary_corrections_empty">目前沒有</string>
     <string name="dictionary_learning">學習中</string>
-    <string name="dictionary_add_correction">新增更正</string>
-    <string name="dictionary_terms_header">你的詞</string>
-    <string name="dictionary_terms_footer">名字、行話，還有任何你常講的詞。轉錄時 Parley 會優先辨識這些詞，並照你的寫法來寫。</string>
+    <string name="dictionary_add_correction">新增修正</string>
+    <string name="dictionary_terms_header">常用詞</string>
+    <string name="dictionary_terms_footer">人名、專有名詞，轉錄時會照你的寫法。</string>
     <string name="dictionary_add_term_hint">加入名字或術語</string>
     <string name="dictionary_add">加入</string>
     <string name="dictionary_clear">清空詞庫</string>
     <string name="dictionary_clear_title">要清空個人詞庫嗎？</string>
-    <string name="dictionary_clear_message">Parley 會忘掉每一項更正，以及你加入的每一個詞；登入時，你其他裝置上的也會一併清除。</string>
+    <string name="dictionary_clear_message">自動修正和常用詞都會刪除，其他已登入的裝置也會一起清除。</string>
     <string name="dictionary_clear_confirm">全部清空</string>
     <string name="dictionary_sync_syncing">同步中…</string>
     <string name="dictionary_sync_synced">已同步 · %1$s</string>
@@ -724,7 +709,7 @@
     <string name="dictionary_search_hint">搜尋詞庫</string>
     <string name="dictionary_search">搜尋</string>
     <string name="dictionary_no_matches">沒有符合的結果。</string>
-    <string name="dictionary_edit_correction">編輯更正</string>
+    <string name="dictionary_edit_correction">編輯修正</string>
     <string name="dictionary_edit_term">編輯詞</string>
     <string name="dictionary_heard_as">聽成</string>
     <string name="dictionary_should_be">應該是</string>
@@ -833,4 +818,104 @@
     <string name="onboarding_done_body">從範例錄音開始，帶你快速走過歸檔、回放與 AI 分析。</string>
     <string name="onboarding_start_recording">開始錄音</string>
     <string name="onboarding_try_sample">體驗範例</string>
+
+    <!-- The result page (iOS RecordingDetailView since #781): tabs, menu, header, 評分. -->
+    <string name="result_tab_summary">總結</string>
+    <string name="result_tab_actions">後續行動</string>
+    <string name="result_tab_delivery">評分</string>
+    <string name="result_tab_notes">筆記</string>
+    <string name="result_tab_context">會議背景</string>
+    <string name="result_tab_replay">回放</string>
+    <string name="result_tab_more">更多</string>
+    <string name="result_pause">暫停</string>
+    <string name="result_more">更多</string>
+    <string name="result_copied">已複製</string>
+    <string name="result_copy_for_ai">複製給 AI 分析</string>
+    <string name="result_copy_for_ai_caption">逐字稿附分析提示</string>
+    <string name="result_copy_summary">複製總結</string>
+    <string name="result_copy_actions">複製後續行動</string>
+    <string name="result_copy_transcript">複製逐字稿</string>
+    <string name="result_copy_notes">複製筆記</string>
+    <string name="result_copy_background">複製會議背景</string>
+    <string name="result_download">下載</string>
+    <string name="result_downloading">下載中… %1$d%%</string>
+    <string name="result_delete">刪除</string>
+    <string name="result_delete_title">要刪除這段錄音嗎？</string>
+    <string name="result_delete_body">這筆錄音和它的逐字稿、摘要會在所有地方一併刪除，刪除後無法復原。</string>
+    <string name="result_rename">重新命名</string>
+    <string name="result_title">標題</string>
+    <string name="result_rename_speaker">更改講者名稱</string>
+    <string name="result_rename_speaker_body">這位講者的每一句都會換成新名字。</string>
+    <string name="result_rename_speaker_named">更改「%1$s」的名稱</string>
+    <string name="result_save">儲存</string>
+    <string name="result_unassigned">未指定</string>
+    <string name="result_items_count">%1$d 件</string>
+    <string name="result_notes_caption">會議中在浮動視窗記的筆記</string>
+    <string name="result_context_caption">會議前準備的背景，AI 分析時會一起讀</string>
+    <string name="result_play_from">從 %1$s 播放</string>
+    <string name="result_brief_highlights">重點</string>
+    <string name="result_brief_decisions">決議</string>
+    <string name="result_brief_open_questions">待解問題</string>
+    <string name="result_brief_next_agenda">下次會議可以談</string>
+    <string name="result_brief_where_landed">目前進度</string>
+    <string name="result_brief_pain_objections">對方痛點與疑慮</string>
+    <string name="result_brief_unknowns">還不知道的事</string>
+    <string name="result_brief_next_steps">推進下一步</string>
+    <string name="result_brief_outcome">結果</string>
+    <string name="result_brief_fell_short">沒做到的</string>
+    <string name="result_brief_improve">可以更好</string>
+    <string name="result_brief_key_moments">關鍵時刻</string>
+    <string name="result_filing_change">變更</string>
+    <string name="result_filing_not_filed">還沒歸檔</string>
+    <string name="result_filing_move">放進資料夾</string>
+    <string name="result_filing_file_under">建議放進</string>
+    <string name="result_filing_choose">選其他資料夾…</string>
+    <string name="result_filing_not_now">先不歸檔</string>
+    <string name="result_filing_new_folder">新增「%1$s」</string>
+    <string name="delivery_kpi_pace">平均語速</string>
+    <string name="delivery_kpi_pace_from_text">由逐字稿計算</string>
+    <string name="delivery_kpi_fillers">口頭禪與贅字</string>
+    <string name="delivery_kpi_pauses">停頓</string>
+    <string name="delivery_kpi_per_min">每分鐘 %1$s 次</string>
+    <string name="delivery_kpi_avg_sec">平均 %1$s 秒</string>
+    <string name="delivery_group_pace">語速與停頓</string>
+    <string name="delivery_group_pace_desc">說得多快、在哪裡停、停多久</string>
+    <string name="delivery_group_habits">語言習慣</string>
+    <string name="delivery_group_habits_desc">口頭禪、贅字，以及最常出現的詞</string>
+    <string name="delivery_group_tone">語氣與整體表達</string>
+    <string name="delivery_group_tone_desc">AI 從逐字稿讀出的語氣與整體印象</string>
+    <string name="delivery_chart_pace">整場語速變化（字/分）</string>
+    <string name="delivery_chart_pace_avg">平均 %1$s</string>
+    <string name="delivery_chart_pace_fastest">最快 %1$s</string>
+    <string name="delivery_chart_pace_slowest">最慢 %1$s</string>
+    <string name="delivery_chart_pauses">停頓分布（線越高停越久）</string>
+    <string name="delivery_chart_pauses_longest">最長一次 %1$s 秒</string>
+    <string name="delivery_chart_fillers">最常出現的口頭禪</string>
+    <string name="delivery_chart_fillers_none">這場沒有抓到口頭禪或贅字。</string>
+    <string name="delivery_chart_fillers_ai">AI 判讀：%1$s</string>
+    <string name="delivery_chart_repeats">重複的詞</string>
+    <string name="delivery_chart_repeats_none">這場沒有連續重複的詞。</string>
+    <string name="delivery_speaker_aria">要看哪一位講者</string>
+    <string name="delivery_speaker_mark_me">標記為我</string>
+    <string name="delivery_speaker_me">我</string>
+    <string name="delivery_speaker_unmark">取消標記</string>
+    <string name="delivery_tone_desktop">語氣分析會在電腦版分析這場會議後出現。</string>
+    <string name="delivery_tone_others">語氣分析只判讀你自己的發言。</string>
+    <!-- Settings (iOS #788): the sheet's title and its groups -->
+    <string name="settings_title">設定</string>
+    <string name="settings_group_recordings">錄音</string>
+    <string name="settings_group_general">一般</string>
+    <string name="settings_group_support">支援</string>
+    <string name="settings_connect_ai">連接 AI</string>
+    <string name="connect_ai_add_to_claude">在 Claude 中連接</string>
+    <string name="connect_ai_mcp_header">其他 AI：MCP server 網址</string>
+    <string name="account_orgs_title">組織</string>
+    <plurals name="account_org_count">
+        <item quantity="other">%1$d 個組織</item>
+    </plurals>
+    <string name="account_audio_downloaded">已下載的音檔 · %1$s</string>
+    <string name="account_sync_caption">錄音會留在手機上，直到同步完成。</string>
+    <string name="account_sync_retry_short">重試</string>
+    <string name="account_version_label">版本</string>
+    <string name="account_version_value">%1$s（%2$d）</string>
 </resources>

@@ -26,6 +26,42 @@ final class ChatThrottleTests: XCTestCase {
         XCTAssertNil(policy.delay(after: error, retry: 3, jitter: 0), "bounded")
     }
 
+    /// A used-up daily task budget is not the provider's per-minute limit: no
+    /// short wait lifts it, so it surfaces at once, whatever `Retry-After` says.
+    func testTheDailyTaskLimitIsNeverRetried() {
+        let daily = CloudError(status: 429, message: #"{"error":"task_daily_limit"}"#, retryAfter: 5)
+        XCTAssertEqual(daily.code, "task_daily_limit")
+        XCTAssertNil(policy.delay(after: daily, retry: 0, jitter: 0))
+        let other = CloudError(status: 429, message: #"{"error":"rate_limited"}"#, retryAfter: 5)
+        XCTAssertEqual(policy.delay(after: other, retry: 0, jitter: 0), 5, "only that code")
+    }
+
+    func testTheErrorCodeIsReadFromAJSONBodyOnly() {
+        XCTAssertEqual(CloudError(status: 404, message: #"{"error":"unknown_task"}"#).code, "unknown_task")
+        XCTAssertNil(CloudError(status: 500, message: "boom").code)
+        XCTAssertNil(CloudError(status: 500, message: #"{"error":{"message":"x"}}"#).code)
+        XCTAssertNil(CloudError(status: 500, message: "").code)
+    }
+
+    func testRunGivesUpOnTheDailyTaskLimitAtOnce() async {
+        let attempts = Counter()
+        do {
+            _ = try await policy.run(
+                jitter: { 0 }, sleep: { _ in XCTFail("must not wait") },
+                { () async throws -> String in
+                    _ = await attempts.next()
+                    throw CloudError(status: 429, message: #"{"error":"task_daily_limit"}"#)
+                })
+            XCTFail("must rethrow")
+        } catch let error as CloudError {
+            XCTAssertEqual(error.code, "task_daily_limit")
+        } catch {
+            XCTFail("unexpected \(error)")
+        }
+        let total = await attempts.count
+        XCTAssertEqual(total, 1)
+    }
+
     func testRetryAfterIsCapped() {
         let error = CloudError(status: 429, message: "", retryAfter: 600)
         XCTAssertEqual(policy.delay(after: error, retry: 0, jitter: 0), 30)

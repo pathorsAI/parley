@@ -249,7 +249,7 @@ export function appendBackground(
   const have = new Set(cleanLines(backgroundLines(background)));
   const fresh = cleanLines(add).filter((l) => !have.has(l));
   if (fresh.length === 0) return { text: background, added: 0, lines: [] };
-  const base = background.replace(/\s+$/u, "");
+  const base = background.trimEnd();
   return { text: (base ? `${base}\n` : "") + fresh.join("\n"), added: fresh.length, lines: fresh };
 }
 
@@ -264,7 +264,7 @@ export function removeBackgroundLines(background: string, lines: readonly string
       return !line || !drop.has(line);
     })
     .join("\n")
-    .replace(/\s+$/u, "");
+    .trimEnd();
 }
 
 // ── 語境庫's 重新讀取 ───────────────────────────────────────────────────────

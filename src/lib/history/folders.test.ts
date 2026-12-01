@@ -19,6 +19,7 @@ import {
   mirrorCloudFolders,
   renameLocalFolder,
   setLocalFolderArchived,
+  setLocalFolderNote,
   setLocalFolderPinned,
   writeLocalFolders,
   type Folder,
@@ -244,5 +245,40 @@ describe("the cloud mirror-down cannot unpin", () => {
     mirrorCloudFolders([{ id: f.id, name: "台數科", createdAt: f.createdAt }], since);
 
     expect(isPinned(byName("台數科"))).toBe(true);
+  });
+});
+
+describe("a folder's note", () => {
+  it("is trimmed, capped and cleared when blank", () => {
+    const f = createLocalFolder("英文練習");
+    setLocalFolderNote(f.id, "  看影集練英文  ");
+    expect(byName("英文練習").note).toBe("看影集練英文");
+    setLocalFolderNote(f.id, "字".repeat(250));
+    expect(Array.from(byName("英文練習").note ?? "")).toHaveLength(200);
+    setLocalFolderNote(f.id, "   ");
+    expect("note" in byName("英文練習")).toBe(false);
+  });
+
+  it("survives archiving, restoring and pinning", () => {
+    const f = createLocalFolder("英文練習");
+    setLocalFolderNote(f.id, "看影集練英文");
+    setLocalFolderPinned(f.id, true);
+    setLocalFolderArchived(f.id, true);
+    setLocalFolderArchived(f.id, false);
+    expect(byName("英文練習").note).toBe("看影集練英文");
+  });
+
+  it("is kept when the cloud says nothing about it, and follows the cloud when it does", () => {
+    const f = createLocalFolder("英文練習");
+    setLocalFolderNote(f.id, "看影集練英文");
+    const row = { id: f.id, name: "英文練習", createdAt: f.createdAt };
+    // A server that predates notes sends no field: the local note stands.
+    writeLocalFolders([row]);
+    expect(byName("英文練習").note).toBe("看影集練英文");
+    writeLocalFolders([{ ...row, note: "美劇" }]);
+    expect(byName("英文練習").note).toBe("美劇");
+    // null is the cloud clearing it.
+    writeLocalFolders([{ ...row, note: null }]);
+    expect("note" in byName("英文練習")).toBe(false);
   });
 });

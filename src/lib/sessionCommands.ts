@@ -7,6 +7,7 @@ import { log } from "./log";
 import type { ActionItem, EvalDef, TimelineEvent } from "./types";
 import type { MeetingDraft } from "./store/prep";
 import { playbookFromLists } from "./meeting/playbook";
+import { usedDraft } from "./meeting/usedDrafts";
 import * as ipc from "./ipc/commands";
 import { SESSION_COMMANDS_EVENT, listenEvent, type UnlistenFn } from "./ipc/events";
 
@@ -741,12 +742,27 @@ async function rpcCreateMeetingDraft(a: RpcArgs): Promise<unknown> {
   return draftForMcp(draft);
 }
 
-/** The saved draft `id` names, or an error that says where ids come from. */
+/** Why there is no saved draft `id`: its meeting was recorded (and which
+ *  recording that is), or this device has no such draft. */
+function missingDraftError(id: string): Error {
+  const used = usedDraft(id);
+  if (used) {
+    return new Error(
+      `meeting draft ${id} is no longer in the list: its meeting was recorded and saved at ${new Date(used.usedAt).toISOString()} ` +
+        `as recording ${used.recordingId}, which closes the draft. Its preparation is in that recording (get_recording); create a new draft for a follow-up.`,
+    );
+  }
+  return new Error(
+    `no meeting draft with id ${id} — it was deleted, recorded on another device, or never existed. list_meeting_drafts shows the current drafts.`,
+  );
+}
+
+/** The saved draft `id` names, or an error that says what became of it. */
 function draftById(id: unknown): MeetingDraft {
   const key = asNonEmptyString(id);
   if (!key) throw new Error("id is required");
   const draft = useStore.getState().drafts.find((d) => d.id === key);
-  if (!draft) throw new Error(`no meeting draft with id ${key} — get ids from list_meeting_drafts`);
+  if (!draft) throw missingDraftError(key);
   return draft;
 }
 
@@ -815,7 +831,7 @@ async function rpcUpdateMeetingDraft(a: RpcArgs): Promise<unknown> {
     ...(typeof a.context === "string" ? { meetingContext: a.context.trim() } : {}),
     ...("folderId" in a ? { meetingFolderId: asNonEmptyString(a.folderId) ?? null } : {}),
   });
-  if (!updated) throw new Error(`no meeting draft with id ${d.id} — get ids from list_meeting_drafts`);
+  if (!updated) throw missingDraftError(d.id);
   return draftForMcp(updated);
 }
 

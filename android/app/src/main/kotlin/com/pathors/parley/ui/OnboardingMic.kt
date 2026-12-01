@@ -442,19 +442,7 @@ class MicCheckModel(private val context: Context, private val container: AppCont
             phase = Phase.Failed(Failure.SIGNED_OUT)
             return
         }
-        // The product's name first among the recognition terms: the check has
-        // the user say it (the desktop's `withProductName`).
-        val vocabulary = listOf(MicIntro.PRODUCT_NAME) +
-            container.lexicon.recognitionTerms().filter { it != MicIntro.PRODUCT_NAME }
-        val client = SttRelayClient(
-            SttRelayClient.Options(
-                bearerToken = token,
-                feature = SttRelayClient.Feature.VOICE_TYPING,
-                languageHints = listOf("zh", "en"),
-                diarization = false,
-                hintTerms = vocabulary,
-            ),
-        )
+        val client = relayClient(token)
         val capture = MicCapture(context)
         relay = client
         mic = capture
@@ -467,21 +455,7 @@ class MicCheckModel(private val context: Context, private val container: AppCont
             return
         }
         val meter = scope.launch { capture.level.collect { push(it) } }
-        val feed = scope.launch(Dispatchers.Default) {
-            try {
-                capture.start().collect { client.enqueuePcm(it) }
-            } catch (e: MicCaptureException) {
-                withContext(Dispatchers.Main.immediate) {
-                    if (run == generation && phase == Phase.Listening) {
-                        cancel()
-                        phase = Phase.Failed(
-                            if (e is MicCaptureException.PermissionDenied) Failure.PERMISSION else Failure.TRANSCRIPTION,
-                            e.message,
-                        )
-                    }
-                }
-            }
-        }
+        val feed = scope.launch(Dispatchers.Default) { streamMicrophone(capture, client, run) }
         jobs = listOf(events, meter, feed)
         refreshInput()
         // A self-introduction takes seconds; the check ends here so the
@@ -490,6 +464,42 @@ class MicCheckModel(private val context: Context, private val container: AppCont
             delay(MAX_DURATION_MS)
             if (generation == run) stop()
         }
+    }
+
+    /** The voice-typing relay the check listens through, signed in with [token]. */
+    private fun relayClient(token: String): SttRelayClient {
+        // The product's name first among the recognition terms: the check has
+        // the user say it (the desktop's `withProductName`).
+        val vocabulary = listOf(MicIntro.PRODUCT_NAME) +
+            container.lexicon.recognitionTerms().filter { it != MicIntro.PRODUCT_NAME }
+        return SttRelayClient(
+            SttRelayClient.Options(
+                bearerToken = token,
+                feature = SttRelayClient.Feature.VOICE_TYPING,
+                languageHints = listOf("zh", "en"),
+                diarization = false,
+                hintTerms = vocabulary,
+            ),
+        )
+    }
+
+    /** The microphone into the relay, until it stops; a capture that fails ends run [run]. */
+    private suspend fun streamMicrophone(capture: MicCapture, client: SttRelayClient, run: Int) {
+        try {
+            capture.start().collect { client.enqueuePcm(it) }
+        } catch (e: MicCaptureException) {
+            withContext(Dispatchers.Main.immediate) { captureFailed(e, run) }
+        }
+    }
+
+    /** The microphone failed under run [run]: fail the check, if that run is still listening. */
+    private fun captureFailed(e: MicCaptureException, run: Int) {
+        if (run != generation || phase != Phase.Listening) return
+        cancel()
+        phase = Phase.Failed(
+            if (e is MicCaptureException.PermissionDenied) Failure.PERMISSION else Failure.TRANSCRIPTION,
+            e.message,
+        )
     }
 
     /**
@@ -608,7 +618,7 @@ class MicCheckModel(private val context: Context, private val container: AppCont
 
     /** The hosted model's tidy-up; the sentence itself when there is no answer. */
     private suspend fun summarize(said: String): MicIntro.Summary = try {
-        val response = container.cloud.chatCompletion(MicIntro.requestJson(said, chinese()), CloudChat.Feature.MEETING)
+        val response = container.cloud.chatCompletion(MicIntro.task(chinese()), MicIntro.userMessage(said))
         MicIntro.parse(CloudChat.content(response) ?: "", said) ?: MicIntro.Summary.plain(said)
     } catch (e: CancellationException) {
         throw e

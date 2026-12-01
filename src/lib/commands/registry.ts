@@ -477,6 +477,17 @@ const TABLE = [
     keys: [{ ...MOD, shift: true, key: "m", native: "Shift+CmdOrCtrl+M" }],
     labelKey: "cmd.meeting.toggleMicMute",
   },
+  {
+    id: "meeting.askCoach",
+    group: "meeting",
+    scope: "main",
+    // ⌘J / Ctrl+J: the meeting window's ask box, its quick questions open —
+    // then 1–5 asks one. Bound by MeetingFloatingWindow while a meeting runs.
+    // It fires from the notes too: asking the coach mid-sentence is the point.
+    keys: [{ ...MOD, key: "j" }],
+    labelKey: "cmd.meeting.askCoach",
+    whileTyping: true,
+  },
 
   // ── replay workbench ────────────────────────────────────────────────────
   {

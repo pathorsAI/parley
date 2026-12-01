@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Captions,
-  FileText,
   GripVertical,
+  Lightbulb,
   Loader2,
   Maximize2,
   Mic,
@@ -43,9 +43,15 @@ import { MicChip } from "../MicChip";
 import { TranscriptPanel } from "../TranscriptPanel";
 import { displaySpeakerLabel, labelContextOf } from "../../lib/speakers/labels";
 import { DestinationField } from "../DestinationSheet";
-import { MeetingContextField } from "../MeetingContextField";
 import { useMeetingDestination } from "../useMeetingDestination";
-import { LiveSuggestionFeed, LiveSuggestToggle } from "./LiveSuggestion";
+import {
+  LiveSuggestionFeed,
+  LiveSuggestSwitch,
+  OpeningAgendaBar,
+  useLiveSuggestionCard,
+} from "./LiveSuggestion";
+import { AskBox, AskThread } from "./AskCoach";
+import { useCoachAsk } from "./coachAsk";
 import { NotesEditor } from "./NotesEditor";
 import { LiveBanners } from "./LiveScreen";
 import { useTabShortcuts } from "../../lib/commands/tabs";
@@ -53,7 +59,7 @@ import { listenEvent } from "../../lib/ipc/events";
 import { DEV_SESSION } from "../../lib/cloud/devSession";
 import { TRIAL_MINI_EVENT } from "../../lib/devControl";
 
-type Tab = "notes" | "transcript" | "coach";
+type Tab = "notes" | "transcript" | "coach" | "suggest";
 
 /** 2026/10/30 — the meeting's day, in the frame's numeric form. */
 function meetingDate(ms: number): string {
@@ -181,15 +187,43 @@ function MiniNotes() {
   return <NotesEditor compact />;
 }
 
-/** Left to right, in both layouts. */
+/** Left to right, in both layouts. 建議 only for a meeting from a draft: the
+ *  draft is what live suggestions suggest from. */
 const TAB_ORDER: readonly Tab[] = ["notes", "transcript", "coach"];
+const TAB_ORDER_WITH_DRAFT: readonly Tab[] = [...TAB_ORDER, "suggest"];
 
-const MINI_TABS: { tab: Tab; icon: typeof Captions }[] = [
-  // The full window's order, left to right.
-  { tab: "notes", icon: NotebookPen },
-  { tab: "transcript", icon: Captions },
-  { tab: "coach", icon: Sparkles },
-];
+const TAB_ICONS: Record<Tab, typeof Captions> = {
+  notes: NotebookPen,
+  transcript: Captions,
+  coach: Sparkles,
+  suggest: Lightbulb,
+};
+
+/** The meeting was started from a draft. */
+function useFromDraft(): boolean {
+  return useStore((s) => s.meetingDraftId != null);
+}
+
+/** The meeting's tabs, left to right. */
+function useTabOrder(): readonly Tab[] {
+  return useFromDraft() ? TAB_ORDER_WITH_DRAFT : TAB_ORDER;
+}
+
+/** A suggestion is up while the 建議 tab is not: a dot on the tab says so. */
+function useSuggestDot(tab: Tab): boolean {
+  return useLiveSuggestionCard() != null && tab !== "suggest";
+}
+
+/** The 建議 tab's body: the switch, the agenda's opening items, the list. */
+function SuggestPanel({ compact = false }: Readonly<{ compact?: boolean }>) {
+  return (
+    <>
+      <LiveSuggestSwitch compact={compact} />
+      <OpeningAgendaBar compact={compact} className={compact ? "mx-1.5 mt-1.5" : "mx-3 mt-3"} />
+      <LiveSuggestionFeed compact={compact} />
+    </>
+  );
+}
 
 /**
  * The mini window ("小窗"): the window shrunk to one row — the clock, the
@@ -212,6 +246,8 @@ function MiniWindow({
 }: Readonly<{ tab: Tab; onTab: (tab: Tab) => void; onExpand: () => void; fixed?: boolean }>) {
   const { t } = useI18n();
   useMiniDocking(!fixed);
+  const tabs = useTabOrder();
+  const dot = useSuggestDot(tab);
 
   // Only a change of tab resizes the window: on mount it already has the size
   // the shrink gave it, and resizing then raced the shrink's reading of the
@@ -240,22 +276,28 @@ function MiniWindow({
         <div className="h-full min-w-0 flex-1" />
         <MicMuteButton iconOnly />
         <div role="tablist" aria-label={t("floating.tabsLabel")} className="flex shrink-0 items-center rounded-lg bg-muted/50 p-0.5">
-          {MINI_TABS.map(({ tab: k, icon: Icon }) => (
-            <button
-              key={k}
-              type="button"
-              role="tab"
-              aria-selected={tab === k}
-              aria-label={t(`floating.tabs.${k}`)}
-              title={t(`floating.tabs.${k}`)}
-              onClick={() => onTab(k)}
-              className={`grid size-7 place-items-center rounded-md transition-colors ${
-                tab === k ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Icon className="size-3.5" />
-            </button>
-          ))}
+          {tabs.map((k) => {
+            const Icon = TAB_ICONS[k];
+            return (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                aria-label={t(`floating.tabs.${k}`)}
+                title={t(`floating.tabs.${k}`)}
+                onClick={() => onTab(k)}
+                className={`relative grid size-7 place-items-center rounded-md transition-colors ${
+                  tab === k ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="size-3.5" />
+                {k === "suggest" && dot && (
+                  <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+                )}
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"
@@ -267,10 +309,18 @@ function MiniWindow({
           <Maximize2 className="size-3.5" />
         </button>
       </div>
-      {tab === "coach" && (
+      {tab === "suggest" && (
         // Scrollable and selectable, like the transcript: not a drag handle.
         <div data-no-drag className="flex min-h-0 flex-1 cursor-text select-text flex-col border-t">
-          <LiveSuggestionFeed compact />
+          <SuggestPanel compact />
+        </div>
+      )}
+      {tab === "coach" && (
+        <div data-no-drag className="flex min-h-0 flex-1 flex-col border-t">
+          <AskThread compact />
+          <div className="flex shrink-0 px-2 pt-1 pb-2">
+            <AskBox compact onAsked={() => {}} />
+          </div>
         </div>
       )}
       {tab === "transcript" && (
@@ -449,7 +499,8 @@ function TabButton({
   active,
   label,
   onClick,
-}: Readonly<{ active: boolean; label: string; onClick: () => void }>) {
+  dot = false,
+}: Readonly<{ active: boolean; label: string; onClick: () => void; dot?: boolean }>) {
   return (
     <button
       type="button"
@@ -463,6 +514,7 @@ function TabButton({
       }`}
     >
       {label}
+      {dot && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}
     </button>
   );
 }
@@ -470,18 +522,22 @@ function TabButton({
 /**
  * The meeting, as the floating window the app becomes while it records
  * (useFloatingMeetingWindow): name and folder on top, notes / transcript /
- * coach in tabs, and pause, mic mute and end along the bottom.
+ * coach (and 建議, for a meeting from a draft) in tabs, and pause, mic mute,
+ * the ask box and end along the bottom. The draft itself is not here: it was
+ * set before the meeting, and nothing in this window shows or edits it.
  */
 export function MeetingFloatingWindow() {
   const { t } = useI18n();
   const status = useStore((s) => s.meetingStatus);
   const finalizing = useStore((s) => s.isFinalizingMeeting);
   const liveMeetingId = useStore((s) => s.liveMeetingId);
-  // With live suggestions on, the meeting opens on 教練, where they run.
-  const [tab, setTab] = useState<Tab>(() => (useStore.getState().settings.liveSuggestions ? "coach" : "transcript"));
-  // ⌘1–⌘3 / ⌘← ⌘→ in both layouts — the mini strip shares this state.
-  useTabShortcuts(TAB_ORDER, tab, setTab);
-  const [bgOpen, setBgOpen] = useState(false);
+  const fromDraft = useFromDraft();
+  const tabs = useTabOrder();
+  // A meeting from a draft opens on 建議, where its suggestions run.
+  const [tab, setTab] = useState<Tab>(() => (useStore.getState().meetingDraftId ? "suggest" : "transcript"));
+  const dot = useSuggestDot(tab);
+  // ⌘1–⌘4 / ⌘← ⌘→ in both layouts — the mini strip shares this state.
+  useTabShortcuts(tabs, tab, setTab);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [mini, setMini] = useState(false);
   const compact = useCompact();
@@ -493,6 +549,16 @@ export function MeetingFloatingWindow() {
 
   const togglePause = () => meetingCommand("togglePause");
   useCommandShortcut("meeting.togglePause", togglePause, { enabled: meetingActive });
+  // ⌘J: the ask box, its quick questions open. In the small layouts it is on
+  // the 教練 tab, so go there first.
+  useCommandShortcut(
+    "meeting.askCoach",
+    () => {
+      if (mini || compact) setTab("coach");
+      useCoachAsk.getState().requestFocus();
+    },
+    { enabled: meetingActive },
+  );
 
   /** End / cancel run in the main window (it records); send each once. */
   function once(cmd: "end" | "cancel") {
@@ -500,13 +566,17 @@ export function MeetingFloatingWindow() {
     busyRef.current = true;
     meetingCommand(cmd);
   }
-  // A new meeting in the same window can be ended again, and — the window is
-  // made once and kept between meetings — opens on 教練 again when live
-  // suggestions are on, whatever tab the last one ended on.
+  // A new meeting in the same window can be ended again, asks the coach afresh,
+  // and — the window is made once and kept between meetings — opens on 建議
+  // again when it comes from a draft, whatever tab the last one ended on.
   useEffect(() => {
     busyRef.current = false;
-    if (liveMeetingId && useStore.getState().settings.liveSuggestions) setTab("coach");
+    useCoachAsk.getState().reset();
   }, [liveMeetingId]);
+  useEffect(() => {
+    if (!liveMeetingId) return;
+    setTab(fromDraft ? "suggest" : "transcript");
+  }, [liveMeetingId, fromDraft]);
 
   /** Resize first, then swap the view: the window is measured (on the way
    *  in) before anything shrinks it, and the full layout never renders into
@@ -524,33 +594,15 @@ export function MeetingFloatingWindow() {
     setMini(on);
   }
 
-  /** Out of the full window dragged small: back to the frame's size. */
-  function growFromCompact() {
-    return growFromCompactWindow();
-  }
-
   if (mini) return <MiniWindow tab={tab} onTab={setTab} onExpand={() => void toggleMini(false)} />;
-  if (compact) return <MiniWindow fixed tab={tab} onTab={setTab} onExpand={() => void growFromCompact()} />;
+  // Out of the full window dragged small: back to the frame's size.
+  if (compact) return <MiniWindow fixed tab={tab} onTab={setTab} onExpand={() => void growFromCompactWindow()} />;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-background">
       <FloatingTitleBar onClose={() => setConfirmCancel(true)} onCollapse={() => void toggleMini(true)} />
       <LiveBanners />
       <MeetingHeading />
-
-      {bgOpen && (
-        <div className="mx-5 mt-4 flex shrink-0 flex-col gap-2 rounded-lg border p-3">
-          <span className="text-xs font-medium">{t("floating.backgroundLabel")}</span>
-          <MeetingContextField rows={3} autoFocus />
-          <button
-            type="button"
-            onClick={() => setBgOpen(false)}
-            className="self-end rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
-          >
-            {t("floating.backgroundDone")}
-          </button>
-        </div>
-      )}
 
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 items-start gap-2 px-4 pt-5">
@@ -566,20 +618,15 @@ export function MeetingFloatingWindow() {
               label={t("floating.tabs.coach")}
               onClick={() => setTab("coach")}
             />
+            {fromDraft && (
+              <TabButton
+                active={tab === "suggest"}
+                label={t("floating.tabs.suggest")}
+                onClick={() => setTab("suggest")}
+                dot={dot}
+              />
+            )}
           </div>
-          <LiveSuggestToggle />
-          <button
-            type="button"
-            aria-label={t("floating.background")}
-            title={t("floating.background")}
-            aria-pressed={bgOpen}
-            onClick={() => setBgOpen((v) => !v)}
-            className={`grid size-9 shrink-0 place-items-center rounded-[10px] border transition-colors hover:bg-muted ${
-              bgOpen ? "border-primary/40 bg-primary/10 text-primary" : "bg-background text-foreground/80"
-            }`}
-          >
-            <FileText className="size-4" />
-          </button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col px-4 pb-5">
           {/* 筆記 sits flush on the panel's left edge, so while it is the raised
@@ -591,7 +638,8 @@ export function MeetingFloatingWindow() {
           >
             {tab === "transcript" && <TranscriptPanel variant="floating" />}
             {tab === "notes" && <NotesPad />}
-            {tab === "coach" && <LiveSuggestionFeed />}
+            {tab === "coach" && <AskThread />}
+            {tab === "suggest" && <SuggestPanel />}
           </div>
         </div>
       </div>
@@ -614,7 +662,7 @@ export function MeetingFloatingWindow() {
           {paused ? t("titlebar.resume") : t("titlebar.pause")}
         </button>
         <MicMuteButton />
-        <div className="min-w-0 flex-1" />
+        <AskBox onAsked={() => setTab("coach")} />
         <button
           type="button"
           onClick={() => once("end")}

@@ -181,8 +181,11 @@ export interface PrepSlice {
   editDraft: (id: string) => void;
   /** Leave the draft being edited unchanged and clear the prep. */
   discardDraftEdit: () => void;
-  /** Load a saved draft into the prep to record it, taking it off the list.
-   *  Refused (false) while a meeting runs: one meeting at a time. */
+  /** Load a saved draft into the prep to record it. The draft STAYS on the
+   *  list: it is only closed once that meeting's recording has been saved
+   *  (history.saveLiveToHistory), so a meeting that is cancelled, discarded or
+   *  empty leaves it where it was. Refused (false) while a meeting runs: one
+   *  meeting at a time. */
   takeDraft: (id: string) => boolean;
   deleteDraft: (id: string) => void;
   /** File a draft made elsewhere (an MCP client) straight into the list,
@@ -371,11 +374,10 @@ export const createPrepSlice: SliceCreator<PrepSlice> = (set) => ({
       // Taking a draft is recording it — one meeting at a time.
       if (!d || liveMeetingRunning()) return {};
       taken = true;
-      noteDraftTaken();
+      noteDraftTaken(id);
       log.info("store: draft taken to record", { id });
       return {
         ...prepFromDraft(d),
-        drafts: s.drafts.filter((x) => x.id !== id),
         editingDraftId: null,
         draftOpen: false,
       };

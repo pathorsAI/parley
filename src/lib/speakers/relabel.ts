@@ -36,8 +36,8 @@ export function nextSpeakerAliases(aliases: readonly string[] | undefined, prev:
   return kept.slice(-MAX_ALIASES);
 }
 
-const ASCII_WORD = /[A-Za-z0-9_]/;
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const ASCII_WORD = /\w/;
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
 /** A pattern for `token`: whole-word on any end that is an ASCII word char
  *  ("Speaker 2" never matches inside "Speaker 21"), plain substring on a CJK
@@ -164,7 +164,7 @@ export function speakerRelabeler(
 
   const tokens = [...replacement.keys()].sort((a, b) => b.length - a.length);
   // A link target first, so its contents are consumed (and kept) whole.
-  const pattern = new RegExp(`(\\]\\([^)]*\\))|${tokens.map(tokenPattern).join("|")}`, "g");
+  const pattern = new RegExp(String.raw`(\]\([^)]*\))|${tokens.map(tokenPattern).join("|")}`, "g");
   return (text) =>
     text
       ? text.replace(pattern, (match: string, link: string | undefined) =>

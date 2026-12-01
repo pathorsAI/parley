@@ -104,8 +104,9 @@ class FilingSuggestionModelTest {
                 return when {
                     path == "/recordings/$RECORDING/meta" -> ok(stored.toString())
                     path == "/folders" && request.method == "GET" -> ok(FOLDERS_JSON)
+                    path == "/recordings" && request.method == "GET" -> ok(LIBRARY_JSON)
                     path == "/folders" -> ok("{}")
-                    path == "/v1/chat/completions" -> {
+                    path == "/v1/ai/filing/chat/completions" -> {
                         chats += CloudJson.parseToJsonElement(request.body.readUtf8()).jsonObject
                         duringChat()
                         ok(chatResponse(answer))
@@ -317,17 +318,19 @@ class FilingSuggestionModelTest {
         offer()
 
         val messages = chats.single().getValue("messages") as JsonArray
-        val system = messages[0].jsonObject.getValue("content").jsonPrimitive.content
-        val user = messages[1].jsonObject.getValue("content").jsonPrimitive.content
-        assertEquals(FilingSuggester.systemPrompt(FilingLanguage.ZH_TW), system)
+        assertEquals("only the user message travels", 1, messages.size)
+        val user = messages[0].jsonObject.getValue("content").jsonPrimitive.content
+        val params = chats.single().getValue("parley_task").jsonObject.getValue("params").jsonObject
+        assertEquals("the UI language picks the cloud's prompt", "zh-TW", params.getValue("language").jsonPrimitive.content)
         assertEquals(
             "Meeting context: Renewal with Acme\n\n" +
                 "The recording is currently called: $CLOCK_TITLE\n\n" +
-                "The user's existing folders:\n- $ACME\n\n" +
+                FilingPrompt.FOLDERS_HEADER + "\n" +
+                "- $ACME — note: Customer renewals\n  recent: Acme QBR\n\n" +
                 "Transcript:\n[1:05] [Jack] Stored line.\n[1:10] [Speaker 2] Nobody named me.",
             user,
         )
-        assertEquals(FilingPrompt.MODEL, chats.single().getValue("model").jsonPrimitive.content)
+        assertEquals("parley-fast", chats.single().getValue("model").jsonPrimitive.content)
     }
 
     @Test
@@ -757,10 +760,19 @@ class FilingSuggestionModelTest {
         const val ACME = "Acme Corp"
         const val ACME_ID = "f-acme"
         const val FOLDER_ID = "folderId"
-        const val CHAT = "POST /v1/chat/completions"
+        const val CHAT = "POST /v1/ai/filing/chat/completions"
         const val CREATE_FOLDER = "POST /folders"
         const val OTHER_ID = "f-other"
-        const val FOLDERS_JSON = """{"folders":[{"id":"f-acme","name":"Acme Corp"},{"id":"f-shared","name":"Sales","orgId":"org-1"}]}"""
+        const val FOLDERS_JSON = """{"folders":[{"id":"f-acme","name":"Acme Corp","note":"Customer renewals"},""" +
+            """{"id":"f-shared","name":"Sales","orgId":"org-1"}]}"""
+
+        /**
+         * The library the pass reads its folder examples from: the recording
+         * being filed (never its own example) and one already in Acme Corp.
+         */
+        const val LIBRARY_JSON = """{"recordings":[""" +
+            """{"id":"rec-1","title":"Meeting Sep 18, 2025, 3:20 PM","source":"live","createdAt":3,"durationMs":1,"hasAudio":true,"folderId":"f-acme"},""" +
+            """{"id":"rec-0","title":"Acme QBR","source":"live","createdAt":2,"durationMs":1,"hasAudio":true,"folderId":"f-acme"}]}"""
         const val SUGGESTION_JSON =
             """{"title":"Acme renewal terms","folders":[{"name":"Acme Corp","isNew":false,"reason":"customer"}]}"""
         val SUGGESTION = com.pathors.parley.kit.FilingSuggestion(
