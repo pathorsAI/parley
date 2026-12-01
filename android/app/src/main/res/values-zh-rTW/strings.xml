@@ -480,6 +480,16 @@
     <string name="library_folder_actions">資料夾選項</string>
     <string name="library_folder_rename">重新命名</string>
     <string name="library_folder_delete">刪除</string>
+    <string name="library_folder_color">顏色</string>
+    <string name="library_folder_color_none">無</string>
+    <string name="library_folder_color_blue">藍色</string>
+    <string name="library_folder_color_teal">青色</string>
+    <string name="library_folder_color_green">綠色</string>
+    <string name="library_folder_color_yellow">黃色</string>
+    <string name="library_folder_color_purple">紫色</string>
+    <string name="library_folder_color_rose">玫瑰色</string>
+    <string name="library_folders_show_list">以列表顯示</string>
+    <string name="library_folders_show_icons">以圖示顯示</string>
     <string name="library_folder_new">新資料夾</string>
     <string name="library_folder_rename_title">重新命名資料夾</string>
     <string name="library_folder_name_hint">資料夾名稱</string>

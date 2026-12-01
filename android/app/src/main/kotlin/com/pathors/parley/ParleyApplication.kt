@@ -29,6 +29,7 @@ import com.pathors.parley.kit.FileDictionarySyncStorage
 import com.pathors.parley.kit.LexiconStore
 import com.pathors.parley.kit.BatchTranscriber
 import com.pathors.parley.kit.ParleyClientHeader
+import com.pathors.parley.library.FolderColorStore
 import com.pathors.parley.library.SaveLocationStore
 import com.pathors.parley.library.StartedDrafts
 import com.pathors.parley.ime.VoiceTypingSettings
@@ -331,6 +332,17 @@ class AppContainer(private val app: Application) {
      * in demo mode.
      */
     val startedDrafts: StartedDrafts = StartedDrafts.device(app, persist = { !DemoMode.isActive })
+
+    /**
+     * Each folder's colour mark and the every-folder page's layout, kept on
+     * this phone (the cloud folder has no colour yet). Not written in demo
+     * mode, where the demo's folders come coloured.
+     */
+    val folderColors: FolderColorStore = FolderColorStore.device(
+        app,
+        demo = { DemoMode.isActive },
+        demoSeed = DemoMode.FOLDER_COLORS,
+    )
 
     /** The bundled sample recording's local-only library entry. */
     val sample: SampleRecordingStore = SampleRecordingStore(

@@ -24,6 +24,7 @@ import com.pathors.parley.kit.StageStatus
 import com.pathors.parley.kit.StudyArtifact
 import com.pathors.parley.study.RecordingStudy
 import com.pathors.parley.kit.TranscriptSegment
+import com.pathors.parley.library.FolderColor
 import com.pathors.parley.library.SaveDestination
 import com.pathors.parley.meeting.ChosenFolder
 import com.pathors.parley.meeting.DraftSnapshot
@@ -75,7 +76,8 @@ import kotlinx.serialization.json.putJsonObject
  * ```
  *
  * Routes: `library` (the overview it opens on), `library-all` (the full list,
- * as See all opens it), `library-folder-empty` (an empty folder's page, for its
+ * as See all opens it), `library-folders` (every folder, as 資料夾's See all
+ * opens it), `library-folder-empty` (an empty folder's page, for its
  * empty state), `library-org` (the organization's library), the meeting
  * drafts (`library-overview-drafts`, the overview scrolled to them;
  * `library-drafts`, the full list; `library-draft` and `library-draft-short`,
@@ -363,6 +365,9 @@ object DemoMode {
         /** [EMPTY_FOLDER_ID]'s page, as its card opens it: the empty folder state. */
         FOLDER_EMPTY("library-folder-empty"),
 
+        /** Every folder in the scope, as 資料夾's See all opens it over the overview. */
+        FOLDERS("library-folders"),
+
         /** The overview of the organization's library, as the scope switcher opens it. */
         ORG("library-org"),
 
@@ -595,6 +600,17 @@ object DemoMode {
      * empty page to open.
      */
     const val EMPTY_FOLDER_ID = "f-team"
+
+    /**
+     * The demo's folders come coloured — iOS seeds the same three — so the
+     * library frames show the marks (a coloured card, its dot) without a tap.
+     * Held in memory by `FolderColorStore`, never written.
+     */
+    val FOLDER_COLORS: Map<String, FolderColor> = mapOf(
+        RENEWALS_FOLDER_ID to FolderColor.BLUE,
+        NEW_BUSINESS_FOLDER_ID to FolderColor.GREEN,
+        ACCOUNTS_FOLDER_ID to FolderColor.YELLOW,
+    )
 
     fun orgs(locale: Locale = Locale.getDefault()): List<CloudOrg> {
         val team = CloudOrg(
