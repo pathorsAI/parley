@@ -29,18 +29,18 @@ struct RecordingReturnBar: View {
                 HStack(spacing: 10) {
                     Image(systemName: status.paused ? "pause.circle.fill" : "record.circle")
                         .font(.parley.body.weight(.semibold))
-                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.recording)
+                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.primary)
                         .symbolEffect(.pulse, options: .repeating, isActive: !status.paused && !reduceMotion)
                         .accessibilityHidden(true)
                     Text(status.paused ? "Paused" : "Recording")
                         .font(.parley.bodyEmphasized)
-                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.recording)
+                        .foregroundStyle(status.paused ? Color(.secondaryLabel) : Theme.primary)
                     Spacer(minLength: 8)
                     if let clock = status.clock {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(verbatim: Self.format(clock.elapsed(at: context.date)))
                                 .font(.parley.bodyEmphasized.monospacedDigit())
-                                .foregroundStyle(Color(.label))
+                                .foregroundStyle(Color(.secondaryLabel))
                         }
                     }
                     Image(systemName: "chevron.up")
@@ -48,14 +48,13 @@ struct RecordingReturnBar: View {
                         .foregroundStyle(Color(.secondaryLabel))
                         .accessibilityHidden(true)
                 }
-                // The page's light card, lifted off the list by a firm edge and
-                // shadow; the red is only the dot and the word, as on the
-                // recording screen's clock.
+                // See-through, blurring the list behind it like the tab bar
+                // under it; the app's blue on the glyph and the word.
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
-                .background(Color(.systemBackground), in: Capsule())
-                .overlay(Capsule().strokeBorder(Color(.separator), lineWidth: 1))
-                .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color(.separator).opacity(0.6), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
