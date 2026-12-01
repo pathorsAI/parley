@@ -368,10 +368,9 @@ struct LiveView: View {
                 // No input picker here (#803): a phone records from the one
                 // microphone it has; trouble with it shows in the warning strip.
                 VStack(spacing: 12) {
-                    HStack(spacing: 6) {
-                        clockPill
-                        Spacer(minLength: 8)
-                    }
+                    // The clock, centred over the waveform.
+                    clockPill
+                        .frame(maxWidth: .infinity)
                     WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
                         .frame(height: 34)
                         .accessibilityHidden(true)
