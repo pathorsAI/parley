@@ -48,18 +48,18 @@ struct RecordingReturnBar: View {
                         .foregroundStyle(Color(.secondaryLabel))
                         .accessibilityHidden(true)
                 }
-                // White at half opacity over a light blur of the list behind
-                // it — a veil, not frosted glass; the app's blue on the glyph
-                // and the word, the time in grey.
+                // A pale blue, part see-through, over a blur of the list
+                // behind it; the app's blue on the glyph and the word, the
+                // time in grey.
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
                 .background {
                     ZStack {
-                        Capsule().fill(.ultraThinMaterial).opacity(0.45)
-                        Capsule().fill(Color(.systemBackground).opacity(0.5))
+                        Capsule().fill(.thinMaterial)
+                        Capsule().fill(Self.tint)
                     }
                 }
-                .overlay(Capsule().strokeBorder(Color(.separator).opacity(0.6), lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(Theme.primary.opacity(0.18), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
                 .contentShape(Capsule())
             }
@@ -70,6 +70,14 @@ struct RecordingReturnBar: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
+
+    /// A pale blue, 70% opaque — the brand blue's lightest wash; in dark
+    /// mode a deep blue at the same strength.
+    private static let tint = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(hex: 0x1D3350).withAlphaComponent(0.7)
+            : UIColor(hex: 0xEAF3FF).withAlphaComponent(0.7)
+    })
 
     private static func format(_ seconds: TimeInterval) -> String {
         let s = Int(seconds)
