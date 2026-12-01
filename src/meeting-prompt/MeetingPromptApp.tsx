@@ -112,10 +112,9 @@ export function MeetingPromptApp() {
           prompt. Always shown: the prompt window never takes focus (it mustn't
           pull the call out of focus), and macOS sends no hover to a web view in
           a window that isn't key, so a hover-only × would never appear. */}
-      {/* role="presentation": the hover only holds the countdown while the
+      {/* The hover only holds the countdown while the
           pointer rests on the prompt; it is not a control of its own. */}
-      <div
-        role="presentation"
+      <div // NOSONAR(S6848): pointer-only hover that holds the countdown; not a control
         className="group relative"
         style={{ width: PILL_SIZE.width, height: PILL_SIZE.height }}
         onMouseEnter={() => setHovered(true)}

@@ -584,29 +584,42 @@ internal fun ResultTabBar(
     val secondary = tabs.filter { it.isSecondary }
     Column {
         Row(verticalAlignment = Alignment.Bottom) {
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val available = maxWidth
-                Row(
-                    modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = if (available < COMPACT_BELOW) 16.dp else 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (available < COMPACT_BELOW) 14.dp else 22.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    primary.forEach { tab ->
-                        TabButton(
-                            label = stringResource(tab.labelRes()),
-                            active = tab == selection,
-                            count = counts[tab] ?: 0,
-                            onClick = { onSelect(tab) },
-                        )
-                    }
-                    if (secondary.isNotEmpty()) MoreTab(secondary, selection, onSelect)
-                }
-            }
+            PrimaryTabRow(primary, secondary, selection, onSelect, counts, Modifier.weight(1f))
             if (playingElsewhere) PauseElsewhereButton(onPause)
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** The scrolling row of primary tabs, with 更多 at its end for the secondary ones. */
+@Composable
+private fun PrimaryTabRow(
+    primary: List<ResultTab>,
+    secondary: List<ResultTab>,
+    selection: ResultTab,
+    onSelect: (ResultTab) -> Unit,
+    counts: Map<ResultTab, Int>,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier) {
+        val available = maxWidth
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = if (available < COMPACT_BELOW) 16.dp else 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (available < COMPACT_BELOW) 14.dp else 22.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            primary.forEach { tab ->
+                TabButton(
+                    label = stringResource(tab.labelRes()),
+                    active = tab == selection,
+                    count = counts[tab] ?: 0,
+                    onClick = { onSelect(tab) },
+                )
+            }
+            if (secondary.isNotEmpty()) MoreTab(secondary, selection, onSelect)
+        }
     }
 }
 

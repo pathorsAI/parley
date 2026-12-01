@@ -213,10 +213,10 @@ fun RecordingDetailScreen(
     // The filing row's "Choose another folder…" asked of the card's cues (the
     // guide, the `adjust` route): the page's one folder picker.
     val filingCard = viewModel.filingCard
-    val cueChoosing = filingCard?.cues?.choosing?.collectAsState()?.value == true
-    LaunchedEffect(cueChoosing) {
-        if (cueChoosing && filingCard != null) {
-            filingCard.closePicker()
+    val choosingCard = filingCard?.takeIf { it.cues.choosing.collectAsState().value }
+    LaunchedEffect(choosingCard) {
+        choosingCard?.let {
+            it.closePicker()
             openPicker()
         }
     }
