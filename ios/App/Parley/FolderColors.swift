@@ -144,7 +144,7 @@ struct FolderColorMenu: View {
                     Label {
                         Text(c.title)
                     } icon: {
-                        Image(uiImage: Self.swatch(c))
+                        Image(uiImage: c.menuSwatch)
                     }
                     .tag(FolderColor?.some(c))
                 }
@@ -154,10 +154,14 @@ struct FolderColorMenu: View {
             Label("Color", systemImage: "paintpalette")
         }
     }
+}
 
-    private static func swatch(_ color: FolderColor) -> UIImage {
+extension FolderColor {
+    /// The colour as a menu item's icon. Menus draw symbols in the label
+    /// colour; an original-mode image keeps the swatch its own colour.
+    var menuSwatch: UIImage {
         let image = UIImage(systemName: "circle.fill") ?? UIImage()
-        return image.withTintColor(color.dotUI, renderingMode: .alwaysOriginal)
+        return image.withTintColor(dotUI, renderingMode: .alwaysOriginal)
     }
 }
 
