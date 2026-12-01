@@ -145,9 +145,9 @@ internal fun formatElapsed(ms: Long): String {
 private const val RETURN_PULSE_MS = 900
 
 /**
- * The bar's white at 90% (the page's navy in dark mode), as iOS draws it over
+ * The bar's white at 80% (the page's navy in dark mode), as iOS draws it over
  * a blur. Compose cannot blur what lies behind a node (only the node's own
  * content), so the phone has the veil alone.
  */
-private val RETURN_BAR_LIGHT = Color(0xE6FFFFFF)
-private val RETURN_BAR_DARK = Color(0xE60C1620)
+private val RETURN_BAR_LIGHT = Color(0xCCFFFFFF)
+private val RETURN_BAR_DARK = Color(0xCC0C1620)

@@ -48,13 +48,13 @@ struct RecordingReturnBar: View {
                         .foregroundStyle(Color(.secondaryLabel))
                         .accessibilityHidden(true)
                 }
-                // White at 90% over a blur of the list behind it; the app's
+                // White at 80% over a blur of the list behind it; the app's
                 // blue on the glyph and the word, the time in grey.
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
                 .background {
                     ZStack {
-                        Capsule().fill(.ultraThinMaterial).opacity(0.3)
+                        Capsule().fill(.ultraThinMaterial)
                         Capsule().fill(Self.tint)
                     }
                 }
@@ -70,11 +70,11 @@ struct RecordingReturnBar: View {
         }
     }
 
-    /// White at 90% (the page's colour in dark mode), over the blur.
+    /// White at 80% (the page's colour in dark mode), over the blur.
     private static let tint = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.9)
-            : UIColor.white.withAlphaComponent(0.9)
+            ? UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.8)
+            : UIColor.white.withAlphaComponent(0.8)
     })
 
     private static func format(_ seconds: TimeInterval) -> String {
