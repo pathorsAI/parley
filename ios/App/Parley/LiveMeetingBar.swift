@@ -55,7 +55,7 @@ struct RecordingReturnBar: View {
                 .frame(minHeight: 52)
                 .background {
                     ZStack {
-                        Capsule().fill(.thinMaterial)
+                        Capsule().fill(.ultraThinMaterial).opacity(0.55)
                         Capsule().fill(Self.tint)
                     }
                 }
@@ -71,12 +71,12 @@ struct RecordingReturnBar: View {
         }
     }
 
-    /// A pale blue, 70% opaque — the brand blue's lightest wash; in dark
+    /// A pale blue, 40% opaque — the brand blue's lightest wash; in dark
     /// mode a deep blue at the same strength.
     private static let tint = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(hex: 0x1D3350).withAlphaComponent(0.7)
-            : UIColor(hex: 0xEAF3FF).withAlphaComponent(0.7)
+            ? UIColor(hex: 0x1D3350).withAlphaComponent(0.35)
+            : UIColor(hex: 0xEAF3FF).withAlphaComponent(0.35)
     })
 
     private static func format(_ seconds: TimeInterval) -> String {
