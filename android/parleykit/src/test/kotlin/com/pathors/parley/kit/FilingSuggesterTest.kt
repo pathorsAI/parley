@@ -604,13 +604,13 @@ class FilingSuggesterTest {
     @Test
     fun `answering strips the halves the user gave`() {
         val full = FilingSuggestion(
-            title = "Acme renewal terms",
+            title = RENEWAL,
             folders = listOf(FilingFolderSuggestion("f-acme", "Acme", "customer")),
         )
         assertEquals(full, full.answering(named = false, filed = false))
         assertEquals("", full.answering(named = true, filed = false)?.title)
         assertEquals(full.folders, full.answering(named = true, filed = false)?.folders)
-        assertEquals("Acme renewal terms", full.answering(named = false, filed = true)?.title)
+        assertEquals(RENEWAL, full.answering(named = false, filed = true)?.title)
         assertEquals(emptyList<FilingFolderSuggestion>(), full.answering(named = false, filed = true)?.folders)
         assertNull(full.answering(named = true, filed = true))
         assertNull(FilingSuggestion("Acme", emptyList()).answering(named = true, filed = false))

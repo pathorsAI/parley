@@ -243,7 +243,7 @@ export function initMeetingWindowHost(): () => void {
   const broadcast = () => {
     clearTimeout(timer);
     timer = undefined;
-    void emitEvent(STATE, pick(useLiveStore.getState(), MIRRORED)).catch((error) =>
+    emitEvent(STATE, pick(useLiveStore.getState(), MIRRORED)).catch((error) =>
       log.warn("meeting-window: state broadcast failed", { error: String(error) }),
     );
   };

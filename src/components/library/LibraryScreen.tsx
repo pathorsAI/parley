@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FolderCard, NewFolderCard } from "./FolderCard";
 import { Archive, ChevronRight, Folder, Loader2, Plus, RefreshCw, Search, UsersRound, X } from "lucide-react";
 import { toast } from "sonner";
@@ -57,6 +57,48 @@ import {
 import type { LibraryDestination, OrgHandoffMode } from "../../lib/library/destination";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+type TFn = ReturnType<typeof useI18n>["t"];
+type LibrarySelection = ReturnType<typeof useStore.getState>["librarySelection"];
+type ScopeFolder = LibraryTree["personalFolders"][number];
+type LibraryNode = Extract<LibrarySelection, { kind: "personal" }>["node"];
+
+/** The folders of the scope on screen: the org's, or the personal tree's. */
+function foldersInScope(selection: LibrarySelection, tree: LibraryTree): ScopeFolder[] {
+  if (selection.kind === "org") return tree.orgFolders[selection.id] ?? [];
+  return tree.personalFolders;
+}
+
+/** The personal folder the header stands on — what 封存資料夾 / 取消封存 act on. */
+function findOpenFolder(node: LibraryNode | null, folders: ScopeFolder[]): ScopeFolder | null {
+  if (node?.kind !== "folder") return null;
+  return folders.find((f) => f.id === node.folderId) ?? null;
+}
+
+/** What the list area shows instead of the list — loading rows or an empty
+ *  state — or null when there are recordings to list. */
+function listPlaceholder({
+  entries,
+  visibleCount,
+  orgRoot,
+  empty,
+  t,
+}: {
+  entries: HistoryCardItem[] | null;
+  visibleCount: number;
+  orgRoot: boolean;
+  empty: { title: string; hint: string };
+  t: TFn;
+}) {
+  // Rows in the list's own shape, from the top, so the list lands in place
+  // instead of replacing a spinner centred in the pane.
+  if (entries === null) return <RecordingTimelineSkeleton label={t("history.loading")} />;
+  if (visibleCount > 0) return null;
+  if (orgRoot) {
+    return <EmptyRecords title={t("library.org.rootEmptyTitle")} hint={t("library.org.rootEmpty")} compact />;
+  }
+  return <EmptyRecords title={empty.title} hint={empty.hint} />;
+}
 
 /** "+ Import": the shared import flow (R7) — audio → ingest wizard, .txt →
  *  transcript import. Lazy-loaded so the ingest module stays out of the
@@ -184,8 +226,7 @@ export function LibraryScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
   }, [scopeKey]);
 
   // ── Node visibility ───────────────────────────────────────────────────────
-  const scopeFolders =
-    selection.kind === "org" ? tree.orgFolders[selection.id] ?? [] : tree.personalFolders;
+  const scopeFolders = foldersInScope(selection, tree);
   const moveFolders = moveTargetFolders(selection, scopeFolders);
   const liveFolderIds = new Set(scopeFolders.map((f) => f.id));
   const index = buildOwnershipIndex(tree.personalFolders);
@@ -407,46 +448,15 @@ export function LibraryScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
   const searching = searchQuery.length > 0;
   const empty = emptyStateCopy(t, { searching, hasFolder: !!folderName, isOrg, isAll });
 
-  // The personal folder the header stands on — what 封存資料夾 / 取消封存 act on.
-  const openFolder =
-    node?.kind === "folder" ? tree.personalFolders.find((f) => f.id === node.folderId) ?? null : null;
-  const openArchived = !!openFolder && isArchived(openFolder);
+  const openFolder = findOpenFolder(node, tree.personalFolders);
 
   // An org's own page (no folder picked, no search): 新增資料夾 first, its
   // folders as cards, then any recordings left at its root.
   const orgRoot = isOrg && selection.folderId === null && !searching;
-  const orgFolderCards =
-    orgRoot && selection.kind === "org"
-      ? [
-          <NewFolderCard
-            key="new"
-            onCreate={(name) => {
-              tree.createOrgFolder(selection.id, name).catch(() => {});
-            }}
-          />,
-          ...scopeFolders.map((f) => (
-          <FolderCard
-            key={f.id}
-            name={f.name}
-            count={(entries ?? []).filter((e) => e.folderId === f.id).length}
-            onOpen={() => openLibrary({ kind: "org", id: selection.id, name: selection.name, folderId: f.id })}
-          />
-        )),
-        ]
-      : [];
 
-  let body;
-  if (entries === null) {
-    // Rows in the list's own shape, from the top, so the list lands in place
-    // instead of replacing a spinner centred in the pane.
-    body = <RecordingTimelineSkeleton label={t("history.loading")} />;
-  } else if (visible.length === 0 && orgRoot) {
-    body = <EmptyRecords title={t("library.org.rootEmptyTitle")} hint={t("library.org.rootEmpty")} compact />;
-  } else if (visible.length === 0) {
-    body = <EmptyRecords title={empty.title} hint={empty.hint} />;
-  } else {
-    // One list shape for every scope — see RecordingTimeline.
-    body = (
+  const body =
+    listPlaceholder({ entries, visibleCount: visible.length, orgRoot, empty, t }) ?? (
+      // One list shape for every scope — see RecordingTimeline.
       <>
         <RecordingTimeline
           entries={shown}
@@ -483,7 +493,6 @@ export function LibraryScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
         {sentinel}
       </>
     );
-  }
 
   const orgFooter = isOrg && entries !== null && visible.length > 0 && (
     <p className="px-2 py-3 text-[11px] text-muted-foreground">{t("library.org.footer")}</p>
@@ -506,54 +515,14 @@ export function LibraryScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
         <span className="text-xs text-muted-foreground">
           {t("history.count", { count: visible.length })}
         </span>
-        {openArchived && (
+        {openFolder && isArchived(openFolder) && (
           <span className="rounded-full bg-muted px-2 py-px text-[11px] text-muted-foreground">
             {t("history.folder.archived")}
           </span>
         )}
         {!isOrg && syncing && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-        <div className="relative ml-auto w-48 min-w-0 shrink">
-          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70" />
-          <input
-            ref={searchRef}
-            value={query}
-            onChange={(ev) => setQuery(ev.target.value)}
-            onKeyDown={(ev) => {
-              if (ev.key === "Escape") setQuery("");
-            }}
-            placeholder={t("history.searchPlaceholder")}
-            className="h-7 w-full rounded-md border bg-background pl-7 pr-6 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary"
-          />
-          {searching && (
-            <button
-              type="button"
-              aria-label={t("history.searchClear")}
-              onClick={() => setQuery("")}
-              className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3" />
-            </button>
-          )}
-        </div>
-        {openFolder && !openArchived && (
-          <button
-            type="button"
-            onClick={() => archive.requestArchive(openFolder)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Archive className="size-3" />
-            {t("library.archiveFolder")}
-          </button>
-        )}
-        {openFolder && openArchived && (
-          <button
-            type="button"
-            onClick={() => archive.restore(openFolder)}
-            className="shrink-0 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            {t("sidebar.menu.unarchive")}
-          </button>
-        )}
+        <LibrarySearchBox inputRef={searchRef} query={query} onQuery={setQuery} t={t} />
+        {openFolder && <ArchiveFolderButton folder={openFolder} archive={archive} t={t} />}
         <button
           type="button"
           onClick={() => void importRecording(node?.kind === "folder" ? node.folderId : null)}
@@ -591,28 +560,18 @@ export function LibraryScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
             without a folder (a recording can be saved into an org and left at
             its root). */}
         {orgRoot && selection.kind === "org" ? (
-          <>
-            <h2 className="px-2 pt-5 pb-3 text-xs font-semibold text-muted-foreground">{t("library.org.folders")}</h2>
-            {/* One row that scrolls sideways, however many folders there are,
-                so the columns below stay in view. */}
-            <div className="-mx-4 flex flex-nowrap gap-5 overflow-x-auto px-6 pt-1 pb-6">{orgFolderCards}</div>
-            {/* Side by side when the pane has room, stacked when it doesn't —
-                measured on the pane, not the window, since the tree and the
-                window's own width both eat into it. */}
-            <div className="@container">
-              <div className="grid grid-cols-1 gap-x-8 @min-[720px]:grid-cols-2">
-                <OrgMeetingDrafts orgId={selection.id} folders={scopeFolders} />
-                <section className="min-w-0">
-                  <h2 className="px-2 pt-6 pb-1 text-xs font-semibold text-muted-foreground">
-                    {t("library.org.rootRecordings")}
-                    {visible.length > 0 && <span className="ml-1.5 font-normal tabular-nums">{visible.length}</span>}
-                  </h2>
-                  <div className="relative">{body}</div>
-                  {orgFooter}
-                </section>
-              </div>
-            </div>
-          </>
+          <OrgRootPage
+            orgId={selection.id}
+            orgName={selection.name}
+            folders={scopeFolders}
+            entries={entries}
+            tree={tree}
+            recordingCount={visible.length}
+            t={t}
+          >
+            <div className="relative">{body}</div>
+            {orgFooter}
+          </OrgRootPage>
         ) : (
           <>
             <div className="relative">{body}</div>
@@ -638,18 +597,188 @@ export function LibraryScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
 
       {archive.dialog}
 
-      <DestinationSheet
-        open={!!fileItem}
-        onOpenChange={closeFiling}
-        title={t("library.menu.move")}
-        verb="move"
-        current={fileItem ? cardLocation(selection, fileItem) : null}
-        lockWorkspace={selection.kind === "org" ? selection.id : undefined}
-        onConfirm={(destination, mode) => {
-          if (fileItem) fileTo(fileItem, destination, mode);
+      <FilingSheet selection={selection} item={fileItem} onOpenChange={closeFiling} onFile={fileTo} t={t} />
+    </div>
+  );
+}
+
+/** The destination sheet for the card being filed (closed when there is none).
+ *  Inside an org the sheet stays in that org's workspace. */
+function FilingSheet({
+  selection,
+  item,
+  onOpenChange,
+  onFile,
+  t,
+}: Readonly<{
+  selection: LibrarySelection;
+  item: HistoryCardItem | null;
+  onOpenChange: (open: boolean) => void;
+  onFile: (item: HistoryCardItem, destination: LibraryDestination, mode: OrgHandoffMode | null) => void;
+  t: TFn;
+}>) {
+  return (
+    <DestinationSheet
+      open={!!item}
+      onOpenChange={onOpenChange}
+      title={t("library.menu.move")}
+      verb="move"
+      current={item ? cardLocation(selection, item) : null}
+      lockWorkspace={selection.kind === "org" ? selection.id : undefined}
+      onConfirm={(destination, mode) => {
+        if (item) onFile(item, destination, mode);
+      }}
+    />
+  );
+}
+
+/** The header's search box: Escape or the clear button empties it. */
+function LibrarySearchBox({
+  inputRef,
+  query,
+  onQuery,
+  t,
+}: Readonly<{
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  onQuery: (query: string) => void;
+  t: TFn;
+}>) {
+  return (
+    <div className="relative ml-auto w-48 min-w-0 shrink">
+      <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/70" />
+      <input
+        ref={inputRef}
+        value={query}
+        onChange={(ev) => onQuery(ev.target.value)}
+        onKeyDown={(ev) => {
+          if (ev.key === "Escape") onQuery("");
+        }}
+        placeholder={t("history.searchPlaceholder")}
+        className="h-7 w-full rounded-md border bg-background pl-7 pr-6 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary"
+      />
+      {query.trim().length > 0 && (
+        <button
+          type="button"
+          aria-label={t("history.searchClear")}
+          onClick={() => onQuery("")}
+          className="absolute right-1 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-muted-foreground hover:text-foreground"
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 封存資料夾 on a live folder, 取消封存 on an archived one. */
+function ArchiveFolderButton({
+  folder,
+  archive,
+  t,
+}: Readonly<{ folder: ScopeFolder; archive: ReturnType<typeof useArchiveFolder>; t: TFn }>) {
+  if (isArchived(folder)) {
+    return (
+      <button
+        type="button"
+        onClick={() => archive.restore(folder)}
+        className="shrink-0 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        {t("sidebar.menu.unarchive")}
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => archive.requestArchive(folder)}
+      className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <Archive className="size-3" />
+      {t("library.archiveFolder")}
+    </button>
+  );
+}
+
+/** An org's own page: its folder cards, the meeting drafts headed for it, and
+ *  the recordings left at its root (`children`). */
+function OrgRootPage({
+  orgId,
+  orgName,
+  folders,
+  entries,
+  tree,
+  recordingCount,
+  t,
+  children,
+}: Readonly<{
+  orgId: string;
+  orgName: string;
+  folders: ScopeFolder[];
+  entries: HistoryCardItem[] | null;
+  tree: LibraryTree;
+  recordingCount: number;
+  t: TFn;
+  children: ReactNode;
+}>) {
+  return (
+    <>
+      <h2 className="px-2 pt-5 pb-3 text-xs font-semibold text-muted-foreground">{t("library.org.folders")}</h2>
+      {/* One row that scrolls sideways, however many folders there are,
+          so the columns below stay in view. */}
+      <div className="-mx-4 flex flex-nowrap gap-5 overflow-x-auto px-6 pt-1 pb-6">
+        <OrgFolderCards orgId={orgId} orgName={orgName} folders={folders} entries={entries} tree={tree} />
+      </div>
+      {/* Side by side when the pane has room, stacked when it doesn't —
+          measured on the pane, not the window, since the tree and the
+          window's own width both eat into it. */}
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-x-8 @min-[720px]:grid-cols-2">
+          <OrgMeetingDrafts orgId={orgId} folders={folders} />
+          <section className="min-w-0">
+            <h2 className="px-2 pt-6 pb-1 text-xs font-semibold text-muted-foreground">
+              {t("library.org.rootRecordings")}
+              {recordingCount > 0 && <span className="ml-1.5 font-normal tabular-nums">{recordingCount}</span>}
+            </h2>
+            {children}
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** An org's own page: 新增資料夾 first, then its folders as cards. */
+function OrgFolderCards({
+  orgId,
+  orgName,
+  folders,
+  entries,
+  tree,
+}: Readonly<{
+  orgId: string;
+  orgName: string;
+  folders: ScopeFolder[];
+  entries: HistoryCardItem[] | null;
+  tree: LibraryTree;
+}>) {
+  const openLibrary = useStore((s) => s.openLibrary);
+  return (
+    <>
+      <NewFolderCard
+        onCreate={(name) => {
+          tree.createOrgFolder(orgId, name).catch(() => {});
         }}
       />
-    </div>
+      {folders.map((f) => (
+        <FolderCard
+          key={f.id}
+          name={f.name}
+          count={(entries ?? []).filter((e) => e.folderId === f.id).length}
+          onOpen={() => openLibrary({ kind: "org", id: orgId, name: orgName, folderId: f.id })}
+        />
+      ))}
+    </>
   );
 }
 

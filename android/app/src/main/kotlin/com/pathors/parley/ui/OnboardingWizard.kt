@@ -164,13 +164,7 @@ fun OnboardingWizard(
     val first = if (hasAccount) OnboardingStep.ACCOUNT else OnboardingStep.INTRO
     BackHandler(enabled = step > first) { go(step.previous) }
     val palette = onboardingPalette()
-    val footer = when (step) {
-        OnboardingStep.INTRO -> FooterKind.SKIP_START
-        OnboardingStep.ACCOUNT -> if (hasAccount) FooterKind.SKIP_START else null
-        OnboardingStep.ORG -> if (org.choosing) null else FooterKind.BACK_NEXT
-        OnboardingStep.DONE -> null
-        else -> FooterKind.BACK_NEXT
-    }
+    val footer = footerFor(step, hasAccount = hasAccount, orgChoosing = org.choosing)
 
     Box(
         modifier
@@ -179,20 +173,7 @@ fun OnboardingWizard(
     ) {
         if (step.isHero) OnboardingHeroBars(palette)
         Column(Modifier.fillMaxSize()) {
-            if (step.isHero) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Spacer(Modifier.weight(1f))
-                    OnboardingLanguageButton(onHero = true)
-                }
-            } else {
-                OnboardingHeader(step)
-            }
+            OnboardingTopBar(step)
             Crossfade(
                 targetState = step,
                 animationSpec = tween(STEP_FADE_MS),
@@ -202,23 +183,15 @@ fun OnboardingWizard(
                 label = "onboarding-step",
             ) { shown ->
                 Box(Modifier.fillMaxSize()) {
-                    when (shown) {
-                        OnboardingStep.INTRO -> OnboardingIntroStep(container)
-                        OnboardingStep.ACCOUNT -> OnboardingAccountStep(
-                            container = container,
-                            hasAccount = hasAccount,
-                            onBack = { go(OnboardingStep.INTRO) },
-                        )
-                        OnboardingStep.ORG -> OnboardingOrgStep(
-                            model = org,
-                            onBack = { go(OnboardingStep.ACCOUNT) },
-                            onContinue = { go(OnboardingStep.PERMS) },
-                        )
-                        OnboardingStep.PERMS -> OnboardingPermsStep()
-                        OnboardingStep.MIC -> OnboardingMicStep(micCheck)
-                        OnboardingStep.CONTEXT -> OnboardingContextStep(container)
-                        OnboardingStep.DONE -> OnboardingDoneStep(onFinish)
-                    }
+                    OnboardingStepContent(
+                        step = shown,
+                        container = container,
+                        hasAccount = hasAccount,
+                        org = org,
+                        micCheck = micCheck,
+                        go = go,
+                        onFinish = onFinish,
+                    )
                 }
             }
             if (footer != null) {
@@ -235,6 +208,68 @@ fun OnboardingWizard(
 }
 
 private const val STEP_FADE_MS = 250
+
+/**
+ * The footer under [step]: Skip / Start on the welcome (and on the signed-in
+ * account confirmation), none while the organization step is choosing or on
+ * the last step, Back / Next everywhere else.
+ */
+private fun footerFor(step: OnboardingStep, hasAccount: Boolean, orgChoosing: Boolean): FooterKind? = when (step) {
+    OnboardingStep.INTRO -> FooterKind.SKIP_START
+    OnboardingStep.ACCOUNT -> if (hasAccount) FooterKind.SKIP_START else null
+    OnboardingStep.ORG -> if (orgChoosing) null else FooterKind.BACK_NEXT
+    OnboardingStep.DONE -> null
+    else -> FooterKind.BACK_NEXT
+}
+
+/** Above the step: the language button alone on a hero step, the step header on the rest. */
+@Composable
+private fun OnboardingTopBar(step: OnboardingStep) {
+    if (step.isHero) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.weight(1f))
+            OnboardingLanguageButton(onHero = true)
+        }
+    } else {
+        OnboardingHeader(step)
+    }
+}
+
+/** One step's page; [go] moves the wizard to another step. */
+@Composable
+private fun OnboardingStepContent(
+    step: OnboardingStep,
+    container: AppContainer,
+    hasAccount: Boolean,
+    org: OnboardingOrgModel,
+    micCheck: MicCheckModel,
+    go: (OnboardingStep) -> Unit,
+    onFinish: (OnboardingExit) -> Unit,
+) {
+    when (step) {
+        OnboardingStep.INTRO -> OnboardingIntroStep(container)
+        OnboardingStep.ACCOUNT -> OnboardingAccountStep(
+            container = container,
+            hasAccount = hasAccount,
+            onBack = { go(OnboardingStep.INTRO) },
+        )
+        OnboardingStep.ORG -> OnboardingOrgStep(
+            model = org,
+            onBack = { go(OnboardingStep.ACCOUNT) },
+            onContinue = { go(OnboardingStep.PERMS) },
+        )
+        OnboardingStep.PERMS -> OnboardingPermsStep()
+        OnboardingStep.MIC -> OnboardingMicStep(micCheck)
+        OnboardingStep.CONTEXT -> OnboardingContextStep(container)
+        OnboardingStep.DONE -> OnboardingDoneStep(onFinish)
+    }
+}
 
 // ── chrome ───────────────────────────────────────────────────────────────────
 

@@ -594,13 +594,9 @@ export function MeetingFloatingWindow() {
     setMini(on);
   }
 
-  /** Out of the full window dragged small: back to the frame's size. */
-  function growFromCompact() {
-    return growFromCompactWindow();
-  }
-
   if (mini) return <MiniWindow tab={tab} onTab={setTab} onExpand={() => void toggleMini(false)} />;
-  if (compact) return <MiniWindow fixed tab={tab} onTab={setTab} onExpand={() => void growFromCompact()} />;
+  // Out of the full window dragged small: back to the frame's size.
+  if (compact) return <MiniWindow fixed tab={tab} onTab={setTab} onExpand={() => void growFromCompactWindow()} />;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-background">

@@ -96,9 +96,7 @@ internal fun DeliveryPage(
     segments: List<TranscriptSegment>,
     speakerNames: Map<String, String>,
     selfSpeaker: String?,
-    assessment: DeliveryAssessment?,
-    /** Where the phone's own tone read stands, when the phone runs one; null otherwise. */
-    toneStatus: ArtifactDisplay?,
+    tone: DeliveryTone,
     strings: SpeakerLabel.Strings,
     markSelf: (String?) -> Unit,
     seek: (Long) -> Unit,
@@ -109,7 +107,7 @@ internal fun DeliveryPage(
         if (report == null) return@ResultScroll
         // The tone read is the user's; nobody else's is on the phone.
         val ownRead = report.viewed.isSelf && report.user != null
-        val read = if (ownRead) assessment else null
+        val read = if (ownRead) tone.assessment else null
         val label = { entry: DeliverySpeakers.RosterEntry ->
             SpeakerLabel.label(entry.source, entry.speaker, speakerNames, strings)
         }
@@ -122,27 +120,49 @@ internal fun DeliveryPage(
                 }
                 Kpis(report, read)
             }
-            val stats = report.stats
-            if (stats.paceTimeline.size > 1 || stats.pauses.isNotEmpty()) {
-                Group("01", R.string.delivery_group_pace, R.string.delivery_group_pace_desc) {
-                    if (stats.paceTimeline.size > 1) PaceChart(stats, seek)
-                    if (stats.pauses.isNotEmpty()) PauseChart(stats, seek)
-                }
-            }
-            Group("02", R.string.delivery_group_habits, R.string.delivery_group_habits_desc) {
-                ChartBlock(stringResource(R.string.delivery_chart_fillers)) {
-                    if (stats.fillers.isEmpty()) {
-                        Quiet(stringResource(R.string.delivery_chart_fillers_none))
-                    } else {
-                        WordBars(stats.fillers, stats.fillerTotal)
-                    }
-                }
-                ChartBlock(stringResource(R.string.delivery_chart_repeats)) { Repeats(stats, seek) }
-            }
+            PaceGroup(report.stats, seek)
+            HabitsGroup(report.stats, seek)
             Group("03", R.string.delivery_group_tone, R.string.delivery_group_tone_desc) {
-                Tone(ownRead, read, toneStatus)
+                Tone(ownRead, read, tone.status)
             }
         }
+    }
+}
+
+/**
+ * The AI tone read for 03 語氣與整體表達: the analysed [assessment], and
+ * [status], where the phone's own tone read stands when the phone runs one
+ * (null otherwise).
+ */
+internal data class DeliveryTone(
+    val assessment: DeliveryAssessment?,
+    val status: ArtifactDisplay?,
+)
+
+/** 01 語速與停頓, shown only when there is a pace curve or a pause to draw. */
+@Composable
+private fun PaceGroup(stats: SpeechStats, seek: (Long) -> Unit) {
+    val hasPace = stats.paceTimeline.size > 1
+    val hasPauses = stats.pauses.isNotEmpty()
+    if (!hasPace && !hasPauses) return
+    Group("01", R.string.delivery_group_pace, R.string.delivery_group_pace_desc) {
+        if (hasPace) PaceChart(stats, seek)
+        if (hasPauses) PauseChart(stats, seek)
+    }
+}
+
+/** 02 語言習慣: the filler words and the back-to-back repeats. */
+@Composable
+private fun HabitsGroup(stats: SpeechStats, seek: (Long) -> Unit) {
+    Group("02", R.string.delivery_group_habits, R.string.delivery_group_habits_desc) {
+        ChartBlock(stringResource(R.string.delivery_chart_fillers)) {
+            if (stats.fillers.isEmpty()) {
+                Quiet(stringResource(R.string.delivery_chart_fillers_none))
+            } else {
+                WordBars(stats.fillers, stats.fillerTotal)
+            }
+        }
+        ChartBlock(stringResource(R.string.delivery_chart_repeats)) { Repeats(stats, seek) }
     }
 }
 
@@ -758,23 +778,43 @@ private fun Repeats(stats: SpeechStats, seek: (Long) -> Unit) {
 
 @Composable
 private fun Tone(ownRead: Boolean, read: DeliveryAssessment?, status: ArtifactDisplay?) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     if (read == null) {
-        when {
-            ownRead && status == ArtifactDisplay.RUNNING ->
-                SectionStatus(stringResource(R.string.delivery_analyzing), ArtifactDisplay.RUNNING)
-            ownRead && status == ArtifactDisplay.QUEUED ->
-                SectionStatus(stringResource(R.string.delivery_queued), ArtifactDisplay.QUEUED)
-            ownRead && status == ArtifactDisplay.ERROR ->
-                SectionStatus(stringResource(R.string.delivery_error), ArtifactDisplay.ERROR)
-            else -> Text(
-                text = stringResource(if (ownRead) R.string.delivery_tone_desktop else R.string.delivery_tone_others),
-                style = MaterialTheme.typography.bodyMedium,
-                color = muted,
-            )
-        }
-        return
+        ToneMissing(ownRead, status)
+    } else {
+        ToneReading(read)
     }
+}
+
+/**
+ * No tone read on screen: the phone's own read in flight or failed, when this
+ * is the user's; otherwise why there is none.
+ */
+@Composable
+private fun ToneMissing(ownRead: Boolean, status: ArtifactDisplay?) {
+    val pending = if (ownRead) toneStatusRes(status) else null
+    if (pending != null && status != null) {
+        SectionStatus(stringResource(pending), status)
+    } else {
+        Text(
+            text = stringResource(if (ownRead) R.string.delivery_tone_desktop else R.string.delivery_tone_others),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The line for a tone read still running, queued or failed; null for any other state. */
+@StringRes
+private fun toneStatusRes(status: ArtifactDisplay?): Int? = when (status) {
+    ArtifactDisplay.RUNNING -> R.string.delivery_analyzing
+    ArtifactDisplay.QUEUED -> R.string.delivery_queued
+    ArtifactDisplay.ERROR -> R.string.delivery_error
+    else -> null
+}
+
+@Composable
+private fun ToneReading(read: DeliveryAssessment) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ToneRow(stringResource(R.string.delivery_tone)) {
             Text(
@@ -790,20 +830,26 @@ private fun Tone(ownRead: Boolean, read: DeliveryAssessment?, status: ArtifactDi
                 )
             }
         }
-        val frequent = read.fillers.level == "frequent"
-        val level = stringResource(if (frequent) R.string.delivery_filler_frequent else R.string.delivery_filler_ok)
-        ToneRow(stringResource(R.string.delivery_fillers)) {
-            Text(
-                text = stringResource(R.string.delivery_chart_fillers_ai, level) +
-                    if (read.fillers.note.isEmpty()) "" else " · ${read.fillers.note}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (frequent) ParleyTheme.colors.warningText else MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        FillerReading(read)
         if (read.summary.isNotEmpty()) {
             Text(read.summary, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
         }
         Text(stringResource(R.string.delivery_tone_advisory), style = ParleyTextStyles.caption2, color = MaterialTheme.colorScheme.outline)
+    }
+}
+
+/** The AI's read of the filler words: fine or frequent, with its note. */
+@Composable
+private fun FillerReading(read: DeliveryAssessment) {
+    val frequent = read.fillers.level == "frequent"
+    val level = stringResource(if (frequent) R.string.delivery_filler_frequent else R.string.delivery_filler_ok)
+    ToneRow(stringResource(R.string.delivery_fillers)) {
+        Text(
+            text = stringResource(R.string.delivery_chart_fillers_ai, level) +
+                if (read.fillers.note.isEmpty()) "" else " · ${read.fillers.note}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (frequent) ParleyTheme.colors.warningText else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

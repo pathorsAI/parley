@@ -73,12 +73,63 @@ function dragSurface(mac: boolean): Record<string, string> {
 function onMacTitleBarPress(e: React.MouseEvent<HTMLElement>, fullscreen: boolean) {
   if (fullscreen) return;
   const target = e.target;
-  if (!(target instanceof HTMLElement) || !target.hasAttribute("data-drag-surface")) return;
+  if (!(target instanceof HTMLElement) || target.dataset.dragSurface === undefined) return;
   // No text cursor, no word selected by the double click.
   e.preventDefault();
   pressTitleBar(e, () => void toggleZoom(mainZoomFallback));
 }
 type Layout = AppSettings["layout"];
+
+/** A non-empty prep draft unlocks the explicit "clear prep" menu item. */
+function selectHasPrepDraft(s: ReturnType<typeof useStore.getState>): boolean {
+  return (
+    !!s.meetingFolderId ||
+    !!s.meetingContext.trim() ||
+    !!s.meetingTarget.trim() ||
+    s.todos.length > 0 ||
+    !isPlaybookEmpty(s.meetingPlaybook)
+  );
+}
+
+/** Reserve the leading gutter for macOS traffic lights and the trailing one
+ *  for Windows caption buttons; fullscreen shows no controls on either OS. */
+function titleBarPadding(mac: boolean, fullscreen: boolean): string {
+  const padLeft = !fullscreen && mac ? "pl-[104px]" : "pl-4";
+  const padRight = !fullscreen && !mac ? "pr-[140px]" : "pr-3";
+  return `${padLeft} ${padRight}`;
+}
+
+/** ONE recording pill: dot + elapsed on grey. The red dot is the only colour;
+ *  paused, it goes grey and still, so a paused meeting doesn't read as a
+ *  running one. Beside it, the paused label or the live mic level. */
+function RecordingVitals({
+  paused,
+  elapsed,
+  t,
+}: Readonly<{ paused: boolean; elapsed: string; t: TFn }>) {
+  return (
+    <>
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${
+          paused ? "bg-muted text-muted-foreground" : "bg-muted text-foreground"
+        }`}
+      >
+        <span
+          aria-hidden
+          className={`size-2 rounded-full ${
+            paused ? "bg-muted-foreground/60" : "animate-pulse bg-recording"
+          }`}
+        />
+        <span className="font-display text-[13px] font-semibold tabular-nums">{elapsed}</span>
+      </span>
+      {paused ? (
+        <span className="text-xs font-medium text-muted-foreground">{t("titlebar.paused")}</span>
+      ) : (
+        <LevelMeter source="me" className="h-1.5 w-14" />
+      )}
+    </>
+  );
+}
 
 
 function TrafficLights({
@@ -595,15 +646,7 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
   const openLibrary = useStore((s) => s.openLibrary);
   const resetPrep = useStore((s) => s.resetPrep);
   const setDraftOpen = useStore((s) => s.setDraftOpen);
-  // A non-empty prep draft unlocks the explicit "clear prep" menu item.
-  const hasPrepDraft = useStore(
-    (s) =>
-      !!s.meetingFolderId ||
-      !!s.meetingContext.trim() ||
-      !!s.meetingTarget.trim() ||
-      s.todos.length > 0 ||
-      !isPlaybookEmpty(s.meetingPlaybook)
-  );
+  const hasPrepDraft = useStore(selectHasPrepDraft);
   // Guard the start/stop toggle so a rapid double-click can't fire two overlapping
   // start/stop invokes (which is what could race two transcription sessions open,
   // or interleave a stop with a start). The ref blocks re-entry synchronously
@@ -622,6 +665,8 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
   // browser dev build).
   const meetingHere = meetingActive && !isTauri();
   const meetingElsewhere = (meetingActive || isFinalizingMeeting) && isTauri();
+  // The browser dev build finalizes in this window (no meeting window to do it).
+  const finalizingHere = isFinalizingMeeting && !isTauri();
   const studyMode = appMode === "study";
 
   // Vitals timer (top-left): elapsed RECORDED time, ticking 1 Hz.
@@ -676,7 +721,7 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
   // ("reload"), so every state where the button is absent or disabled has to be
   // a genuine no-op rather than a second start racing the first.
   useCommandShortcut("meeting.start", start, {
-    enabled: appMode !== "study" && !meetingHere && !(isFinalizingMeeting && !isTauri()) && !toggleBusy,
+    enabled: appMode !== "study" && !meetingHere && !finalizingHere && !toggleBusy,
   });
   // Deliberately no ⌘-anything for End. Ending is not undoable, and someone
   // reaching for a refresh must not be able to stop a recording — so it stays a
@@ -690,20 +735,16 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
     await guarded(cancelActiveMeeting);
   }
 
-  // Reserve the leading gutter for macOS traffic lights and the trailing one
-  // for Windows caption buttons; fullscreen shows no controls on either OS.
   const mac = isMac();
   // macOS: double-clicking the title bar zooms like Chrome (lib/window/zoom.ts),
   // which needs the frame to go back to.
   useTrackRestoreFrame(mac);
-  const padLeft = !fullscreen && mac ? "pl-[104px]" : "pl-4";
-  const padRight = !fullscreen && !mac ? "pr-[140px]" : "pr-3";
 
   return (
-    <header
+    <header // NOSONAR(S6848): pointer-only window drag / double-click zoom on bare title-bar stretches; not a control, the OS window menu is the keyboard path
       {...dragSurface(mac)}
       onMouseDown={mac ? (e) => onMacTitleBarPress(e, fullscreen) : undefined}
-      className={`relative grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 border-b bg-background ${padLeft} ${padRight}`}
+      className={`relative grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 border-b bg-background ${titleBarPadding(mac, fullscreen)}`}
     >
       {/* macOS traffic lights: native sizing/colours, glyphs reveal on hover of
           the whole cluster (not per-button), and the trio dims to grey when the
@@ -728,33 +769,7 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
             OUT, not a filing prompt — filing still has ONE home, the report
             page's link bar. */}
         {studyMode && <RecordingBreadcrumb t={t} />}
-        {meetingHere && (
-          <>
-            {/* ONE recording pill: dot + elapsed on grey. The red dot is the
-                only colour; paused, it goes grey and still, so a paused
-                meeting doesn't read as a running one. */}
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 ${
-                paused ? "bg-muted text-muted-foreground" : "bg-muted text-foreground"
-              }`}
-            >
-              <span
-                aria-hidden
-                className={`size-2 rounded-full ${
-                  paused ? "bg-muted-foreground/60" : "animate-pulse bg-recording"
-                }`}
-              />
-              <span className="font-display text-[13px] font-semibold tabular-nums">{elapsed}</span>
-            </span>
-            {paused ? (
-              <span className="text-xs font-medium text-muted-foreground">
-                {t("titlebar.paused")}
-              </span>
-            ) : (
-              <LevelMeter source="me" className="h-1.5 w-14" />
-            )}
-          </>
-        )}
+        {meetingHere && <RecordingVitals paused={paused} elapsed={elapsed} t={t} />}
       </div>
 
       {/* Titlebar-center switcher: live shows the posture switch
@@ -783,7 +798,7 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
           meetingActive={meetingHere}
           paused={paused}
           micMuted={micMuted}
-          finalizing={isFinalizingMeeting && !isTauri()}
+          finalizing={finalizingHere}
           busy={toggleBusy}
           hasPrepDraft={hasPrepDraft}
           onTogglePause={togglePause}
@@ -797,7 +812,7 @@ export function TitleBar({ fullscreen = false }: Readonly<{ fullscreen?: boolean
         {/* The "prepare first" door, beside the "record now" one. Offered only
             where 直接錄音 is: the study tense loads the open recording into the
             same prep fields, so a draft there would edit that recording. */}
-        {!studyMode && !meetingHere && !(isFinalizingMeeting && !isTauri()) && (
+        {!studyMode && !meetingHere && !finalizingHere && (
           <Button
             size="sm"
             variant="outline"

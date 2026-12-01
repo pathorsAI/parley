@@ -118,7 +118,7 @@ export function AppSidebar({ tree }: Readonly<{ tree: LibraryTree }>) {
   const rankKey =
     liveFolders
       .map((f) => `${f.id}:${f.pinnedAt ?? ""}`)
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .join("|") + (tree.summaries.length > 0 ? "#loaded" : "");
   const rankedIds = useMemo(
     () =>
@@ -454,7 +454,7 @@ function OrgFolderList({
   });
   const rankKey = pinned
     .map((f) => `${f.id}:${f.pinnedAt ?? ""}`)
-    .sort()
+    .sort((a, b) => a.localeCompare(b))
     .join("|");
   const rankedIds = useMemo(
     () =>

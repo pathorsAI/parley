@@ -226,61 +226,77 @@ private fun OwnerGroup(
     seek: (Long) -> Unit,
     tick: (String, Boolean) -> Unit,
 ) {
-    val kind = group.kind
-    val isSelf = kind is ActionOwners.Kind.Speaker && kind.isSelf
     Column {
-        Row(
-            modifier = Modifier
-                .padding(bottom = 6.dp)
-                .semantics(mergeDescendants = true) { heading() },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = when {
-                    kind is ActionOwners.Kind.Unassigned -> ResultIcons.Unassigned
-                    isSelf -> ResultIcons.PersonFilled
-                    else -> ResultIcons.Person
-                },
-                contentDescription = null,
-                tint = if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = group.name ?: stringResource(R.string.result_unassigned),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(R.string.result_items_count, group.items.size),
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        OwnerHeader(group)
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         group.items.forEach { item ->
-            Row(
-                modifier = Modifier.padding(vertical = 10.dp),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ActionCheck(item, canTick, tick)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = item.text,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                        ),
-                        color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                    item.atMs?.let { MomentLink(it, seek) }
-                }
-            }
+            ActionItem(item, canTick, seek, tick)
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        }
+    }
+}
+
+@Composable
+private fun OwnerHeader(group: ActionOwners.Group<ActionItemRow>) {
+    val kind = group.kind
+    val isSelf = kind is ActionOwners.Kind.Speaker && kind.isSelf
+    Row(
+        modifier = Modifier
+            .padding(bottom = 6.dp)
+            .semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = when {
+                kind is ActionOwners.Kind.Unassigned -> ResultIcons.Unassigned
+                isSelf -> ResultIcons.PersonFilled
+                else -> ResultIcons.Person
+            },
+            contentDescription = null,
+            tint = if (isSelf) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = group.name ?: stringResource(R.string.result_unassigned),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(R.string.result_items_count, group.items.size),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** One action item: its tick, its text (struck through once done), and its moment. */
+@Composable
+private fun ActionItem(
+    item: ActionItemRow,
+    canTick: Boolean,
+    seek: (Long) -> Unit,
+    tick: (String, Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ActionCheck(item, canTick, tick)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.text,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    textDecoration = if (item.done) TextDecoration.LineThrough else null,
+                ),
+                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+            item.atMs?.let { MomentLink(it, seek) }
         }
     }
 }

@@ -174,6 +174,62 @@ function ActionItemRow({ item: a, onSeek }: Readonly<{ item: ActionItem; onSeek:
   );
 }
 
+/** The owner's name in a group header: a speaker's name opens a rename field
+ *  on click; an owner who isn't a speaker (or nobody) is plain text. */
+function OwnerName({
+  name,
+  speakerKey,
+  custom,
+  editing,
+  onEditing,
+  onRename,
+  t,
+}: Readonly<{
+  name: ActionOwnerGroup["name"];
+  speakerKey: string | undefined;
+  custom: string | undefined;
+  editing: boolean;
+  onEditing: (editing: boolean) => void;
+  onRename: (key: string, name: string) => void;
+  t: ReturnType<typeof useI18n>["t"];
+}>) {
+  if (!speakerKey) {
+    return (
+      <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+        {name ?? t("actionItems.owner.unassigned")}
+      </span>
+    );
+  }
+  if (editing) {
+    return (
+      <span className="min-w-0 flex-1">
+        <SpeakerNameInput
+          defaultValue={custom ?? ""}
+          placeholder={name ?? ""}
+          onCommit={(next) => {
+            onRename(speakerKey, next);
+            onEditing(false);
+          }}
+          onCancel={() => onEditing(false)}
+          className="mb-0 w-40 text-xs"
+        />
+      </span>
+    );
+  }
+  return (
+    <span className="min-w-0 flex-1">
+      <button
+        type="button"
+        title={t("actionItems.owner.rename")}
+        onClick={() => onEditing(true)}
+        className="max-w-full cursor-text truncate rounded-sm text-left text-xs font-semibold hover:text-primary"
+      >
+        {name}
+      </button>
+    </span>
+  );
+}
+
 /** One owner's items under a header: a person mark (filled and in the accent
  *  for the user), the owner's name, the count. A speaker's name is editable
  *  here as on 回放 — the same `setSpeakerName`, so 回放, 評分 and this page
@@ -199,35 +255,15 @@ function ActionItemGroupSection({
           className={cn("size-3.5 shrink-0", group.isSelf ? "fill-primary text-primary" : "text-muted-foreground")}
           aria-hidden="true"
         />
-        {key && editing ? (
-          <span className="min-w-0 flex-1">
-            <SpeakerNameInput
-              defaultValue={custom ?? ""}
-              placeholder={group.name ?? ""}
-              onCommit={(name) => {
-                setSpeakerName(key, name);
-                setEditing(false);
-              }}
-              onCancel={() => setEditing(false)}
-              className="mb-0 w-40 text-xs"
-            />
-          </span>
-        ) : key ? (
-          <span className="min-w-0 flex-1">
-            <button
-              type="button"
-              title={t("actionItems.owner.rename")}
-              onClick={() => setEditing(true)}
-              className="max-w-full cursor-text truncate rounded-sm text-left text-xs font-semibold hover:text-primary"
-            >
-              {group.name}
-            </button>
-          </span>
-        ) : (
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold">
-            {group.name ?? t("actionItems.owner.unassigned")}
-          </span>
-        )}
+        <OwnerName
+          name={group.name}
+          speakerKey={key}
+          custom={custom}
+          editing={editing}
+          onEditing={setEditing}
+          onRename={setSpeakerName}
+          t={t}
+        />
         <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
           {t("actionItems.owner.count", { n: group.items.length })}
         </span>

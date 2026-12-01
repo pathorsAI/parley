@@ -58,7 +58,7 @@ async function matchLoaded(): Promise<void> {
   if (s.selfSpeaker || s.segments.some((seg) => seg.source === "me" && seg.isFinal && seg.text.trim())) return;
   const speakers = speakerSpans(s.segments, replay.audioOffsetMs ?? 0);
   if (speakers.length < 1) return;
-  const cacheKey = `${replay.id}|${speakers.map((sp) => sp.key).sort().join(",")}`;
+  const cacheKey = `${replay.id}|${speakers.map((sp) => sp.key).sort((a, b) => a.localeCompare(b)).join(",")}`;
   if (done.has(cacheKey)) {
     s.setVoiceSelfKey(done.get(cacheKey) ?? null);
     return;
@@ -87,7 +87,7 @@ export function useVoiceSelf(): void {
   const speakerSet = useStore((s) => {
     const keys = new Set<string>();
     for (const seg of s.segments) if (seg.isFinal && seg.text.trim()) keys.add(speakerKey(seg));
-    return [...keys].sort().join(",");
+    return [...keys].sort((a, b) => a.localeCompare(b)).join(",");
   });
   useEffect(() => {
     if (!replayId || !speakerSet) return;

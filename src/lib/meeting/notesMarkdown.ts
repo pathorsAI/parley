@@ -15,7 +15,16 @@ export function normalizeNotesMarkdown(markdown: string): string {
 
 /** A line that carries no words of its own: list or task markers, a quote
  *  marker, a heading hash, a code fence or a rule. */
-const SYNTAX_ONLY = /^\s*(?:(?:[-*+]|\d+[.)])\s*(?:\[[ xX]?\]\s*)?|>+\s*|#{1,6}\s*|`{3,}.*|~{3,}.*|(?:[-*_]\s*){3,})$/;
+const SYNTAX_ONLY: readonly RegExp[] = [
+  /^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]?\]\s*)?$/, // list item or task, empty
+  /^\s*>+\s*$/, // quote marker
+  /^\s*#{1,6}\s*$/, // heading hashes
+  /^\s*`{3,}.*$/, // backtick code fence
+  /^\s*~{3,}.*$/, // tilde code fence
+  /^\s*(?:[-*_]\s*){3,}$/, // thematic break
+];
+
+const isSyntaxOnly = (line: string): boolean => SYNTAX_ONLY.some((re) => re.test(line));
 
 /**
  * How many notes a text holds: one per line that has words on it. A list of
@@ -24,7 +33,7 @@ const SYNTAX_ONLY = /^\s*(?:(?:[-*+]|\d+[.)])\s*(?:\[[ xX]?\]\s*)?|>+\s*|#{1,6}\
  */
 export function notesLineCount(notes: string): number {
   if (!notes) return 0;
-  return notes.split("\n").filter((line) => line.trim() && !SYNTAX_ONLY.test(line)).length;
+  return notes.split("\n").filter((line) => line.trim() && !isSyntaxOnly(line)).length;
 }
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
@@ -49,7 +58,7 @@ export function notesForDisplay(notes: string): string {
       if (fenced || !line.trim()) return line;
       const next = lines[i + 1];
       // Only a line followed by another line of text needs the break.
-      if (next === undefined || !next.trim() || line.endsWith("  ")) return line;
+      if (!next?.trim() || line.endsWith("  ")) return line;
       return `${line.trimEnd()}  `;
     })
     .join("\n");
