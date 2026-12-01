@@ -146,8 +146,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * sections), **後續行動** (the action items by owner, and the brief's next
  * steps), **評分** (the delivery report, computed from the transcript) and
  * **回放** (the player and the transcript) — with 筆記 and 會議背景 behind
- * 更多 ▾ when the meeting has them. The top bar carries 連接 AI (the hand-off
- * to the user's own AI) and the `⋯` menu.
+ * 更多 ▾ when the meeting has them. The top bar carries the `⋯` menu.
  *
  * On a personal recording the analysis is the study pipeline's
  * (`study/StudyPass`): whatever the desktop or another phone already wrote,
@@ -550,7 +549,10 @@ private class DetailMenu(
     var copies by mutableIntStateOf(0)
         private set
 
-    /** 連接 AI: the share sheet with the analysis prompt; the checklist ticks once a target is picked. */
+    /**
+     * Share to AI (the guide bar, the summary's generate prompt): the share
+     * sheet with the analysis prompt; the checklist ticks once a target is picked.
+     */
     fun shareToAI() {
         TranscriptClipboard.shareToAI(
             context,
@@ -559,7 +561,7 @@ private class DetailMenu(
         )
     }
 
-    /** The guide bar's "Copy with analysis prompt". */
+    /** The guide bar's "Copy with analysis prompt", and the menu's Copy for AI. */
     fun copyWithPrompt() {
         val payload = handoff()
         if (payload.isEmpty()) return
@@ -700,8 +702,9 @@ private class DownloadItem(val downloading: Boolean, val percent: Int, val onCli
 }
 
 /**
- * The trailing toolbar: search (回放 only), then 連接 AI right next to the
- * `⋯` menu.
+ * The trailing toolbar: search (回放 only), then the `⋯` menu. Connecting an
+ * AI to the whole library is not about one meeting, so it is Settings ›
+ * Connect AI rather than a button here (#810).
  */
 @Composable
 private fun DetailToolbarActions(
@@ -719,42 +722,14 @@ private fun DetailToolbarActions(
             Icon(Icons.Default.Search, stringResource(R.string.transcript_search))
         }
     }
-    ConnectAiButton(enabled = !menu.transcriptEmpty, onClick = menu::shareToAI)
     DetailOverflowMenu(menu, copy, download)
 }
 
 /**
- * 連接 AI — the desktop's AskYourAi, mapped to what the phone has: the share
- * sheet, with the analysis prompt wrapped around the transcript. Drawn as a
- * toolbar glyph in the tint with its words; the plug is the desktop's
- * (lucide `Plug`).
- */
-@Composable
-private fun ConnectAiButton(enabled: Boolean, onClick: () -> Unit) {
-    val tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(ResultIcons.Plug, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
-        Text(
-            text = stringResource(R.string.result_connect_ai),
-            style = MaterialTheme.typography.bodyMedium,
-            color = tint,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * The `⋯` menu — the desktop's 複製 menu: one copy for the open tab (the
- * transcript with the analysis prompt is what 連接 AI hands over, so it is not
- * repeated), Download while the audio is not here, Re-transcribe, Delete. No
- * Move to folder: the folder is on the page, under the name.
+ * The `⋯` menu — the desktop's 複製 menu: one copy for the open tab, Copy
+ * for AI (the transcript with the analysis prompt), Download while the audio
+ * is not here, Re-transcribe, Delete. No Move to
+ * folder: the folder is on the page, under the name.
  *
  * Re-transcribing and deleting sit last and behind a confirmation each: one
  * spends transcription hours, the other cannot be undone, and neither should
@@ -793,8 +768,31 @@ private fun DetailOverflowMenu(menu: DetailMenu, copy: TabCopy, download: Downlo
                     },
                 )
             }
+            // The desktop's 複製 › 附分析提示: the transcript wrapped in the
+            // analysis prompt, ready to paste into ChatGPT or Claude. Connecting
+            // an AI to the whole library is Settings › Connect AI (#810).
+            if (!menu.transcriptEmpty) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.result_copy_for_ai))
+                            Text(
+                                text = stringResource(R.string.result_copy_for_ai_caption),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    leadingIcon = { Icon(ResultIcons.Copy, contentDescription = null) },
+                    onClick = {
+                        menu.open = false
+                        // Counts as copied (the glyph ticks) and as handed to an AI.
+                        menu.copyWithPrompt()
+                    },
+                )
+            }
             if (download != null) {
-                if (text != null) HorizontalDivider()
+                if (text != null || !menu.transcriptEmpty) HorizontalDivider()
                 DropdownMenuItem(
                     text = {
                         Text(

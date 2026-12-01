@@ -86,7 +86,8 @@ import kotlinx.serialization.json.putJsonObject
  * ended meeting opens, filing card on top), `adjust` (the same, its folder
  * picker open), Settings (`settings`, alias `account`: the sheet's main page;
  * `settings-account`, its Account page; `settings-orgs`, the same with three
- * organizations; `settings-dictionary`, the personal dictionary over it — see
+ * organizations; `settings-connect-ai`, its Connect AI page;
+ * `settings-dictionary`, the personal dictionary over it — see
  * [SettingsScenario]), the result page's tabs (`result-summary`,
  * `result-actions`, `result-delivery`, `result-delivery-group`,
  * `result-replay`, `result-rename` — see [ResultScenario]), `movetofolder` (the transcript with the folder picker
@@ -184,7 +185,7 @@ object DemoMode {
     }
 
     /** Which page of the Settings sheet a [SettingsScenario] opens. */
-    enum class SettingsPage { MAIN, ACCOUNT, DICTIONARY }
+    enum class SettingsPage { MAIN, ACCOUNT, CONNECT_AI, DICTIONARY }
 
     /**
      * A frame of the Settings sheet (`AccountSheet`), opened without a tap.
@@ -205,6 +206,9 @@ object DemoMode {
 
         /** The Account page with three organizations. */
         ORGS("settings-orgs", SettingsPage.ACCOUNT, extraOrgs = true),
+
+        /** Connect AI: Add to Claude and the MCP server address. */
+        CONNECT_AI("settings-connect-ai", SettingsPage.CONNECT_AI),
 
         /** The personal dictionary, opened over the sheet, with [lexicon]'s words. */
         DICTIONARY("settings-dictionary", SettingsPage.DICTIONARY),

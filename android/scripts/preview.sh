@@ -75,6 +75,7 @@ ROUTES=(
   "settings:Settings: the sheet's main page"
   "settings-account:Settings › Account: organizations, usage, sign out"
   "settings-orgs:Settings › Account with three organizations"
+  "settings-connect-ai:Settings › Connect AI: Add to Claude and the MCP address"
   "settings-dictionary:the personal dictionary, opened from Settings"
   "movetofolder:the folder picker over sixteen folders"
   "report:a recording's report, every artifact done"

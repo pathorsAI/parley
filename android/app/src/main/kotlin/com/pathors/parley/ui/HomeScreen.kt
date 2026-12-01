@@ -295,6 +295,7 @@ fun HomeScreen(
         showAccount = target.screen == DemoMode.Screen.ACCOUNT
         accountStart = when (target.settings?.page) {
             DemoMode.SettingsPage.ACCOUNT -> SettingsStartPage.ACCOUNT
+            DemoMode.SettingsPage.CONNECT_AI -> SettingsStartPage.CONNECT_AI
             DemoMode.SettingsPage.DICTIONARY -> SettingsStartPage.DICTIONARY
             DemoMode.SettingsPage.MAIN, null -> SettingsStartPage.MAIN
         }

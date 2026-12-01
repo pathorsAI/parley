@@ -847,9 +847,10 @@
     <string name="result_tab_replay">Replay</string>
     <string name="result_tab_more">More</string>
     <string name="result_pause">Pause</string>
-    <string name="result_connect_ai">Connect AI</string>
     <string name="result_more">More</string>
     <string name="result_copied">Copied</string>
+    <string name="result_copy_for_ai">Copy for AI</string>
+    <string name="result_copy_for_ai_caption">Transcript with the analysis prompt</string>
     <string name="result_copy_summary">Copy Summary</string>
     <string name="result_copy_actions">Copy Actions</string>
     <string name="result_copy_transcript">Copy transcript</string>
@@ -924,6 +925,9 @@
     <string name="settings_group_recordings">Recordings</string>
     <string name="settings_group_general">General</string>
     <string name="settings_group_support">Support</string>
+    <string name="settings_connect_ai">Connect AI</string>
+    <string name="connect_ai_add_to_claude">Add to Claude</string>
+    <string name="connect_ai_mcp_header">Other AI: MCP server address</string>
     <string name="account_orgs_title">Organizations</string>
     <plurals name="account_org_count">
         <item quantity="one">%1$d organization</item>
