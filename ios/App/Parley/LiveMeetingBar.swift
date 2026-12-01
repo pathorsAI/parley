@@ -48,18 +48,17 @@ struct RecordingReturnBar: View {
                         .foregroundStyle(Color(.secondaryLabel))
                         .accessibilityHidden(true)
                 }
-                // A pale blue, part see-through, over a blur of the list
-                // behind it; the app's blue on the glyph and the word, the
-                // time in grey.
+                // White at 70% over a blur of the list behind it; the app's
+                // blue on the glyph and the word, the time in grey.
                 .padding(.horizontal, 18)
                 .frame(minHeight: 52)
                 .background {
                     ZStack {
-                        Capsule().fill(.ultraThinMaterial).opacity(0.55)
+                        Capsule().fill(.ultraThinMaterial)
                         Capsule().fill(Self.tint)
                     }
                 }
-                .overlay(Capsule().strokeBorder(Theme.primary.opacity(0.18), lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(Color(.separator).opacity(0.6), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.1), radius: 10, y: 3)
                 .contentShape(Capsule())
             }
@@ -71,12 +70,11 @@ struct RecordingReturnBar: View {
         }
     }
 
-    /// A pale blue, 40% opaque — the brand blue's lightest wash; in dark
-    /// mode a deep blue at the same strength.
+    /// White at 70% (the page's colour in dark mode), over the blur.
     private static let tint = Color(UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(hex: 0x1D3350).withAlphaComponent(0.35)
-            : UIColor(hex: 0xEAF3FF).withAlphaComponent(0.35)
+            ? UIColor.systemBackground.resolvedColor(with: traits).withAlphaComponent(0.7)
+            : UIColor.white.withAlphaComponent(0.7)
     })
 
     private static func format(_ seconds: TimeInterval) -> String {
