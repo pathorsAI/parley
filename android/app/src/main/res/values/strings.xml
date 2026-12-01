@@ -465,6 +465,14 @@
     <string name="meeting_view_draft">View meeting draft</string>
     <!-- Record screen: the text link at the end of the chip row for a meeting started from a draft. -->
     <string name="meeting_draft_chip">Meeting draft</string>
+    <!-- The record screen's panel tabs (#804): the desktop meeting window's 逐字稿 and 教練. -->
+    <string name="meeting_tab_transcript">Transcript</string>
+    <string name="meeting_tab_coach">Coach</string>
+    <!-- 教練 (live suggestions): what the tab needs, its opening agenda card, and its empty state. -->
+    <string name="coach_needs_sign_in">Live suggestions need a Parley Cloud sign-in.</string>
+    <string name="coach_needs_draft">Start the meeting from a meeting draft, and suggestions drawn from its background, agenda and playbook appear here.</string>
+    <string name="coach_start_with">Start with</string>
+    <string name="coach_empty">Suggestions appear here, one after another, when the other side finishes a sentence or the talk goes quiet.</string>
     <!-- A meeting draft's button (the desktop's home.upcoming.start): start recording this meeting. -->
     <string name="draft_start">Start</string>
     <plurals name="library_folder_card_count">

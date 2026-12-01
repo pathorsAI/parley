@@ -31,9 +31,10 @@ data class CloudDraftTodo(
 )
 
 /**
- * A draft as `GET /v1/drafts` returns it — only the fields the phone shows.
- * The negotiation fields, the playbook and the org share ride along in the
- * response and are ignored here.
+ * A draft as `GET /v1/drafts` returns it — the fields the phone shows, plus
+ * the negotiation setup and the playbook the live suggestions read
+ * ([LiveSuggest.meetingBriefText], [LiveSuggestEngine]). The org share rides
+ * along in the response and is ignored here.
  */
 data class CloudMeetingDraft(
     val id: String,
@@ -50,6 +51,18 @@ data class CloudMeetingDraft(
     val updatedAt: Long = 0L,
     /** Epoch ms of the deletion; null = live. */
     val deletedAt: Long? = null,
+    /**
+     * The negotiation setup (`meetingBatna` / `meetingTarget` / `meetingFloor`
+     * on the wire): null when absent or not a string.
+     */
+    val meetingBatna: String? = null,
+    val meetingTarget: String? = null,
+    val meetingFloor: String? = null,
+    /**
+     * How to steer when the other side says something, and where the talk can
+     * go next. Empty when the row has none (a server from before playbooks).
+     */
+    val playbook: MeetingPlaybook = MeetingPlaybook(),
 )
 
 /**
@@ -82,6 +95,12 @@ object MeetingDraftJson {
             meetingFolderId = obj.draftString("meetingFolderId"),
             updatedAt = obj.draftMs("updatedAt") ?: 0L,
             deletedAt = obj.draftMs("deletedAt"),
+            meetingBatna = obj.draftString("meetingBatna"),
+            meetingTarget = obj.draftString("meetingTarget"),
+            meetingFloor = obj.draftString("meetingFloor"),
+            // [MeetingPlaybook.parse] is the desktop's `normalizePlaybook`; a
+            // playbook that is not even an object reads as the empty one.
+            playbook = MeetingPlaybook.parse(obj["playbook"]),
         )
     }
 

@@ -452,6 +452,14 @@
     <string name="draft_edit_on_desktop">會議草稿請在電腦版 Parley 編輯。</string>
     <string name="meeting_view_draft">查看會議草稿</string>
     <string name="meeting_draft_chip">會議草稿</string>
+    <!-- The record screen's panel tabs (#804): the desktop meeting window's 逐字稿 and 教練. -->
+    <string name="meeting_tab_transcript">逐字稿</string>
+    <string name="meeting_tab_coach">教練</string>
+    <!-- 教練 (live suggestions): what the tab needs, its opening agenda card, and its empty state. -->
+    <string name="coach_needs_sign_in">即時建議需要登入 Parley Cloud。</string>
+    <string name="coach_needs_draft">從會議草稿開始的會議，教練會依草稿的背景、議程和劇本，在這裡給你即時建議。</string>
+    <string name="coach_start_with">先從這些開始</string>
+    <string name="coach_empty">對方講完一句或冷場時，建議會一則則出現在這裡。</string>
     <!-- A meeting draft's button (the desktop's home.upcoming.start): start recording this meeting. -->
     <string name="draft_start">開始</string>
     <plurals name="library_folder_card_count">

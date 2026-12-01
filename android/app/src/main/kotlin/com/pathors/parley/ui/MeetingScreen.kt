@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
@@ -121,6 +122,8 @@ import com.pathors.parley.feedback.FeedbackTrigger
 import com.pathors.parley.feedback.ProblemSignals
 import com.pathors.parley.feedback.RecordingContext
 import com.pathors.parley.kit.CaptureRecovery
+import com.pathors.parley.kit.LiveSuggest
+import com.pathors.parley.kit.LiveSuggestInput
 import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.library.FolderDirectory
 import com.pathors.parley.library.FolderScope
@@ -540,16 +543,15 @@ private fun MeetingContent(
                 TranscriptCopy(segments)
             }
         }
-        Box(
-            Modifier
+        MeetingPanel(
+            session = session,
+            segments = segments,
+            state = state,
+            modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .clip(PANEL_SHAPE)
-                .background(MaterialTheme.colorScheme.surfaceContainer, PANEL_SHAPE),
-        ) {
-            LiveTranscript(segments, state)
-        }
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+        )
         // Above the dock, not in the transcript: it is about the recording
         // that just ended, and it must not scroll away with the words.
         (state as? MeetingState.Finished)?.takeUnless { endsOnResultPage(it) }?.let { finished ->
@@ -595,7 +597,6 @@ private class DockReadout(
     val hearing: Boolean get() = state == MeetingState.Recording && !micAlarming
 }
 
-private val PANEL_SHAPE = RoundedCornerShape(12.dp)
 private val BUTTON_SHAPE = RoundedCornerShape(9.dp)
 private val CHIP_SHAPE = RoundedCornerShape(6.dp)
 
@@ -1689,13 +1690,96 @@ private fun failureMessage(reason: MeetingFailure): String = when (reason) {
     MeetingFailure.UNKNOWN -> stringResource(R.string.failure_unknown)
 }
 
-// ── the transcript ───────────────────────────────────────────────────────────
+// ── the panel: 逐字稿 | 教練 ─────────────────────────────────────────────────
 
 /**
- * The transcript, inside the meeting's muted panel. No tab strip and no label:
- * while recording the phone shows the transcript and nothing else, so a lone
- * 逐字稿 tab would only name what is plainly there.
+ * The meeting's muted panel under its two tabs (#804), iOS `transcriptPanel`:
+ * 逐字稿, the live transcript, and 教練, the live suggestions ([LiveCoach]).
+ * The selected tab is the panel's own fill, so the panel's corner under it is
+ * square and the two read as one shape.
+ *
+ * While a meeting is on screen the coach ticks once a second, as the desktop's
+ * engine does: it decides whether this moment asks for a suggestion, and lets
+ * old ones go. A new meeting starts it afresh — on 教練 when the meeting came
+ * from a draft. The screenshot demo has no cloud: `record-coach` seeds the
+ * tab with made-up cards instead, and nothing ticks.
  */
+@Composable
+private fun MeetingPanel(
+    session: LiveMeeting?,
+    segments: List<TranscriptSegment>,
+    state: MeetingState,
+    modifier: Modifier = Modifier,
+) {
+    val container = rememberContainer()
+    val choices by MeetingDraft.choices.collectAsState()
+    val authed by container.auth.isSignedIn.collectAsState(initial = false)
+    val signedIn = authed || DemoMode.isActive
+    val language = LiveCoach.language(LocalConfiguration.current.locales[0])
+    val navigation by DemoMode.navigation.collectAsState()
+    val coach = LiveCoach.engine
+    val tab = LiveCoach.panelTab
+
+    LaunchedEffect(container) { LiveCoach.cloud = container.cloud }
+    LaunchedEffect(session, choices.draftId, navigation?.serial) {
+        val meeting = session ?: return@LaunchedEffect
+        LiveCoach.adopt(meeting, choices.draftId)
+        if (DemoMode.isActive && navigation?.coachTab == true) {
+            coach.showForDemo(DemoMode.coachCards(), currentCount = 1)
+            LiveCoach.panelTab = LivePanelTab.COACH
+        }
+    }
+    val signedInNow by rememberUpdatedState(signedIn)
+    val languageNow by rememberUpdatedState(language)
+    LaunchedEffect(session) {
+        val meeting = session ?: return@LaunchedEffect
+        if (DemoMode.isActive) return@LaunchedEffect
+        while (true) {
+            delay(COACH_TICK_MS)
+            val now = MeetingDraft.choices.value
+            coach.tick(
+                LiveSuggestInput(
+                    segments = meeting.segments.value,
+                    nowMs = meeting.elapsedMs.value,
+                    recording = meeting.state.value == MeetingState.Recording,
+                    draft = if (signedInNow) now.draft?.draft else null,
+                    agendaOpen = now.agenda.filter { !it.done }.map { it.text },
+                    agendaAll = now.agenda.map { LiveSuggest.AgendaEntry(it.id, it.text, it.done) },
+                    language = languageNow,
+                ),
+            )
+        }
+    }
+
+    val fill = MaterialTheme.colorScheme.surfaceContainer
+    val shape = RoundedCornerShape(
+        topStart = if (tab == LivePanelTab.TRANSCRIPT) 0.dp else 12.dp,
+        topEnd = if (tab == LivePanelTab.COACH) 0.dp else 12.dp,
+        bottomEnd = 12.dp,
+        bottomStart = 12.dp,
+    )
+    Column(modifier) {
+        LivePanelTabs(selection = tab, onSelect = { LiveCoach.panelTab = it }, fill = fill)
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(fill, shape),
+        ) {
+            when (tab) {
+                LivePanelTab.TRANSCRIPT -> LiveTranscript(segments, state)
+                LivePanelTab.COACH -> LiveCoachFeed(engine = coach, hasDraft = choices.draft != null, signedIn = signedIn)
+            }
+        }
+    }
+}
+
+private const val COACH_TICK_MS = 1_000L
+
+// ── the transcript ───────────────────────────────────────────────────────────
+
+/** The transcript, inside the meeting's muted panel under its 逐字稿 tab. */
 @Composable
 private fun LiveTranscript(segments: List<TranscriptSegment>, state: MeetingState) {
     val context = LocalContext.current
