@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { folderColorVars, type FolderColor } from "../../lib/library/folderColors";
+import { FolderColorDot } from "./FolderColorMenu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 /** The card's drawn size in the UX file (3541:9358 / 3541:9359), and the size
@@ -10,6 +12,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 const DRAWN = { w: 151, h: 136 };
 const SHOWN_W = 200;
 const SCALE = SHOWN_W / DRAWN.w;
+
+/** The folder front's outline (public/library/folder-front.svg), for a
+ *  coloured front drawn over the same shape. */
+const FRONT_PATH =
+  "M151 99C151 103.418 147.418 107 143 107H8C3.58172 107 0 103.418 0 99V8C0 3.58172 3.58172 0 8 0H70.46C73.9891 0 77.1013 2.31248 78.1197 5.69144L81.9223 18.3086C82.9407 21.6875 86.0529 24 89.582 24H143C147.418 24 151 27.5817 151 32V99Z";
 
 /**
  * One folder as a card, for an org's page: a grey back panel, two sheets of
@@ -22,8 +29,15 @@ const SCALE = SHOWN_W / DRAWN.w;
 export function FolderCard({
   name,
   count,
+  color,
   onOpen,
-}: Readonly<{ name: string; count: number; onOpen: () => void }>) {
+}: Readonly<{
+  name: string;
+  count: number;
+  /** The folder's colour mark (lib/library/folderColors), if it has one. */
+  color?: FolderColor | null;
+  onOpen: () => void;
+}>) {
   const { t } = useI18n();
   return (
     <button
@@ -33,9 +47,10 @@ export function FolderCard({
       className="group relative shrink-0 cursor-pointer rounded-[10px] text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       style={{ width: SHOWN_W, height: DRAWN.h * SCALE }}
     >
-      <FolderDrawing hover empty={count === 0}>
-        <p className="truncate text-[12px] text-[#333] transition-colors duration-500 ease-[var(--ob-ease)] group-hover:text-[#3b82f6] dark:text-[#e5e7eb] dark:group-hover:text-[#60a5fa]">
-          {name}
+      <FolderDrawing hover empty={count === 0} color={color}>
+        <p className="flex items-center gap-[5px] truncate text-[12px] text-[#333] transition-colors duration-500 ease-[var(--ob-ease)] group-hover:text-[#3b82f6] dark:text-[#e5e7eb] dark:group-hover:text-[#60a5fa]">
+          {color && <FolderColorDot color={color} className="size-[7px]" />}
+          <span className="truncate">{name}</span>
         </p>
         <p className="text-[10px] text-[#a3a3a3] dark:text-[#8b95a3]">{t("library.folderCard.count", { count })}</p>
       </FolderDrawing>
@@ -88,8 +103,9 @@ function DraftFolderCard({ onDone }: Readonly<{ onDone: (name: string | null) =>
 function FolderDrawing({
   hover = false,
   empty = false,
+  color,
   children,
-}: Readonly<{ hover?: boolean; empty?: boolean; children: ReactNode }>) {
+}: Readonly<{ hover?: boolean; empty?: boolean; color?: FolderColor | null; children: ReactNode }>) {
   const h = (cls: string) => (hover ? cls : "");
   return (
     <div
@@ -113,11 +129,13 @@ function FolderDrawing({
       {/* Light and dark drawings of the front (the dark ones fade to navy). */}
       {(["", "-dark"] as const).map((v) => (
         <span key={v} className={v ? "hidden dark:contents" : "contents dark:hidden"}>
-          <img
-            alt=""
-            src={`/library/folder-front${v}.svg`}
-            className={`absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none transition-opacity duration-500 ease-[var(--ob-ease)] ${h("group-hover:opacity-0")}`}
-          />
+          {color ? null : (
+            <img
+              alt=""
+              src={`/library/folder-front${v}.svg`}
+              className={`absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none transition-opacity duration-500 ease-[var(--ob-ease)] ${h("group-hover:opacity-0")}`}
+            />
+          )}
           {hover && (
             <img
               alt=""
@@ -127,6 +145,25 @@ function FolderDrawing({
           )}
         </span>
       ))}
+      {/* A coloured folder's front: the same outline in its colour, the
+          pressed front's gradient in another hue (as on the phones). */}
+      {color && (
+        <svg
+          aria-hidden
+          viewBox="0 0 151 107"
+          preserveAspectRatio="none"
+          style={folderColorVars(color)}
+          className={`absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none transition-opacity duration-500 ease-[var(--ob-ease)] ${h("group-hover:opacity-0")}`}
+        >
+          <defs>
+            <linearGradient id={`fc-${color}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" className="[stop-color:var(--fc-top)] dark:[stop-color:var(--fc-top-dark)]" />
+              <stop offset="1" className="[stop-color:var(--fc-bottom)] dark:[stop-color:var(--fc-bottom-dark)]" />
+            </linearGradient>
+          </defs>
+          <path fill={`url(#fc-${color})`} d={FRONT_PATH} />
+        </svg>
+      )}
       <div className="absolute top-[95px] right-[12px] left-[12px] flex flex-col gap-[2px] leading-normal">{children}</div>
     </div>
   );

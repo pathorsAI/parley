@@ -55,6 +55,7 @@ import {
   routeFiling,
 } from "../../lib/library/libraryView";
 import type { LibraryDestination, OrgHandoffMode } from "../../lib/library/destination";
+import { useFolderColors } from "../../lib/library/folderColors";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -763,6 +764,7 @@ function OrgFolderCards({
   tree: LibraryTree;
 }>) {
   const openLibrary = useStore((s) => s.openLibrary);
+  const folderColors = useFolderColors();
   return (
     <>
       <NewFolderCard
@@ -774,6 +776,7 @@ function OrgFolderCards({
         <FolderCard
           key={f.id}
           name={f.name}
+          color={folderColors[f.id]}
           count={(entries ?? []).filter((e) => e.folderId === f.id).length}
           onOpen={() => openLibrary({ kind: "org", id: orgId, name: orgName, folderId: f.id })}
         />

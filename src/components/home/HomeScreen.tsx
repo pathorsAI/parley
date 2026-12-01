@@ -19,6 +19,7 @@ import { shortcutCaps } from "../../lib/voiceTyping/caps";
 import { isSampleEntry } from "../../lib/onboarding/sample";
 import { TranscribingPulse, useTranscribingPulse } from "../onboarding/TranscribingPulse";
 import { HomeBackdrop } from "./HomeBackdrop";
+import { useFolderColors } from "../../lib/library/folderColors";
 
 /** How many recordings the 最近錄音 list shows before 查看全部 takes over. */
 const RECENT_COUNT = 4;
@@ -34,6 +35,7 @@ const RECENT_COUNT = 4;
  */
 export function HomeScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
   const { t, language } = useI18n();
+  const folderColors = useFolderColors();
   const userName = useStore((s) => s.settings.userName);
   const openLibrary = useStore((s) => s.openLibrary);
   const gettingStarted = useStore((s) => s.settings.gettingStarted) ?? DEFAULT_GETTING_STARTED;
@@ -123,6 +125,7 @@ export function HomeScreen({ tree }: Readonly<{ tree: LibraryTree }>) {
               <FolderCard
                 key={f.id}
                 name={f.name}
+                color={folderColors[f.id]}
                 count={tree.summaries.filter((e) => e.folderId === f.id).length}
                 onOpen={() => openLibrary({ kind: "personal", node: { kind: "folder", folderId: f.id } })}
               />
