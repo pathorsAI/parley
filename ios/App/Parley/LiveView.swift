@@ -577,10 +577,31 @@ struct LiveView: View {
             .accessibilityLabel(Text("Library"))
             .accessibilityHint(Text("The meeting keeps recording."))
             Spacer(minLength: 8)
-            if recorder.meetingDraft != nil { draftLink }
+            // The draft and the copy as a pair: the same size glyphs, the same
+            // blue, the draft's word in the same type.
+            if recorder.meetingDraft != nil {
+                Button {
+                    showingDraft = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.text")
+                            .accessibilityHidden(true)
+                        Text("Meeting draft")
+                            .lineLimit(1)
+                    }
+                    .font(.parley.subheadline)
+                    .fixedSize()
+                    .foregroundStyle(Theme.primary)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("View meeting draft"))
+            }
             copyButton
-                .font(.parley.body)
-                .tint(Color(.label).opacity(0.8))
+                .font(.parley.subheadline)
+                .tint(Theme.primary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
