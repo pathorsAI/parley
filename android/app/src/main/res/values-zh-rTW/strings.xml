@@ -422,8 +422,10 @@
     <string name="org_role_owner">擁有者</string>
     <string name="org_role_admin">管理員</string>
     <string name="org_role_member">成員</string>
-    <string name="library_folder_all">全部</string>
     <string name="library_folder_unfiled">未歸檔</string>
+    <!-- The recordings list's title as its folder switch (FolderMenuTitle.kt), and its search -->
+    <string name="library_folder_menu_hint">選擇資料夾</string>
+    <string name="library_search">搜尋</string>
     <!-- The Library's overview (LibraryOverview.kt) and its empty states -->
     <string name="library_all_recordings">全部錄音</string>
     <string name="library_import_audio">匯入音訊</string>
@@ -488,7 +490,7 @@
     <string name="library_share_original_kept">已有一份複本在「%1$s」，但個人空間裡的原始錄音沒能刪除。恢復連線後，請到個人空間自行刪除。</string>
     <string name="home_delete_error_forbidden_org">只有上傳者或管理員可以刪除這筆錄音。</string>
     <string name="home_delete_confirm_body_org">這會從「%2$s」永久刪除「%1$s」，組織裡的每個人都將看不到。此動作無法復原。</string>
-    <!-- Folder management from the chip row (HomeScreen FolderChips) -->
+    <!-- Folder management: a folder's long-press menu and New folder -->
     <string name="library_folder_actions">資料夾選項</string>
     <string name="library_folder_rename">重新命名</string>
     <string name="library_folder_delete">刪除</string>

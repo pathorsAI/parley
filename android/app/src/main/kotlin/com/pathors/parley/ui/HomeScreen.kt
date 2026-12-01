@@ -2,7 +2,6 @@ package com.pathors.parley.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -13,7 +12,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -34,8 +32,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,12 +39,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -70,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,7 +80,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -146,8 +142,8 @@ import kotlinx.coroutines.launch
  * cards in one sideways row, and the four newest recordings — with the
  * meeting drafts the desktop prepared around the folders in the personal
  * library (即將開始的會議 above them, 會議草稿 under them; read-only, #774).
- * Everything else is one tap away on the full list: See all opens it with its
- * folder chips and pager, unchanged; a folder card opens that folder alone; a
+ * Everything else is one tap away on the full list: See all opens it, its
+ * title the folder menu (#808); a folder card opens that folder alone; a
  * draft opens its own read-only page, and 會議草稿's 查看全部 every draft. All
  * are pages of this one screen rather than routes of their own, because they
  * read and act on the same view model state (the scope, the folders, the
@@ -198,6 +194,9 @@ fun HomeScreen(
     var pageKey by rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
     val page = LibraryPage.parse(pageKey)
     var query by rememberSaveable { mutableStateOf("") }
+    // The full list's search, folded into a magnifier in its top bar until
+    // it is wanted (iOS's minimized search); the overview keeps its field.
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
     // The page a draft's page goes back to: the overview, or the drafts list
     // it was opened from.
     var draftReturnKey by rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
@@ -246,7 +245,7 @@ fun HomeScreen(
     // button in the top bar. Pull to refresh stays for the impatient.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
-    // Opening a page leaves the last one's search behind, and the pager's
+    // Opening a page leaves the last one's search behind, and the list's
     // folder follows the page: All for See all, the folder for its card.
     fun openPage(target: LibraryPage) {
         if (target is LibraryPage.Draft) {
@@ -264,6 +263,7 @@ fun HomeScreen(
             }
         }
         query = ""
+        searchOpen = false
         viewModel.selectFolder(
             when (target) {
                 is LibraryPage.Folder -> FolderFilter.Folder(target.id)
@@ -372,7 +372,6 @@ fun HomeScreen(
         onImport = onImport,
         onUpload = { viewModel.uploadNow() },
         onRefresh = { viewModel.refresh() },
-        onSelectFolder = viewModel::selectFolder,
         folderActions = FolderChipActions(
             onCreate = { namingFolder = FolderNaming.Create },
             onRename = { namingFolder = FolderNaming.Rename(it) },
@@ -468,11 +467,35 @@ fun HomeScreen(
                         LibraryPage.Folders -> stringResource(R.string.library_overview_folders)
                         LibraryPage.Drafts -> stringResource(R.string.library_drafts_title)
                         is LibraryPage.Draft -> stringResource(R.string.draft_page_title)
-                        else -> stringResource(R.string.library_all_recordings)
+                        // See all: named after the page the menu chose.
+                        else -> when (val filter = state.folderFilter) {
+                            FolderFilter.All -> stringResource(R.string.library_all_recordings)
+                            FolderFilter.Unfiled -> stringResource(R.string.library_folder_unfiled)
+                            is FolderFilter.Folder ->
+                                state.folders.firstOrNull { it.id == filter.id }?.name.orEmpty()
+                        }
                     },
                     onBack = { goBack() },
-                    // A coloured folder's page carries its mark beside the title.
+                    // A coloured folder's page carries its mark beside the title —
+                    // opened from its card, where the title is not a menu.
                     dot = (page as? LibraryPage.Folder)?.let { folderColors[it.id] },
+                    // See all's title is the folder switch (#808): no chip row,
+                    // however many folders there are.
+                    folderMenu = if (page == LibraryPage.All) {
+                        { title, modifier ->
+                            FolderMenuTitle(
+                                title = title,
+                                folders = state.folders,
+                                current = state.folderFilter,
+                                colors = folderColors,
+                                onSelect = viewModel::selectFolder,
+                                onNewFolder = { namingFolder = FolderNaming.Create },
+                                modifier = modifier,
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 ) {
                     if (page == LibraryPage.Folders) {
                         FoldersPageActions(
@@ -481,16 +504,34 @@ fun HomeScreen(
                             onAdd = { namingFolder = FolderNaming.Create },
                         )
                     }
+                    if (page.searchesRecordings && !searchOpen) {
+                        IconButton(onClick = { searchOpen = true }) {
+                            Icon(Icons.Default.Search, stringResource(R.string.library_search))
+                        }
+                    }
                 }
             }
             // The search is the recordings'; the drafts' pages and the folders
-            // page have nothing it finds.
-            if (page.searchesRecordings) {
+            // page have nothing it finds. On the overview it is a field in the
+            // page, where somebody arrives looking for a meeting; on the full
+            // list it waits behind the magnifier in the top bar, so the top of
+            // the page is one line: back, the folder menu, search.
+            if (page == LibraryPage.Overview) {
                 PageSearchField(
                     query = query,
                     onQueryChange = { query = it },
                     hint = searchHint,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                )
+            } else if (page.searchesRecordings && searchOpen) {
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    hint = searchHint,
+                    onClose = {
+                        query = ""
+                        searchOpen = false
+                    },
                 )
             }
             val body = Modifier
@@ -697,7 +738,7 @@ private fun Modifier.edgeToEdge(inset: Dp): Modifier = layout { measurable, cons
 }
 
 /**
- * What the library's banners, chips and rows call back into — and the two
+ * What the library's banners, folder menus and rows call back into — and the two
  * facts from outside the library state they draw: where each recording's audio
  * is, and the import that just landed.
  */
@@ -706,7 +747,6 @@ private class LibraryCallbacks(
     val onImport: () -> Unit,
     val onUpload: () -> Unit,
     val onRefresh: () -> Unit,
-    val onSelectFolder: (FolderFilter) -> Unit,
     /** The folders' long-press Rename / Delete and the "+" / New folder. */
     val folderActions: FolderChipActions = FolderChipActions(),
     /** The "keeps failing to sync" prompt under a queued row: send, or ×. */
@@ -836,13 +876,18 @@ private fun LibraryActions(
  * or the folder's name, with its colour mark ([dot]) when it has one. A plain
  * Android app bar row: this page is pushed over the overview, so it reads as
  * one level down rather than as a tab root. [actions] sit at the trailing end
- * (the folders page's layout switch and "+").
+ * (the folders page's layout switch and "+", the full list's search).
+ *
+ * [folderMenu], when given, draws the title instead of the plain text — See
+ * all's folder switch ([FolderMenuTitle]) — handed the title and the modifier
+ * that gives it the row's free width.
  */
 @Composable
 private fun FullListHeader(
     title: String,
     onBack: () -> Unit,
     dot: FolderColor? = null,
+    folderMenu: (@Composable (title: String, modifier: Modifier) -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -860,15 +905,19 @@ private fun FullListHeader(
             FolderColorDot(dot)
             Spacer(Modifier.width(8.dp))
         }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-        )
+        if (folderMenu != null) {
+            folderMenu(title, Modifier.weight(1f))
+        } else {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+        }
         actions()
     }
 }
@@ -1094,12 +1143,11 @@ private fun OverviewFolders(
 }
 
 /**
- * The full list from See all (or a search from the overview): the folder chips
- * and, under them, one pull-to-refresh pager with a page per chip: the finger
- * drags the pages, a fling carries them, and the pager snaps. The pager and
- * `state.folderFilter` are kept in step both ways, each effect bailing when the
- * other already agrees, so a chip tap moves the pager and a settled swipe moves
- * the chip without either echoing back.
+ * The full list from See all (or a search from the overview): one folder's
+ * worth of recordings, the folder chosen from the page's title
+ * ([FolderMenuTitle]) and kept in `state.folderFilter`. The chip row and the
+ * pager that swiped between folders are gone: a row of 20–40 folders could not
+ * be read by sliding along it (#808).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1111,59 +1159,28 @@ private fun LibraryBody(
     callbacks: LibraryCallbacks,
     modifier: Modifier = Modifier,
 ) {
-    val pages = remember(state.folders) { LibraryFolders.pages(state.folders) }
-    val pagerState = rememberPagerState(
-        initialPage = pages.indexOf(state.folderFilter).coerceAtLeast(0),
-    ) { pages.size }
-    LaunchedEffect(state.folderFilter, pages) {
-        val index = pages.indexOf(state.folderFilter)
-        if (index < 0 || index == pagerState.targetPage) return@LaunchedEffect
-        pagerState.animateScrollToPage(index)
+    val filter = state.folderFilter
+    val visible = remember(library, state.folders, filter, query) {
+        HomeViewModel.visibleRecordings(library, state.folders, filter, query)
     }
-    val latestFilter by rememberUpdatedState(state.folderFilter)
-    LaunchedEffect(pagerState.settledPage) {
-        pages.getOrNull(pagerState.settledPage)?.let { if (it != latestFilter) callbacks.onSelectFolder(it) }
-    }
-    Column(modifier) {
-        // The row is up whenever there is a folder, or once a load has
-        // finished without one: with no folders it is only the "+", which is
-        // the one place an org library can make its first folder. It waits
-        // out the first load so the lone "+" does not flash up ahead of the
-        // chips it belongs after (iOS `LibraryView.list`).
-        if (state.folders.isNotEmpty() || !state.loading) {
-            FolderChips(
-                folders = state.folders,
-                selected = state.folderFilter,
-                onSelect = callbacks.onSelectFolder,
-                actions = callbacks.folderActions,
+    PullToRefreshBox(
+        isRefreshing = state.loading,
+        onRefresh = callbacks.onRefresh,
+        state = rememberPullToRefreshState(),
+        modifier = modifier,
+    ) {
+        // A list state per folder, so another folder opens at its top rather
+        // than at the last one's scroll.
+        key(pageKey(filter)) {
+            LibraryList(
+                state = state,
+                visible = visible,
+                filter = filter,
+                query = query,
+                meetingLive = meetingLive,
+                callbacks = callbacks,
+                listState = rememberLazyListState(),
             )
-        }
-        PullToRefreshBox(
-            isRefreshing = state.loading,
-            onRefresh = callbacks.onRefresh,
-            state = rememberPullToRefreshState(),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                key = { pageKey(pages[it]) },
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                val filter = pages[page]
-                val visible = remember(library, state.folders, page, query) {
-                    HomeViewModel.visibleRecordings(library, state.folders, filter, query)
-                }
-                LibraryList(
-                    state = state,
-                    visible = visible,
-                    filter = filter,
-                    query = query,
-                    meetingLive = meetingLive,
-                    callbacks = callbacks,
-                    listState = rememberLazyListState(),
-                )
-            }
         }
     }
 }
@@ -1206,7 +1223,7 @@ private fun FolderBody(
     }
 }
 
-/** One stable key per library page, shared by the chip row and the pager. */
+/** One stable key per library page. */
 private fun pageKey(page: FolderFilter): String = when (page) {
     FolderFilter.All -> "all"
     FolderFilter.Unfiled -> "unfiled"
@@ -1447,172 +1464,6 @@ internal fun orgRoleLabel(role: String?): Int = when (role) {
     OrgRole.ADMIN -> R.string.org_role_admin
     else -> R.string.org_role_member
 }
-
-/**
- * All, Unfiled, then the scope's folders in the server's order — one page of
- * the library's pager each ([LibraryFolders.pages]), horizontally scrollable
- * because a folder is a customer and there are dozens.
- *
- * iOS's underlined labels rather than Material filter chips. A filled chip was
- * a fill behind content, and it made the folder row the loudest thing above the
- * list; an underline says "this one" with the same signal blue and no area at
- * all (see `docs/design/ios-visual-language.md`). Each chip is still a
- * selectable tab to TalkBack. The row scrolls itself so the selected chip is on
- * screen, which matters when the selection changes from somewhere other than a
- * tap on it (a swipe of the pager, or a scope switch resetting to All).
- */
-@Composable
-private fun FolderChips(
-    folders: List<CloudFolder>,
-    selected: FolderFilter,
-    onSelect: (FolderFilter) -> Unit,
-    actions: FolderChipActions,
-) {
-    val listState = rememberLazyListState()
-    // With no folders, All and Unfiled are the same list, so the row is only
-    // the "+".
-    val pages = remember(folders) { if (folders.isEmpty()) emptyList() else LibraryFolders.pages(folders) }
-    // Only when the chip is not already fully on screen: scrolling a visible
-    // chip to the leading edge would clip "All" for no reason.
-    LaunchedEffect(selected, pages) {
-        val index = pages.indexOf(selected)
-        if (index < 0) return@LaunchedEffect
-        val layout = listState.layoutInfo
-        val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
-        val fullyVisible = item != null && item.offset >= layout.viewportStartOffset &&
-            item.offset + item.size <= layout.viewportEndOffset
-        if (!fullyVisible) listState.animateScrollToItem(index)
-    }
-    val all = stringResource(R.string.library_folder_all)
-    val unfiled = stringResource(R.string.library_folder_unfiled)
-    LazyRow(
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        items(pages, key = ::pageKey) { page ->
-            val label = when (page) {
-                FolderFilter.All -> all
-                FolderFilter.Unfiled -> unfiled
-                is FolderFilter.Folder -> folders.firstOrNull { it.id == page.id }?.name.orEmpty()
-            }
-            // Long-press, the platform's door to "more about this one", so the
-            // row itself stays chips and nothing else. Real folders only: All
-            // and Unfiled are views of the library, not things anyone made.
-            val folder = (page as? FolderFilter.Folder)?.let { f -> folders.firstOrNull { it.id == f.id } }
-            FolderChip(
-                label = label,
-                selected = page == selected,
-                onClick = { onSelect(page) },
-                menu = folder?.let(actions::menuFor),
-            )
-        }
-        item(key = "new-folder") { NewFolderButton(onClick = actions.onCreate) }
-    }
-}
-
-/**
- * The trailing "+": a new folder in whatever library is showing.
- *
- * Drawn like an unselected chip — the quiet colour, a glyph over the same
- * transparent 1dp rule — so it reads as the end of the row rather than a
- * button laid on top of it, and the row keeps its height. The touch target is
- * the 48dp minimum around the small glyph. After the last folder, so an
- * overflowing row scrolls to reach it, and not one of the pager's pages.
- */
-@Composable
-private fun NewFolderButton(onClick: () -> Unit) {
-    val label = stringResource(R.string.library_folder_new)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .widthIn(min = 48.dp)
-            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label }
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-    ) {
-        Icon(
-            Icons.Default.Add,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.height(5.dp))
-        Spacer(Modifier.height(1.dp))
-    }
-}
-
-/**
- * One folder: a label over a 1dp rule, blue and semibold when selected, the
- * rule transparent otherwise — always laid out, so a chip does not change
- * height on tap. The colour change runs 0.2 s, iOS's `easeInOut(0.2)`, so the
- * underline and the blue carry across to the new chip instead of snapping.
- *
- * A real folder's chip also carries [menu]: a long-press opens Rename, Color
- * and Delete under it (iOS's context menu), and a coloured folder's chip a
- * 6dp dot of its colour before the label. All and Unfiled get neither.
- */
-@Composable
-private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit, menu: FolderMenuActions? = null) {
-    val signal = MaterialTheme.colorScheme.primary
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    val textColor by animateColorAsState(
-        targetValue = if (selected) signal else quiet,
-        animationSpec = tween(durationMillis = ChipAnimationMs),
-        label = "chip-text",
-    )
-    val ruleColor by animateColorAsState(
-        targetValue = if (selected) signal else Color.Transparent,
-        animationSpec = tween(durationMillis = ChipAnimationMs),
-        label = "chip-rule",
-    )
-    var menuOpen by remember { mutableStateOf(false) }
-    val actionsLabel = stringResource(R.string.library_folder_actions)
-    Box {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .widthIn(max = 220.dp)
-                .semantics { this.selected = selected }
-                .combinedClickable(
-                    role = Role.Tab,
-                    onClick = onClick,
-                    onLongClickLabel = menu?.let { actionsLabel },
-                    onLongClick = menu?.let { { menuOpen = true } },
-                )
-                .padding(horizontal = 4.dp, vertical = 8.dp)
-                // The rule is as wide as the label, not as the 220dp cap.
-                .width(IntrinsicSize.Max),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                menu?.color?.let { color ->
-                    FolderColorDot(color, size = 6.dp)
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(5.dp))
-            Canvas(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp),
-            ) { drawRect(ruleColor) }
-        }
-        if (menu != null) {
-            FolderActionsMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
-        }
-    }
-}
-
-private const val ChipAnimationMs = 200
 
 /**
  * The second press before a recording goes away for good.

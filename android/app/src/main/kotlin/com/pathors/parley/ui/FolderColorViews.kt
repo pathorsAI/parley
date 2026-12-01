@@ -100,7 +100,7 @@ internal class FolderMenuActions(
 )
 
 /**
- * A folder's long-press menu — wherever a folder is (its card, its chip, its
+ * A folder's long-press menu — wherever a folder is (its card, its
  * row): Rename, Color, Delete. Color opens the palette in the same menu (a
  * dropdown has no submenus): None and the six colours, each with its swatch,
  * the current one ticked, and a way back. Delete is red, its glyph too.
