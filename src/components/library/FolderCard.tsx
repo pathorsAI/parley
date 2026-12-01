@@ -40,9 +40,9 @@ const FRONT_PATH =
  * One folder as a card, for an org's page: a grey back panel, two sheets of
  * paper tucked in (only when it holds a recording — an empty folder is drawn
  * empty), the folder's front with its tab, and the name and how many
- * recordings it holds. Under the pointer the back turns blue, the papers rise,
- * the front takes its blue wash and the name its blue — the design's hover
- * state, eased.
+ * recordings it holds. Under the pointer the papers rise and the folder
+ * deepens in its own colour — grey for an uncoloured folder, never a blue
+ * that belongs to no folder.
  */
 export function FolderCard({
   name,
@@ -65,7 +65,7 @@ export function FolderCard({
   // uncoloured one takes the design's blue.
   const nameHover = color
     ? "group-hover:text-[var(--fc-dot)] dark:group-hover:text-[var(--fc-dot-dark)]"
-    : "group-hover:text-[#3b82f6] dark:group-hover:text-[#60a5fa]";
+    : "group-hover:text-[#111] dark:group-hover:text-white";
   const card = renaming ? (
     <div className="relative shrink-0" style={{ width: SHOWN_W, height: DRAWN.h * SCALE }}>
       <FolderDrawing empty={count === 0} color={color}>
@@ -230,7 +230,7 @@ function FolderDrawing({
         className={`absolute top-0 left-0 h-[106px] w-[151px] rounded-[8px] bg-[#e1e1e1] transition-colors duration-500 ease-[var(--ob-ease)] dark:bg-[#1c2533] ${
           color
             ? h("group-hover:bg-[var(--fc-top)] dark:group-hover:bg-[var(--fc-top-dark)]")
-            : h("group-hover:bg-[#d4e5ef] dark:group-hover:bg-[#1d3350]")
+            : h("group-hover:bg-[#d4d4d4] dark:group-hover:bg-[#243041]")
         }`}
       />
       {/* The two papers, rising a little on hover. */}
@@ -252,14 +252,7 @@ function FolderDrawing({
             <img
               alt=""
               src={`/library/folder-front${v}.svg`}
-              className={`absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none transition-opacity duration-500 ease-[var(--ob-ease)] ${h("group-hover:opacity-0")}`}
-            />
-          )}
-          {hover && !color && (
-            <img
-              alt=""
-              src={`/library/folder-front-hover${v}.svg`}
-              className="absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none opacity-0 transition-opacity duration-500 ease-[var(--ob-ease)] group-hover:opacity-100"
+              className={`absolute top-[29px] left-0 block h-[107px] w-[151px] max-w-none transition-[filter] duration-500 ease-[var(--ob-ease)] ${h("group-hover:brightness-[0.96]")}`}
             />
           )}
         </span>
