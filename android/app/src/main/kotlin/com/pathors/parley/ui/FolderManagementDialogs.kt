@@ -32,7 +32,7 @@ import com.pathors.parley.cloud.CloudFolder
 import com.pathors.parley.library.FolderColor
 
 /**
- * The chip row's name dialog: a new folder, or a new name for one that exists
+ * The folders' name dialog: a new folder, or a new name for one that exists
  * — iOS `LibraryView`'s `FolderNaming`.
  */
 internal sealed interface FolderNaming {
@@ -42,7 +42,7 @@ internal sealed interface FolderNaming {
 }
 
 /**
- * What a folder's long-press menu (card, chip or row) and the "+" ask for, and
+ * What a folder's long-press menu (card or row) and New folder ask for, and
  * the colour marks they draw ([colors], by folder id; `FolderColorStore`).
  */
 internal class FolderChipActions(
