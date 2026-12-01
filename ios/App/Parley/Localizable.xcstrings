@@ -3240,6 +3240,23 @@
         }
       }
     },
+    "Hide controls" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide controls"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合控制列"
+          }
+        }
+      }
+    },
     "Highlight at %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -7882,6 +7899,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "應該是"
+          }
+        }
+      }
+    },
+    "Show controls" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show controls"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開控制列"
           }
         }
       }

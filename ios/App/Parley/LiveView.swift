@@ -28,6 +28,8 @@ struct LiveView: View {
     @StateObject private var recorder = MeetingRecorder()
     /// 逐字稿 or 教練, over the meeting panel.
     @State private var panelTab: LivePanelTab = .transcript
+    /// The control dock folded to one line (clock + waveform, End).
+    @State private var dockCollapsed = false
     /// How far the meeting screen is being pulled down (the fold-away gesture).
     @State private var pullDown: CGFloat = 0
     /// A pull that starts in the top this many points (the top bar) folds the
@@ -338,27 +340,66 @@ struct LiveView: View {
     /// at a glance — and the three actions. Discard sits apart from End on the
     /// left, so the two ways out are never side by side under a thumb.
     private var controlDock: some View {
-        VStack(spacing: 8) {
-            // No input picker here (#803): a phone records from the one
-            // microphone it has; trouble with it shows in the warning strip.
-            HStack(spacing: 6) {
-                clockPill
-                Spacer(minLength: 8)
-            }
-            WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
-                .frame(height: 30)
-                .accessibilityHidden(true)
-            HStack(spacing: 8) {
-                discardButton
-                pauseButton
-                Spacer(minLength: 8)
-                endButton
+        VStack(spacing: 0) {
+            // The grabber: drag the dock down to fold it to one line, up to
+            // open it again (a tap toggles).
+            Capsule()
+                .fill(Color(.tertiaryLabel))
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity, minHeight: 18)
+                .contentShape(Rectangle())
+                .onTapGesture { setDock(collapsed: !dockCollapsed) }
+                .accessibilityElement()
+                .accessibilityLabel(dockCollapsed ? Text("Show controls") : Text("Hide controls"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { setDock(collapsed: !dockCollapsed) }
+            if dockCollapsed {
+                // Folded: the clock and the waveform on one line, and End.
+                HStack(spacing: 10) {
+                    clockPill
+                    WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
+                        .frame(height: 28)
+                        .accessibilityHidden(true)
+                    endButton
+                }
+                .padding(.bottom, 8)
+                .transition(.opacity)
+            } else {
+                // No input picker here (#803): a phone records from the one
+                // microphone it has; trouble with it shows in the warning strip.
+                VStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        clockPill
+                        Spacer(minLength: 8)
+                    }
+                    WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
+                        .frame(height: 34)
+                        .accessibilityHidden(true)
+                    HStack(spacing: 8) {
+                        discardButton
+                        pauseButton
+                        Spacer(minLength: 8)
+                        endButton
+                    }
+                }
+                .padding(.top, 2)
+                .padding(.bottom, 10)
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
         .overlay(alignment: .top) { hairline }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { drag in
+                    let dy = drag.translation.height
+                    if dy > 30 { setDock(collapsed: true) } else if dy < -30 { setDock(collapsed: false) }
+                })
+    }
+
+    private func setDock(collapsed: Bool) {
+        withAnimation(.spring(duration: 0.3)) { dockCollapsed = collapsed }
     }
 
     /// The recording clock: a pulsing red dot and the elapsed time on a grey
@@ -577,8 +618,8 @@ struct LiveView: View {
             .accessibilityLabel(Text("Library"))
             .accessibilityHint(Text("The meeting keeps recording."))
             Spacer(minLength: 8)
-            // The draft and the copy as a pair: the same size glyphs, the same
-            // blue, the draft's word in the same type.
+            // The draft and the copy at the same size; the draft is a link
+            // (blue), the copy stays the grey it is everywhere else.
             if recorder.meetingDraft != nil {
                 Button {
                     showingDraft = true
@@ -601,7 +642,7 @@ struct LiveView: View {
             }
             copyButton
                 .font(.parley.subheadline)
-                .tint(Theme.primary)
+                .tint(Color(.label).opacity(0.8))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
