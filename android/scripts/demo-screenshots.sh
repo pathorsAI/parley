@@ -50,8 +50,9 @@ RESULT_ROUTES=(
   result-replay result-rename result-more result-notes result-context
 )
 # Settings (DemoMode.SettingsScenario): the sheet's main page, its Account
-# page, the same with three organizations, and the personal dictionary.
-SETTINGS_ROUTES=(settings settings-account settings-orgs settings-dictionary)
+# page, the same with three organizations, Connect AI, and the personal
+# dictionary.
+SETTINGS_ROUTES=(settings settings-account settings-orgs settings-connect-ai settings-dictionary)
 # Seconds after launch: one frame inside each welcome beat
 # (LapMotion.WelcomeSchedule starts: 0 / 1.8 / 3.4 / 6.4 / 8.3 / 11.0).
 WELCOME_AT=(1 2.8 5 7.4 9.8 13)

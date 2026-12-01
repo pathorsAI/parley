@@ -828,9 +828,10 @@
     <string name="result_tab_replay">回放</string>
     <string name="result_tab_more">更多</string>
     <string name="result_pause">暫停</string>
-    <string name="result_connect_ai">連接 AI</string>
     <string name="result_more">更多</string>
     <string name="result_copied">已複製</string>
+    <string name="result_copy_for_ai">複製給 AI 分析</string>
+    <string name="result_copy_for_ai_caption">逐字稿附分析提示</string>
     <string name="result_copy_summary">複製總結</string>
     <string name="result_copy_actions">複製後續行動</string>
     <string name="result_copy_transcript">複製逐字稿</string>
@@ -905,6 +906,9 @@
     <string name="settings_group_recordings">錄音</string>
     <string name="settings_group_general">一般</string>
     <string name="settings_group_support">支援</string>
+    <string name="settings_connect_ai">連接 AI</string>
+    <string name="connect_ai_add_to_claude">在 Claude 中連接</string>
+    <string name="connect_ai_mcp_header">其他 AI：MCP server 網址</string>
     <string name="account_orgs_title">組織</string>
     <plurals name="account_org_count">
         <item quantity="other">%1$d 個組織</item>

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
@@ -34,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -63,7 +60,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pathors.parley.BuildConfig
@@ -86,8 +82,21 @@ import com.pathors.parley.ui.theme.rememberThemePreferenceStore
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-/** Where [AccountSheet] opens: its main page, the Account page, or the personal dictionary over it. */
-enum class SettingsStartPage { MAIN, ACCOUNT, DICTIONARY }
+/**
+ * Where [AccountSheet] opens: its main page, the Account page, Connect AI, or
+ * the personal dictionary over it.
+ */
+enum class SettingsStartPage { MAIN, ACCOUNT, CONNECT_AI, DICTIONARY }
+
+/** The sheet's second pages; null is its main page. */
+private enum class SheetPage { ACCOUNT, CONNECT_AI }
+
+private val SettingsStartPage.sheetPage: SheetPage?
+    get() = when (this) {
+        SettingsStartPage.ACCOUNT -> SheetPage.ACCOUNT
+        SettingsStartPage.CONNECT_AI -> SheetPage.CONNECT_AI
+        SettingsStartPage.MAIN, SettingsStartPage.DICTIONARY -> null
+    }
 
 /**
  * Settings — the Android half of iOS #788's grouped Settings, as a sheet.
@@ -105,7 +114,8 @@ enum class SettingsStartPage { MAIN, ACCOUNT, DICTIONARY }
  * 2. **錄音** — where a recording is saved, whether it is analysed on its
  *    own, whether its audio stays on the phone (and Remove all), and whether
  *    everything has synced, with Retry while something waits.
- * 3. **一般** — the personal dictionary, appearance, language.
+ * 3. **一般** — the personal dictionary, Connect AI (signed in), appearance,
+ *    language.
  * 4. **支援** — Report a problem, the crash-report switch, Re-run onboarding,
  *    the desktop app, the privacy policy, the version.
  *
@@ -120,8 +130,9 @@ enum class SettingsStartPage { MAIN, ACCOUNT, DICTIONARY }
  * is opened from `HomeScreen`'s top bar and from the `parley://demo/settings…`
  * cues `HomeScreen` watches. The Account page is a second page of the same
  * sheet (a back arrow, and system back returns to the main page) rather than a
- * route. It opens fully expanded and scrolls its own content — at the largest
- * font scales a half-height sheet would show the email address and nothing else.
+ * route, and so is Connect AI. It opens fully expanded and scrolls its own
+ * content — at the largest font scales a half-height sheet would show the email
+ * address and nothing else.
  *
  * Usage comes from `GET /me/usage`, the same numbers the relay enforces. Sync
  * reads only on-device state, so it stays readable while offline; that is exactly
@@ -151,9 +162,10 @@ fun AccountSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var confirmingDelete by remember { mutableStateOf(false) }
     var showingDictionary by remember(startPage) { mutableStateOf(startPage == SettingsStartPage.DICTIONARY) }
-    var onAccountPage by remember(startPage) { mutableStateOf(startPage == SettingsStartPage.ACCOUNT) }
-    // Signing out or deleting leaves nothing for the Account page to show.
-    val accountPageShown = onAccountPage && account.user != null
+    var page by remember(startPage) { mutableStateOf(startPage.sheetPage) }
+    // Signing out or deleting leaves nothing for the Account page — or for
+    // Connect AI, which is the account's library — to show.
+    val shownPage = page.takeIf { account.user != null }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -166,17 +178,17 @@ fun AccountSheet(
         // is drawn behind the clock.
         contentWindowInsets = { WindowInsets.systemBars.only(WindowInsetsSides.Vertical) },
     ) {
-        // The Account page is this sheet's second page: back returns to the
-        // first instead of closing the sheet.
-        BackHandler(enabled = accountPageShown) { onAccountPage = false }
+        // The Account page and Connect AI are this sheet's second pages: back
+        // returns to the first instead of closing the sheet.
+        BackHandler(enabled = shownPage != null) { page = null }
 
         val user = account.user
-        if (accountPageShown && user != null) {
+        if (shownPage == SheetPage.ACCOUNT && user != null) {
             AccountPage(
                 user = user,
                 account = account,
                 orgs = library.orgs,
-                onBack = { onAccountPage = false },
+                onBack = { page = null },
                 onSignOut = {
                     viewModel.signOut()
                     onDismiss()
@@ -186,6 +198,8 @@ fun AccountSheet(
                     confirmingDelete = true
                 },
             )
+        } else if (shownPage == SheetPage.CONNECT_AI) {
+            ConnectAiPage(onBack = { page = null })
         } else {
             MainPage(
                 account = account,
@@ -193,11 +207,18 @@ fun AccountSheet(
                 destination = destination,
                 pending = library.pending.size,
                 uploading = library.uploading,
-                onOpenAccount = { onAccountPage = true },
+                onOpenAccount = { page = SheetPage.ACCOUNT },
                 onRefreshAccount = viewModel::loadAccount,
                 onSelectDestination = viewModel::setSaveDestination,
                 onRetrySync = viewModel::uploadNow,
                 onOpenDictionary = { showingDictionary = true },
+                // The account's whole library over the cloud MCP, so only
+                // with an account (#810).
+                onOpenConnectAi = if (user != null) {
+                    { page = SheetPage.CONNECT_AI }
+                } else {
+                    null
+                },
                 onReport = onDismiss,
                 onRerunOnboarding = onRerunOnboarding,
             )
@@ -233,6 +254,8 @@ private fun MainPage(
     onSelectDestination: (SaveDestination) -> Unit,
     onRetrySync: () -> Unit,
     onOpenDictionary: () -> Unit,
+    /** Opens Connect AI; null hides its row (signed out). */
+    onOpenConnectAi: (() -> Unit)?,
     /** Closes this sheet as the report sheet opens — see [SupportGroup]. */
     onReport: () -> Unit,
     onRerunOnboarding: () -> Unit,
@@ -262,7 +285,7 @@ private fun MainPage(
             onRetrySync = onRetrySync,
         )
 
-        GeneralGroup(onOpenDictionary)
+        GeneralGroup(onOpenDictionary, onOpenConnectAi)
 
         SupportGroup(onReport = onReport, onRerunOnboarding = onRerunOnboarding)
     }
@@ -593,14 +616,23 @@ private fun SyncRow(pending: Int, uploading: Boolean, onRetry: () -> Unit) {
 
 // ── 一般 ──────────────────────────────────────────────────────────────────────
 
-/** The app itself: the personal dictionary, how it looks, what language it speaks. */
+/**
+ * The app itself: the personal dictionary, Connect AI (when signed in), how it
+ * looks, what language it speaks.
+ */
 @Composable
-private fun GeneralGroup(onOpenDictionary: () -> Unit) {
+private fun GeneralGroup(onOpenDictionary: () -> Unit, onOpenConnectAi: (() -> Unit)?) {
     SettingsGroup(header = stringResource(R.string.settings_group_general)) {
         // A setting of the account rather than of the library: it syncs with
         // it, and it changes what every recording is transcribed with.
         SettingsNavRow(label = stringResource(R.string.dictionary_title), onClick = onOpenDictionary)
         SettingsDivider()
+        // The whole library to an AI over the cloud MCP — iOS's row, in the
+        // same place: after the dictionary (iOS: Saved info), before Appearance.
+        if (onOpenConnectAi != null) {
+            SettingsNavRow(label = stringResource(R.string.settings_connect_ai), onClick = onOpenConnectAi)
+            SettingsDivider()
+        }
         AppearanceRow()
         SettingsDivider()
         LanguageRow()
@@ -793,85 +825,55 @@ private fun AccountPage(
     onSignOut: () -> Unit,
     onArmDelete: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        // A back arrow and the page's name, centred — the sheet's own small
-        // top bar, since this page is not a route with an app bar of its own.
+    SettingsSubPage(title = stringResource(R.string.account_title), onBack = onBack) {
+        // Who this is, on the page itself rather than in a card: it is the
+        // page's subject, not a setting. Its leading edge is the cards'.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = SettingsMetrics.CardInset),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+            AccountAvatar(user)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = user.displayName,
+                    style = ParleyTextStyles.bodyEmphasized,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = user.email,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = stringResource(R.string.account_title),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            // As wide as the back button, so the title sits in the middle.
-            Spacer(Modifier.size(48.dp))
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(top = 8.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(SettingsMetrics.GroupSpacing),
-        ) {
-            // Who this is, on the page itself rather than in a card: it is the
-            // page's subject, not a setting. Its leading edge is the cards'.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = SettingsMetrics.CardInset),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AccountAvatar(user)
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = user.displayName,
-                        style = ParleyTextStyles.bodyEmphasized,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = user.email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        // The library's own `GET /orgs/mine` list (the scope switcher's),
+        // so the two can never disagree.
+        if (orgs.isNotEmpty()) {
+            SettingsGroup(header = stringResource(R.string.account_orgs_title)) {
+                orgs.forEachIndexed { index, org ->
+                    if (index > 0) SettingsDivider()
+                    OrgMembershipRow(org)
                 }
             }
+        }
 
-            // The library's own `GET /orgs/mine` list (the scope switcher's),
-            // so the two can never disagree.
-            if (orgs.isNotEmpty()) {
-                SettingsGroup(header = stringResource(R.string.account_orgs_title)) {
-                    orgs.forEachIndexed { index, org ->
-                        if (index > 0) SettingsDivider()
-                        OrgMembershipRow(org)
-                    }
-                }
-            }
+        account.quota?.let { quota -> UsageGroup(quota) }
 
-            account.quota?.let { quota -> UsageGroup(quota) }
-
-            SettingsGroup {
-                SettingsActionRow(
-                    label = stringResource(R.string.account_sign_out),
-                    destructive = true,
-                    onClick = onSignOut,
-                )
-                SettingsDivider()
-                DeleteAccountRows(account, onArm = onArmDelete)
-            }
+        SettingsGroup {
+            SettingsActionRow(
+                label = stringResource(R.string.account_sign_out),
+                destructive = true,
+                onClick = onSignOut,
+            )
+            SettingsDivider()
+            DeleteAccountRows(account, onArm = onArmDelete)
         }
     }
 }
