@@ -232,7 +232,7 @@ class HandoffStringsParityTest {
      * in the clipboard and the hand-off text that reuse them.
      */
     private val kitShared = mapOf(
-        "speaker_label" to "Speaker %@",
+        "speaker_label" to "Speaker %lld",
         "speaker_you" to "You",
         "speaker_you_numbered" to "You %lld",
         "speaker_them" to "Them",

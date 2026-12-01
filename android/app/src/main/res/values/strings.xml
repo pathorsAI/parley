@@ -155,7 +155,7 @@
     <string name="meeting_start">Start recording</string>
     <string name="meeting_warning_reconnecting">Transcription dropped — reconnecting… The recording is still running. What\'s said during a short drop catches up in the transcript; a longer gap is kept in the recording but won\'t appear in the live transcript.</string>
     <string name="meeting_title_format">Meeting %1$s</string>
-    <string name="speaker_label">Speaker %1$s</string>
+    <string name="speaker_label">Speaker %1$d</string>
     <string name="speaker_you">You</string>
     <string name="speaker_you_numbered">You %1$d</string>
     <string name="speaker_them">Them</string>

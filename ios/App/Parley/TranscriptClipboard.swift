@@ -21,20 +21,16 @@ import UIKit
 /// carry names the desktop app assigned. So the caller supplies the label.
 enum TranscriptClipboard {
     /// The live screen's naming rule, kept here so the copied text can't drift
-    /// from what `SegmentRow` renders. Speakers are letters — 「講者 A」/
-    /// "Speaker A", see `speakerLetter` — and index 0 means the provider hasn't
-    /// decided who is talking yet, where an ellipsis admits it rather than
-    /// naming someone.
+    /// from what `SegmentRow` renders: 「說話者 N」/ "Speaker N", the desktop's
+    /// numbers (#809). Index 0 means the provider hasn't decided who is
+    /// talking yet, where an ellipsis admits it rather than naming someone.
     ///
-    /// `Speaker %@` is deliberately the same key ParleyKit's catalog uses for
+    /// `Speaker %lld` is the same key ParleyKit's catalog uses for
     /// `RecordingMeta.speakerLabel`, so the live screen and a recording opened
-    /// later can never name the same speaker two different ways. It is a format
-    /// string filled in afterwards rather than an interpolated key: the latter
-    /// would be a separate, untranslatable key per speaker index.
+    /// later can never name the same speaker two different ways.
     static func liveLabel(for segment: TranscriptSegment) -> String {
-        let letter = speakerLetter(segment.speaker)
-        guard !letter.isEmpty else { return "…" }
-        return String(format: String(localized: "Speaker %@"), letter)
+        guard segment.speaker > 0 else { return "…" }
+        return String(format: String(localized: "Speaker %lld"), segment.speaker)
     }
 
     /// Elapsed time as m:ss, matching the timestamps on screen.

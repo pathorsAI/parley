@@ -71,6 +71,13 @@ final class ActionOwnersTests: XCTestCase {
         XCTAssertEqual(m.actionItems.first?.ownerKey, "mix-2")
     }
 
+    /// An owner written under a phone speaker's old letter label (講者 B,
+    /// before #809) still finds that speaker, now shown as 說話者 2.
+    func testAnOwnerWrittenAsTheOldLetterLabelFindsTheSpeaker() {
+        let m = meta(items: [["id": "a", "text": "x", "done": false, "owner": "講者 B"]])
+        XCTAssertEqual(m.actionItemsByOwner.first?.kind, .speaker(key: "mix-2", isSelf: false))
+    }
+
     /// Renamed twice, and the second time on a copy that never stamped the
     /// key: the earlier name, kept as an alias, still finds the speaker.
     func testAnOwnerWrittenAsAnEarlierNameFindsTheSpeaker() {

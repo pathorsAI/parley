@@ -12,15 +12,15 @@ class SpeakerLabelTest {
         youNumbered = "You %1\$d",
         them = "Them",
         remoteNumbered = "Remote %1\$d",
-        lettered = "Speaker %1\$s",
+        numbered = "Speaker %1\$d",
     )
 
     private val chinese = SpeakerLabel.Strings(
         you = "我",
         youNumbered = "我 %1\$d",
         them = "對方",
-        remoteNumbered = "對方 %1\$d",
-        lettered = "講者 %1\$s",
+        remoteNumbered = "說話者 %1\$d",
+        numbered = "說話者 %1\$d",
     )
 
     @Test
@@ -59,10 +59,11 @@ class SpeakerLabelTest {
     }
 
     @Test
-    fun `a phone's mix segments are letters, and undecided is an ellipsis`() {
-        assertEquals("Speaker A", SpeakerLabel.fallback("mix", 1, english))
-        assertEquals("Speaker B", SpeakerLabel.fallback("mix", 2, english))
-        assertEquals("講者 A", SpeakerLabel.fallback("mix", 1, chinese))
+    fun `a phone's mix segments are numbered, and undecided is an ellipsis`() {
+        // 說話者 N / Speaker N, as the desktop labels the same recording (#809).
+        assertEquals("Speaker 1", SpeakerLabel.fallback("mix", 1, english))
+        assertEquals("Speaker 2", SpeakerLabel.fallback("mix", 2, english))
+        assertEquals("說話者 1", SpeakerLabel.fallback("mix", 1, chinese))
         assertEquals("…", SpeakerLabel.fallback("mix", 0, english))
         assertEquals("…", SpeakerLabel.fallback("mix", 0, chinese))
     }
@@ -72,10 +73,15 @@ class SpeakerLabelTest {
         assertEquals("You", SpeakerLabel.fallback("me", 1, english))
         assertEquals("You", SpeakerLabel.fallback("me", 0, english))
         assertEquals("You 2", SpeakerLabel.fallback("me", 2, english))
-        assertEquals("Them", SpeakerLabel.fallback("them", 1, english))
+        // Only an unnumbered other side is Them / 對方; every numbered voice is
+        // Remote N / 說話者 N, the first one included (#809).
+        assertEquals("Them", SpeakerLabel.fallback("them", 0, english))
+        assertEquals("Remote 1", SpeakerLabel.fallback("them", 1, english))
         assertEquals("Remote 3", SpeakerLabel.fallback("them", 3, english))
         assertEquals("我", SpeakerLabel.fallback("me", 1, chinese))
-        assertEquals("對方 2", SpeakerLabel.fallback("them", 2, chinese))
+        assertEquals("對方", SpeakerLabel.fallback("them", 0, chinese))
+        assertEquals("說話者 1", SpeakerLabel.fallback("them", 1, chinese))
+        assertEquals("說話者 2", SpeakerLabel.fallback("them", 2, chinese))
     }
 
     @Test
@@ -83,7 +89,7 @@ class SpeakerLabelTest {
         val names = mapOf("mix-1" to "Anna", "them-1" to "Mr. Lin", "mix-2" to "")
         assertEquals("Anna", SpeakerLabel.label("mix", 1, names, english))
         assertEquals("Mr. Lin", SpeakerLabel.label("them", 1, names, english))
-        assertEquals("Speaker B", SpeakerLabel.label("mix", 2, names, english))
+        assertEquals("Speaker 2", SpeakerLabel.label("mix", 2, names, english))
         // Keyed by source too: mix-1's name is not me-1's.
         assertEquals("You", SpeakerLabel.label("me", 1, names, english))
     }
