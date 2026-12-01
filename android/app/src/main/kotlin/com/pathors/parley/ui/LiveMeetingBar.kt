@@ -145,9 +145,9 @@ internal fun formatElapsed(ms: Long): String {
 private const val RETURN_PULSE_MS = 900
 
 /**
- * The bar's pale-blue wash at 70%, as iOS draws it over its material. Compose
+ * The bar's pale-blue wash at 35%, as iOS draws it over a light blur. Compose
  * cannot blur what lies behind a node (only the node's own content), so the
  * phone has the tint alone.
  */
-private val RETURN_BAR_LIGHT = Color(0xB3EAF3FF)
-private val RETURN_BAR_DARK = Color(0xB31D3350)
+private val RETURN_BAR_LIGHT = Color(0x59EAF3FF)
+private val RETURN_BAR_DARK = Color(0x591D3350)
