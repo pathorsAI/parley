@@ -16,6 +16,9 @@ import com.pathors.parley.kit.CloudMeetingDraft
 import com.pathors.parley.kit.FilingFolderSuggestion
 import com.pathors.parley.kit.FilingSuggestion
 import com.pathors.parley.kit.GettingStartedState
+import com.pathors.parley.kit.Lexicon
+import com.pathors.parley.kit.LexiconPair
+import com.pathors.parley.kit.LexiconTerm
 import com.pathors.parley.kit.SampleManifest
 import com.pathors.parley.kit.StageStatus
 import com.pathors.parley.kit.StudyArtifact
@@ -81,8 +84,11 @@ import kotlinx.serialization.json.putJsonObject
  * screen before a meeting), `record-paused`, `record-draft` (a meeting started
  * from the 北風 draft, its draft open in the sheet), `settled` (the result page an
  * ended meeting opens, filing card on top), `adjust` (the same, its folder
- * picker open), `account`
- * (alias `settings`), the result page's tabs (`result-summary`,
+ * picker open), Settings (`settings`, alias `account`: the sheet's main page;
+ * `settings-account`, its Account page; `settings-orgs`, the same with three
+ * organizations; `settings-connect-ai`, its Connect AI page;
+ * `settings-dictionary`, the personal dictionary over it — see
+ * [SettingsScenario]), the result page's tabs (`result-summary`,
  * `result-actions`, `result-delivery`, `result-delivery-group`,
  * `result-replay`, `result-rename` — see [ResultScenario]), `movetofolder` (the transcript with the folder picker
  * open over sixteen folders — a review frame, not a store frame, the same one
@@ -176,6 +182,36 @@ object DemoMode {
 
         /** 會議背景, picked from 更多 ▾. */
         CONTEXT("result-context", ResultPage.CONTEXT),
+    }
+
+    /** Which page of the Settings sheet a [SettingsScenario] opens. */
+    enum class SettingsPage { MAIN, ACCOUNT, CONNECT_AI, DICTIONARY }
+
+    /**
+     * A frame of the Settings sheet (`AccountSheet`), opened without a tap.
+     * [extraOrgs] gives the demo account two more organizations — an owner's
+     * and a member's — beside [ORG_ID], for this frame only, so the Account
+     * page's 組織 card and the account row's "N organizations" can be seen.
+     */
+    enum class SettingsScenario(
+        val route: String,
+        val page: SettingsPage,
+        val extraOrgs: Boolean = false,
+    ) {
+        /** The main page: the account row, 錄音, 一般, 支援. */
+        MAIN("settings", SettingsPage.MAIN),
+
+        /** The Account page: who, 組織, 用量, sign out and delete. */
+        ACCOUNT("settings-account", SettingsPage.ACCOUNT),
+
+        /** The Account page with three organizations. */
+        ORGS("settings-orgs", SettingsPage.ACCOUNT, extraOrgs = true),
+
+        /** Connect AI: Add to Claude and the MCP server address. */
+        CONNECT_AI("settings-connect-ai", SettingsPage.CONNECT_AI),
+
+        /** The personal dictionary, opened over the sheet, with [lexicon]'s words. */
+        DICTIONARY("settings-dictionary", SettingsPage.DICTIONARY),
     }
 
     /**
@@ -361,6 +397,8 @@ object DemoMode {
         val draftSheet: Boolean = false,
         /** [MeetingScenario.DRAFT] started from a draft's 開始 ([startDraft]); null = the 北風 draft. */
         val draftChoices: MeetingChoices? = null,
+        /** [Screen.ACCOUNT]: which frame of the Settings sheet. */
+        val settings: SettingsScenario? = null,
     )
 
     private val _enabled = MutableStateFlow(false)
@@ -404,7 +442,7 @@ object DemoMode {
             "library", "recordings", in LIBRARY_ROUTES -> Screen.LIBRARY
             "transcript", "recording" -> Screen.TRANSCRIPT
             "record", "meeting", in MEETING_ROUTES -> Screen.MEETING
-            "account", "settings" -> Screen.ACCOUNT
+            ROUTE_ACCOUNT, in SETTINGS_ROUTES -> Screen.ACCOUNT
             "movetofolder" -> Screen.MOVE_TO_FOLDER
             in REPORT_ROUTES -> Screen.REPORT
             in RESULT_ROUTES -> Screen.RESULT
@@ -429,6 +467,8 @@ object DemoMode {
             library = LIBRARY_ROUTES[route] ?: LibraryPage.OVERVIEW,
             result = RESULT_ROUTES[route],
             draftSheet = route == ROUTE_RECORD_DRAFT,
+            settings = SETTINGS_ROUTES[route]
+                ?: if (route == ROUTE_ACCOUNT) SettingsScenario.MAIN else null,
         )
         return true
     }
@@ -556,14 +596,56 @@ object DemoMode {
      */
     const val EMPTY_FOLDER_ID = "f-team"
 
-    fun orgs(locale: Locale = Locale.getDefault()): List<CloudOrg> = listOf(
-        CloudOrg(
+    fun orgs(locale: Locale = Locale.getDefault()): List<CloudOrg> {
+        val team = CloudOrg(
             id = ORG_ID,
             name = t(locale, "Sales team", "業務團隊"),
             slug = "sales",
             role = OrgRole.ADMIN,
-        ),
-    )
+        )
+        if (_navigation.value?.settings?.extraOrgs != true) return listOf(team)
+        // `settings-orgs` only: one the account owns and one it is only a
+        // member of, so every role label shows. No folders or recordings —
+        // [orgFolders] and [orgRecordings] answer empty for them.
+        return listOf(
+            CloudOrg(
+                id = "demo-org-studio",
+                name = t(locale, "Harbor Studio", "港灣工作室"),
+                slug = "harbor",
+                role = OrgRole.OWNER,
+            ),
+            team,
+            CloudOrg(
+                id = "demo-org-design",
+                name = t(locale, "Product design group", "產品設計小組"),
+                slug = "design",
+                role = OrgRole.MEMBER,
+            ),
+        )
+    }
+
+    /**
+     * The personal dictionary the `settings-dictionary` frame (and any demo
+     * run that opens the dictionary) shows instead of the phone's own: two
+     * corrections in use, one still learning, and a few terms. Served, never
+     * written — the real dictionary file is not touched.
+     */
+    fun lexicon(locale: Locale = Locale.getDefault()): Lexicon {
+        val at = EPOCH_MS.toLong()
+        val hour = HOUR_MS.toLong()
+        return Lexicon(
+            pairs = listOf(
+                LexiconPair(t(locale, "parlay", "怕累"), "Parley", count = 4, updatedAt = at),
+                LexiconPair(t(locale, "north wind", "北峰"), t(locale, "Northwind", "北風"), count = 2, updatedAt = at - hour),
+                LexiconPair(t(locale, "Q B R", "季度會"), t(locale, "QBR", "季度檢討會"), count = 1, updatedAt = at - 2 * hour),
+            ),
+            terms = listOf(
+                LexiconTerm(t(locale, "Alex Rivera", "李書瑋"), updatedAt = at),
+                LexiconTerm(t(locale, "Northwind Sales", "北風業務部"), updatedAt = at - hour),
+                LexiconTerm(t(locale, "renewal", "續約"), updatedAt = at - 2 * hour),
+            ),
+        )
+    }
 
     /**
      * The invitation the onboarding's organization step offers in its
@@ -1631,6 +1713,11 @@ object DemoMode {
     private val REPORT_ROUTES = ReportScenario.entries.associateBy { it.route }
 
     private val RESULT_ROUTES = ResultScenario.entries.associateBy { it.route }
+
+    private val SETTINGS_ROUTES = SettingsScenario.entries.associateBy { it.route }
+
+    /** The Settings sheet's older name, kept as an alias of `settings`. */
+    private const val ROUTE_ACCOUNT = "account"
 
     private val LIBRARY_ROUTES = LibraryPage.entries.filter { it.route != null }.associateBy { it.route!! }
 

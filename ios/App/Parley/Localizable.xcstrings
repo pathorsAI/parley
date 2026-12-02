@@ -36,6 +36,23 @@
         }
       }
     },
+    "%@ will no longer be able to read your recordings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ will no longer be able to read your recordings."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 將無法再讀取你的錄音。"
+          }
+        }
+      }
+    },
     "%lld d ago" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -188,6 +205,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已完成 %1$lld／%2$lld 項"
+          }
+        }
+      }
+    },
+    "%lld organizations" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld organizations"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個組織"
           }
         }
       }
@@ -701,7 +735,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新增更正"
+            "value" : "新增修正"
           }
         }
       }
@@ -752,6 +786,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入鍵盤"
+          }
+        }
+      }
+    },
+    "Add to Claude" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to Claude"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Claude 中連接"
           }
         }
       }
@@ -1077,6 +1128,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音訊錯誤：%@"
+          }
+        }
+      }
+    },
+    "Auto-corrections" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-corrections"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動修正"
           }
         }
       }
@@ -1456,6 +1524,23 @@
         }
       }
     },
+    "Common words" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Common words"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常用詞"
+          }
+        }
+      }
+    },
     "Connect AI" : {
       "localizations" : {
         "en" : {
@@ -1468,6 +1553,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連接 AI"
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已連接"
           }
         }
       }
@@ -1710,6 +1812,23 @@
         }
       }
     },
+    "Copy for AI" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy for AI"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製給 AI 分析"
+          }
+        }
+      }
+    },
     "Copy instead" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1926,7 +2045,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "暫時無法同步，Parley 稍後會自動再試。"
+            "value" : "無法同步，稍後會自動重試。"
           }
         }
       }
@@ -2352,6 +2471,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已捨棄"
+          }
+        }
+      }
+    },
+    "Disconnect" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中斷連線"
+          }
+        }
+      }
+    },
+    "Disconnect %@?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect %@?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "中斷 %@ 的連線？"
           }
         }
       }
@@ -2798,23 +2951,6 @@
         }
       }
     },
-    "Feedback & diagnostics" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feedback & diagnostics"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回饋與診斷"
-          }
-        }
-      }
-    },
     "Fell short" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2951,19 +3087,19 @@
         }
       }
     },
-    "Fix a word right after dictating and Parley remembers it." : {
+    "Fix the same word twice and it's fixed for you from then on. Swipe left to remove one." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fix a word right after dictating and Parley remembers it."
+            "value" : "Fix the same word twice and it's fixed for you from then on. Swipe left to remove one."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "聽寫後改對的字，Parley 會記住。"
+            "value" : "同一個字改過兩次，之後會自動改好。往左滑可刪除。"
           }
         }
       }
@@ -3049,6 +3185,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "四個步驟，從開會到交給 AI。"
+          }
+        }
+      }
+    },
+    "General" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一般"
           }
         }
       }
@@ -3851,6 +4004,23 @@
         }
       }
     },
+    "Last used %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last used %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次使用：%@"
+          }
+        }
+      }
+    },
     "Latest" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3864,23 +4034,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最新"
-          }
-        }
-      }
-    },
-    "Learned corrections" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Learned corrections"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "學到的更正"
           }
         }
       }
@@ -4704,19 +4857,19 @@
         }
       }
     },
-    "Names, jargon, and anything else you say often. Parley listens for them when you dictate and keeps your spelling." : {
+    "Names and terms. Dictation spells them your way." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Names, jargon, and anything else you say often. Parley listens for them when you dictate and keeps your spelling."
+            "value" : "Names and terms. Dictation spells them your way."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "名字、行話，還有任何你常講的詞。聽寫時 Parley 會優先辨識這些詞，並照你的寫法來寫。"
+            "value" : "人名、專有名詞，聽寫時會照你的寫法。"
           }
         }
       }
@@ -5079,6 +5232,23 @@
         }
       }
     },
+    "None yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前沒有"
+          }
+        }
+      }
+    },
     "Not filed yet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5228,23 +5398,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前沒有在錄音，也沒有在轉錄。"
-          }
-        }
-      }
-    },
-    "Nothing learned yet." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing learned yet."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒學到任何東西。"
           }
         }
       }
@@ -5538,6 +5691,23 @@
         }
       }
     },
+    "Organizations" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Organizations"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "組織"
+          }
+        }
+      }
+    },
     "Original" : {
       "comment" : "History row: showing the raw transcript of an entry that was polished",
       "extractionState" : "manual",
@@ -5696,6 +5866,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "原文 · 你選擇略過"
+          }
+        }
+      }
+    },
+    "Other AI: MCP server address" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other AI: MCP server address"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他 AI：MCP server 網址"
           }
         }
       }
@@ -5866,23 +6053,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Parley 桌面版"
-          }
-        }
-      }
-    },
-    "Parley forgets every correction it has learned and every term you added — here and, while you're signed in, on your other devices. It starts learning again from your next dictation." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Parley forgets every correction it has learned and every term you added — here and, while you're signed in, on your other devices. It starts learning again from your next dictation."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Parley 會忘掉學到的每一項更正，以及你加入的每一個詞；登入時，你其他裝置上的也會一併清除。之後從下一次聽寫重新開始學。"
           }
         }
       }
@@ -6748,6 +6918,23 @@
         }
       }
     },
+    "Recordings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recordings"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音"
+          }
+        }
+      }
+    },
     "Recordings made here stay on the phone so you can play them back. Recordings from other devices are downloaded when you ask." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6931,6 +7118,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要移除手機上保留的音檔嗎？"
+          }
+        }
+      }
+    },
+    "Removes every auto-correction and common word, on your other signed-in devices too." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removes every auto-correction and common word, on your other signed-in devices too."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動修正和常用詞都會刪除，其他已登入的裝置也會一起清除。"
           }
         }
       }
@@ -8537,6 +8741,23 @@
         }
       }
     },
+    "Support" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Support"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支援"
+          }
+        }
+      }
+    },
     "Swipe back to your app" : {
       "localizations" : {
         "en" : {
@@ -9265,23 +9486,6 @@
         }
       }
     },
-    "Theme" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Theme"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主題"
-          }
-        }
-      }
-    },
     "Then hand the record to Claude or ChatGPT to analyse." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9550,6 +9754,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "逐字稿"
+          }
+        }
+      }
+    },
+    "Transcript with the analysis prompt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcript with the analysis prompt"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逐字稿附分析提示"
           }
         }
       }
@@ -10351,23 +10572,6 @@
         }
       }
     },
-    "When you fix a word straight after dictating it, Parley notices. It waits until it has seen the same fix twice before using it, so one change of mind doesn't become a rule. Swipe a row away to unlearn it." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "When you fix a word straight after dictating it, Parley notices. It waits until it has seen the same fix twice before using it, so one change of mind doesn't become a rule. Swipe a row away to unlearn it."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "聽寫完馬上改字，Parley 會記下來。同一個改法看到兩次才會真的採用，這樣臨時改個念頭就不會變成規則。往左滑掉某一列就是叫它忘掉。"
-          }
-        }
-      }
-    },
     "Where it landed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10653,23 +10857,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入已過期。按上面的按鈕重新登入，就能繼續錄音。"
-          }
-        }
-      }
-    },
-    "Your terms" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your terms"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你的詞"
           }
         }
       }

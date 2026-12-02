@@ -1,15 +1,8 @@
 package com.pathors.parley.playback
 
 import android.text.format.Formatter
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,27 +14,28 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.pathors.parley.R
 import com.pathors.parley.parleyContainer
+import com.pathors.parley.ui.SettingsDivider
+import com.pathors.parley.ui.SettingsRow
+import com.pathors.parley.ui.SettingsSwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * "Audio on this phone" in the account sheet: the switch that decides whether a
- * meeting recorded here keeps its audio after uploading, what that currently
- * costs in bytes, and a way to get those bytes back.
+ * The audio rows of Settings' 錄音 card: the switch that decides whether a
+ * meeting recorded here keeps its audio after uploading (its caption under the
+ * label), then — only while the phone holds any — what that costs in bytes and
+ * a way to get those bytes back. iOS #788's `keepAudioRows`.
  *
- * Why the account sheet and not a settings screen of its own: this is the only
- * settings surface the Android app has, and the thing being settled — how much
- * of my phone is this app using — sits naturally next to the plan and the
- * quota that are already here.
+ * Emits rows, not a group: the caller puts them in the card beside where a
+ * recording is saved and whether it has synced, and draws the divider after.
+ * The size row is left out at zero, so a phone that keeps nothing never shows
+ * a "0 B" row with a Remove all that does nothing.
  *
  * Reads the container directly rather than going through `HomeViewModel`. The
  * state is three values that come off the disk, none of them shared with the
@@ -49,7 +43,7 @@ import kotlinx.coroutines.withContext
  * to do with them would make both files longer.
  */
 @Composable
-fun AudioStorageSection() {
+fun AudioStorageRows() {
     val context = LocalContext.current
     val container = context.parleyContainer
     val scope = rememberCoroutineScope()
@@ -69,67 +63,36 @@ fun AudioStorageSection() {
         }
     }
 
-    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-    Text(
-        text = stringResource(R.string.account_audio_title),
-        style = MaterialTheme.typography.titleSmall,
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.account_keep_audio),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = stringResource(R.string.account_keep_audio_detail),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = keepAudio,
-            onCheckedChange = { checked ->
-                scope.launch { container.audioRetention.setKeepsAudioOnPhone(checked) }
-            },
-        )
-    }
-
-    val current = usage
-    Text(
-        text = when {
-            current == null || current.count == 0 ->
-                stringResource(R.string.account_audio_none)
-
-            else -> pluralStringResource(
-                R.plurals.account_audio_stored,
-                current.count,
-                current.count,
-                Formatter.formatShortFileSize(context, current.bytes),
-            )
+    SettingsSwitchRow(
+        label = stringResource(R.string.account_keep_audio),
+        caption = stringResource(R.string.account_keep_audio_detail),
+        checked = keepAudio,
+        onCheckedChange = { checked ->
+            scope.launch { container.audioRetention.setKeepsAudioOnPhone(checked) }
         },
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    // Only offered when there is something to remove. Turning the switch off
-    // deliberately does NOT sweep what is already here: the setting is about
-    // what happens next, and a switch that silently deleted an hour of audio
-    // somebody had on a plane would be the wrong kind of surprise.
+    // Turning the switch off deliberately does NOT sweep what is already here:
+    // the setting is about what happens next, and a switch that silently
+    // deleted an hour of audio somebody had on a plane would be the wrong kind
+    // of surprise.
+    val current = usage
     if (current != null && current.count > 0) {
-        TextButton(
-            enabled = !removing,
-            onClick = { confirming = true },
-        ) {
+        SettingsDivider()
+        SettingsRow {
             Text(
-                text = stringResource(R.string.account_audio_remove_all),
-                color = MaterialTheme.colorScheme.error,
+                text = stringResource(
+                    R.string.account_audio_downloaded,
+                    Formatter.formatShortFileSize(context, current.bytes),
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f),
             )
+            // The app's tint like every other action in Settings; the red is
+            // saved for the confirmation's own button.
+            TextButton(enabled = !removing, onClick = { confirming = true }) {
+                Text(stringResource(R.string.account_audio_remove_all))
+            }
         }
     }
 

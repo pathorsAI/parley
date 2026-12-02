@@ -188,10 +188,12 @@ class HandoffStringsParityTest {
         "guide_start_meeting" to "Start your first real meeting",
         "guide_mac_footnote" to "On a Mac, Claude Code can also read your whole recording library directly over MCP.",
         "action_close" to "Close",
+        // Connect AI moved off the result page into Settings (#810); the
+        // row's name is the one the result page's button had.
+        "settings_connect_ai" to "Connect AI",
         // The result page, ported from iOS #781: its menu, header, filing row,
         // brief sections and 後續行動 read the same on both phones.
         "result_tab_more" to "More",
-        "result_connect_ai" to "Connect AI",
         "result_copied" to "Copied",
         "result_copy_summary" to "Copy Summary",
         "result_copy_actions" to "Copy Actions",

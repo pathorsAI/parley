@@ -2,8 +2,6 @@ package com.pathors.parley.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
@@ -14,31 +12,6 @@ import androidx.compose.ui.unit.dp
  * extended set is not pulled in).
  */
 internal object ResultIcons {
-
-    /**
-     * lucide's `Plug` — the desktop's glyph on 連接 AI — from its own paths:
-     * a 24-unit box, a 2-unit round stroke.
-     */
-    val Plug: ImageVector by lazy {
-        val builder = ImageVector.Builder(
-            name = "Plug",
-            defaultWidth = 24.dp,
-            defaultHeight = 24.dp,
-            viewportWidth = 24f,
-            viewportHeight = 24f,
-        )
-        listOf("M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z").forEach { path ->
-            builder.addPath(
-                pathData = addPathNodes(path),
-                fill = null,
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            )
-        }
-        builder.build()
-    }
 
     /** An outlined folder — the filing row's mark (iOS `folder`). */
     val Folder: ImageVector by lazy {
