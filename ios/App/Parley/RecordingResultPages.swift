@@ -168,7 +168,10 @@ struct ActionsPage: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            ForEach(group.items) { row($0) }
+            .padding(.bottom, 8)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(group.items) { row($0) }
+            }
         }
     }
 
@@ -185,28 +188,35 @@ struct ActionsPage: View {
         }
     }
 
+    /// One item as the desktop's 後續行動 draws it: a small light-grey card
+    /// with the tick, the text, and the moment it came from at the right edge
+    /// of the first line. A done item drops its card — what is left to do
+    /// stands out, what is done recedes.
     private func row(_ item: RecordingMeta.ActionItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             check(item)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: item.text)
-                        .font(.parley.subheadline)
-                        .foregroundStyle(item.done ? Color(.secondaryLabel) : Color(.label))
-                        .strikethrough(item.done, color: Color(.secondaryLabel))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            Text(verbatim: item.text)
+                .font(.parley.subheadline)
+                .foregroundStyle(item.done ? Color(.secondaryLabel) : Color(.label))
+                .strikethrough(item.done, color: Color(.secondaryLabel))
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let atMs = item.atMs {
-                    MomentLink(ms: atMs, seek: seek)
-                }
+            if let atMs = item.atMs {
+                MomentLink(ms: atMs, seek: seek)
             }
         }
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color(.separator).opacity(0.6)).frame(height: 0.5)
-        }
+        .padding(.leading, 6)
+        .padding(.trailing, 12)
+        .padding(.vertical, 6)
+        .background(
+            Self.cardFill.opacity(item.done ? 0 : 1),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .animation(.easeInOut(duration: 0.2), value: item.done)
     }
+
+    /// The light grey of Settings' and the Library's cards.
+    private static let cardFill = Color(
+        UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0x1C2533) : UIColor(hex: 0xF7F7F7) })
 
     /// The system green on a done item: "this is done" in the platform's words.
     /// A button only where the tick is kept.

@@ -1,6 +1,7 @@
 package com.pathors.parley.ui
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,11 +32,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -229,9 +236,11 @@ private fun OwnerGroup(
     Column {
         OwnerHeader(group)
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-        group.items.forEach { item ->
-            ActionItem(item, canTick, seek, tick)
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        Column(
+            modifier = Modifier.padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            group.items.forEach { ActionItem(it, canTick, seek, tick) }
         }
     }
 }
@@ -281,25 +290,36 @@ private fun ActionItem(
     seek: (Long) -> Unit,
     tick: (String, Boolean) -> Unit,
 ) {
+    val fill = actionCardFill()
+    val cardColor by animateColorAsState(
+        targetValue = if (item.done) fill.copy(alpha = 0f) else fill,
+        animationSpec = tween(durationMillis = 200),
+        label = "actionCard",
+    )
     Row(
-        modifier = Modifier.padding(vertical = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cardColor, RoundedCornerShape(10.dp))
+            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ActionCheck(item, canTick, tick)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = item.text,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                ),
-                color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 3.dp),
-            )
-            item.atMs?.let { MomentLink(it, seek) }
-        }
+        Text(
+            text = item.text,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                textDecoration = if (item.done) TextDecoration.LineThrough else null,
+            ),
+            color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(top = 3.dp),
+        )
+        item.atMs?.let { Box(Modifier.padding(top = 2.dp)) { MomentLink(it, seek) } }
     }
 }
+
+@Composable
+private fun actionCardFill(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF1C2533) else Color(0xFFF7F7F7)
 
 /** The success green on a done item; a toggle only where the tick is kept (the sample). */
 @Composable
