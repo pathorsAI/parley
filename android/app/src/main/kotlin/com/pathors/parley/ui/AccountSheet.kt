@@ -202,25 +202,19 @@ fun AccountSheet(
             ConnectAiPage(onBack = { page = null })
         } else {
             MainPage(
-                account = account,
-                orgs = library.orgs,
-                destination = destination,
-                pending = library.pending.size,
-                uploading = library.uploading,
-                onOpenAccount = { page = SheetPage.ACCOUNT },
-                onRefreshAccount = viewModel::loadAccount,
-                onSelectDestination = viewModel::setSaveDestination,
-                onRetrySync = viewModel::uploadNow,
-                onOpenDictionary = { showingDictionary = true },
+                model = MainPageModel(account, library.orgs, destination, library.pending.size, library.uploading),
+                actions = MainPageActions(
+                    onOpenAccount = { page = SheetPage.ACCOUNT },
+                    onRefreshAccount = viewModel::loadAccount,
+                    onSelectDestination = viewModel::setSaveDestination,
+                    onRetrySync = viewModel::uploadNow,
+                    onOpenDictionary = { showingDictionary = true },
                 // The account's whole library over the cloud MCP, so only
                 // with an account (#810).
-                onOpenConnectAi = if (user != null) {
-                    { page = SheetPage.CONNECT_AI }
-                } else {
-                    null
-                },
-                onReport = onDismiss,
-                onRerunOnboarding = onRerunOnboarding,
+                    onOpenConnectAi = if (user != null) { { page = SheetPage.CONNECT_AI } } else { null },
+                    onReport = onDismiss,
+                    onRerunOnboarding = onRerunOnboarding,
+                ),
             )
         }
     }
@@ -244,22 +238,11 @@ fun AccountSheet(
 
 @Composable
 private fun MainPage(
-    account: HomeViewModel.AccountState,
-    orgs: List<CloudOrg>,
-    destination: SaveDestination,
-    pending: Int,
-    uploading: Boolean,
-    onOpenAccount: () -> Unit,
-    onRefreshAccount: () -> Unit,
-    onSelectDestination: (SaveDestination) -> Unit,
-    onRetrySync: () -> Unit,
-    onOpenDictionary: () -> Unit,
-    /** Opens Connect AI; null hides its row (signed out). */
-    onOpenConnectAi: (() -> Unit)?,
-    /** Closes this sheet as the report sheet opens — see [SupportGroup]. */
-    onReport: () -> Unit,
-    onRerunOnboarding: () -> Unit,
+    model: MainPageModel,
+    actions: MainPageActions,
 ) {
+    val (account, orgs, destination, pending, uploading) = model
+    val (onOpenAccount, onRefreshAccount, onSelectDestination, onRetrySync, onOpenDictionary, onOpenConnectAi, onReport, onRerunOnboarding) = actions
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -290,6 +273,25 @@ private fun MainPage(
         SupportGroup(onReport = onReport, onRerunOnboarding = onRerunOnboarding)
     }
 }
+
+private data class MainPageModel(
+    val account: HomeViewModel.AccountState,
+    val orgs: List<CloudOrg>,
+    val destination: SaveDestination,
+    val pending: Int,
+    val uploading: Boolean,
+)
+
+private data class MainPageActions(
+    val onOpenAccount: () -> Unit,
+    val onRefreshAccount: () -> Unit,
+    val onSelectDestination: (SaveDestination) -> Unit,
+    val onRetrySync: () -> Unit,
+    val onOpenDictionary: () -> Unit,
+    val onOpenConnectAi: (() -> Unit)?,
+    val onReport: () -> Unit,
+    val onRerunOnboarding: () -> Unit,
+)
 
 /**
  * Who is signed in, as one row that opens the Account page — or, while that
