@@ -741,9 +741,9 @@ private fun ConnectAiButton(enabled: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Icon(ResultIcons.Plug, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+        Icon(OnboardingIcons.Plug, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
         Text(
-            text = stringResource(R.string.result_connect_ai),
+            text = stringResource(R.string.settings_connect_ai),
             style = MaterialTheme.typography.bodyMedium,
             color = tint,
             maxLines = 1,
