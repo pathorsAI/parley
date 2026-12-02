@@ -313,13 +313,14 @@ fun HomeScreen(
             LibraryTopBar(
                 page = page,
                 state = state,
-                folderColors = folderColors,
-                foldersAsList = foldersAsList,
-                onToggleFoldersLayout = { folderColorStore.setFoldersAsList(!foldersAsList) },
-                onCreateFolder = { overlays.namingFolder = FolderNaming.Create },
-                onSelectFolder = viewModel::selectFolder,
-                searchOpen = nav.searchOpen,
-                onOpenSearch = { nav.searchOpen = true },
+                folderBar = FolderBarModel(
+                    colors = folderColors,
+                    asList = foldersAsList,
+                    onToggleLayout = { folderColorStore.setFoldersAsList(!foldersAsList) },
+                    onCreate = { overlays.namingFolder = FolderNaming.Create },
+                    onSelect = viewModel::selectFolder,
+                ),
+                nav = nav,
                 onImport = onImport,
                 onSelectScope = { orgId ->
                     // A search belongs to the library it was typed into.
@@ -330,7 +331,6 @@ fun HomeScreen(
                     overlays.showAccount = true
                     viewModel.loadAccount()
                 },
-                onBack = nav::back,
             )
             // The search is the recordings'; the drafts' pages and the folders
             // page have nothing it finds. On the overview it is a field in the
@@ -619,22 +619,28 @@ private fun LibraryBackdrop(visible: Boolean) {
     }
 }
 
+/**
+ * The folders' side of the full list's top: each folder's colour mark, the
+ * folders page's layout and its switch, New folder, and See all's folder menu.
+ */
+private class FolderBarModel(
+    val colors: Map<String, FolderColor>,
+    val asList: Boolean,
+    val onToggleLayout: () -> Unit,
+    val onCreate: () -> Unit,
+    val onSelect: (FolderFilter) -> Unit,
+)
+
 /** The page's top: the overview's large title and actions, or the full list's back row. */
 @Composable
 private fun LibraryTopBar(
     page: LibraryPage,
     state: HomeViewModel.UiState,
-    folderColors: Map<String, FolderColor>,
-    foldersAsList: Boolean,
-    onToggleFoldersLayout: () -> Unit,
-    onCreateFolder: () -> Unit,
-    onSelectFolder: (FolderFilter) -> Unit,
-    searchOpen: Boolean,
-    onOpenSearch: () -> Unit,
+    folderBar: FolderBarModel,
+    nav: LibraryNavigation,
     onImport: () -> Unit,
     onSelectScope: (String?) -> Unit,
     onAccount: () -> Unit,
-    onBack: () -> Unit,
 ) {
     if (page == LibraryPage.Overview) {
         LibraryPageHeader(title = stringResource(R.string.home_title)) {
@@ -643,10 +649,10 @@ private fun LibraryTopBar(
     } else {
         FullListHeader(
             title = fullListTitle(page, state),
-            onBack = onBack,
+            onBack = nav::back,
             // A coloured folder's page carries its mark beside the title —
             // opened from its card, where the title is not a menu.
-            dot = (page as? LibraryPage.Folder)?.let { folderColors[it.id] },
+            dot = (page as? LibraryPage.Folder)?.let { folderBar.colors[it.id] },
             // See all's title is the folder switch (#808): no chip row,
             // however many folders there are.
             folderMenu = if (page == LibraryPage.All) {
@@ -655,9 +661,9 @@ private fun LibraryTopBar(
                         title = title,
                         folders = state.folders,
                         current = state.folderFilter,
-                        colors = folderColors,
-                        onSelect = onSelectFolder,
-                        onNewFolder = onCreateFolder,
+                        colors = folderBar.colors,
+                        onSelect = folderBar.onSelect,
+                        onNewFolder = folderBar.onCreate,
                         modifier = modifier,
                     )
                 }
@@ -666,10 +672,10 @@ private fun LibraryTopBar(
             },
         ) {
             if (page == LibraryPage.Folders) {
-                FoldersPageActions(foldersAsList, onToggleFoldersLayout, onCreateFolder)
+                FoldersPageActions(folderBar.asList, folderBar.onToggleLayout, folderBar.onCreate)
             }
-            if (page.searchesRecordings && !searchOpen) {
-                IconButton(onClick = onOpenSearch) {
+            if (page.searchesRecordings && !nav.searchOpen) {
+                IconButton(onClick = { nav.searchOpen = true }) {
                     Icon(Icons.Default.Search, stringResource(R.string.library_search))
                 }
             }
@@ -704,13 +710,9 @@ private fun LibraryPageBody(
     modifier: Modifier,
 ) {
     when {
-        page == LibraryPage.Folders -> FoldersPageBody(
-            folders = content.state.folders,
-            countOf = { HomeViewModel.folderRecordingCount(content.library, it.id) },
+        page == LibraryPage.Folders -> FoldersPage(
+            content = content,
             asList = foldersAsList,
-            actions = content.callbacks.folderActions,
-            loading = content.state.loading,
-            onRefresh = content.callbacks.onRefresh,
             onOpen = { model.onOpen(LibraryPage.Folder(it.id)) },
             modifier = modifier,
         )
@@ -749,6 +751,26 @@ private fun LibraryPageBody(
             model = model,
             listState = overviewState,
             modifier = modifier,
+        )
+    }
+}
+
+/** Every folder (資料夾's 查看全部), under pull to refresh like the other lists. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FoldersPage(content: LibraryContent, asList: Boolean, onOpen: (CloudFolder) -> Unit, modifier: Modifier) {
+    PullToRefreshBox(
+        isRefreshing = content.state.loading,
+        onRefresh = content.callbacks.onRefresh,
+        state = rememberPullToRefreshState(),
+        modifier = modifier,
+    ) {
+        FoldersPageBody(
+            folders = content.state.folders,
+            countOf = { HomeViewModel.folderRecordingCount(content.library, it.id) },
+            asList = asList,
+            actions = content.callbacks.folderActions,
+            onOpen = onOpen,
         )
     }
 }

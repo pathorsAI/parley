@@ -23,14 +23,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,30 +71,20 @@ internal fun RowScope.FoldersPageActions(asList: Boolean, onToggleLayout: () -> 
  * Every folder in the scope, as cards or rows ([asList]). A tap opens the
  * folder; a long press is Rename, Color and Delete. A failed create or rename
  * is the library's own error dialog, which is up over this page as over any.
+ * The caller puts it under pull to refresh (HomeScreen's `FoldersPage`).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FoldersPageBody(
     folders: List<CloudFolder>,
     countOf: (CloudFolder) -> Int,
     asList: Boolean,
     actions: FolderChipActions,
-    loading: Boolean,
-    onRefresh: () -> Unit,
     onOpen: (CloudFolder) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    PullToRefreshBox(
-        isRefreshing = loading,
-        onRefresh = onRefresh,
-        state = rememberPullToRefreshState(),
-        modifier = modifier,
-    ) {
-        if (asList) {
-            FolderRows(folders, countOf, actions, onOpen)
-        } else {
-            FolderGrid(folders, countOf, actions, onOpen)
-        }
+    if (asList) {
+        FolderRows(folders, countOf, actions, onOpen)
+    } else {
+        FolderGrid(folders, countOf, actions, onOpen)
     }
 }
 
