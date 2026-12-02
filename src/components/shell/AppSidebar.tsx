@@ -51,6 +51,8 @@ import {
 import { usePulsingFolder } from "../../lib/onboarding/motion";
 import { useArchiveFolder } from "../library/useArchiveFolder";
 import type { CloudOrg } from "../../lib/cloud/types";
+import { useFolderColors, type FolderColor } from "../../lib/library/folderColors";
+import { FolderColorSubmenu, FolderGlyph } from "../library/FolderColorMenu";
 
 /**
  * The one tree (issue #195).
@@ -133,6 +135,7 @@ export function AppSidebar({ tree }: Readonly<{ tree: LibraryTree }>) {
   );
   const liveById = new Map(liveFolders.map((f) => [f.id, f]));
   const orderedFolders = rankedIds.flatMap((id) => liveById.get(id) ?? []);
+  const folderColors = useFolderColors();
   // A recording just filed into a folder (a suggested folder's fly-in): its row
   // flashes once so the eye lands on where the recording went.
   const pulsingFolder = usePulsingFolder();
@@ -237,10 +240,11 @@ export function AppSidebar({ tree }: Readonly<{ tree: LibraryTree }>) {
             key={f.id}
             folderId={f.id}
             pulsing={pulsingFolder === f.id}
-            icon={<Folder className="size-3.5" />}
+            icon={<FolderGlyph color={folderColors[f.id]} />}
             label={f.name}
             badge={pinned ? <PinBadge label={t("sidebar.pinned")} /> : undefined}
             count={countAt(node)}
+            colorMark={{ folderId: f.id, color: folderColors[f.id] }}
             active={nodeActive(node)}
             onSelect={() => selectLibrary({ kind: "personal", node })}
             onPin={pinned ? undefined : () => tree.pinPersonalFolder(f.id, true)}
@@ -512,11 +516,13 @@ function OrgFolderRow({
 }>) {
   const { t } = useI18n();
   const pinned = isPinned(folder);
+  const folderColors = useFolderColors();
   return (
     <Row
       depth={1}
-      icon={<Folder className="size-3.5" />}
+      icon={<FolderGlyph color={folderColors[folder.id]} />}
       label={folder.name}
+      colorMark={{ folderId: folder.id, color: folderColors[folder.id] }}
       badge={pinned ? <PinBadge label={t("sidebar.pinned")} /> : undefined}
       active={active}
       onSelect={onSelect}
@@ -600,6 +606,7 @@ function Row({
   onArchive,
   onUnarchive,
   onDelete,
+  colorMark,
 }: Readonly<{
   /** A personal folder's row carries its id, as the filing fly-in's target. */
   folderId?: string;
@@ -623,6 +630,8 @@ function Row({
   onArchive?: () => void;
   onUnarchive?: () => void;
   onDelete?: () => void;
+  /** A folder row's colour mark: offers 顏色 in the menu. */
+  colorMark?: { folderId: string; color?: FolderColor | null };
 }>) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
@@ -825,6 +834,7 @@ function Row({
             {t("sidebar.menu.rename")}
           </ContextMenuItem>
         )}
+        {colorMark && <FolderColorSubmenu folderId={colorMark.folderId} current={colorMark.color} />}
         {onArchive && (
           <ContextMenuItem onSelect={onArchive}>
             <Archive className="size-3.5" />
