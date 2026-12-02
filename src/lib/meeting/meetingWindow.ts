@@ -54,6 +54,9 @@ const MIRRORED = [
   // would undo one or the other — so a click travels as toggleMeetingTodo.
   "todos",
   "meetingEndAt",
+  // The playbook, shown read-only in the window's meeting draft panel. Not
+  // EDITABLE: the meeting's copy is set up in the draft before it starts.
+  "meetingPlaybook",
   "autoAnalyze",
   "autoAnalyzeSec",
   // The live suggestion on screen (meeting/liveSuggestRun.ts): made in the

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   CalendarDays,
   Captions,
+  Check,
   GripVertical,
   Lightbulb,
   Loader2,
@@ -17,6 +18,7 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useStore } from "../../lib/store";
 import {
   COMPACT_BELOW,
@@ -33,7 +35,9 @@ import {
 } from "../../lib/meeting/floatingWindow";
 import { meetingZoomFallback, toggleZoom, useTrackRestoreFrame } from "../../lib/window/zoom";
 import { useMeetingElapsed } from "../../lib/meeting/elapsed";
-import { meetingCommand } from "../../lib/meeting/meetingWindow";
+import { meetingCommand, toggleMeetingTodo } from "../../lib/meeting/meetingWindow";
+import { meetingBackgroundOf } from "../../lib/history/meetingNotes";
+import { isPlaybookEmpty } from "../../lib/meeting/playbook";
 import { useCommandShortcut } from "../../lib/commands/bind";
 import { isTauri } from "../../lib/platform";
 import { log } from "../../lib/log";
@@ -494,6 +498,109 @@ function NotesPad() {
   return <NotesEditor />;
 }
 
+/** A small heading over one part of the meeting draft panel. */
+function DraftSectionLabel({ children }: Readonly<{ children: ReactNode }>) {
+  return <span className="text-xs font-medium text-muted-foreground">{children}</span>;
+}
+
+/**
+ * The running meeting's draft, opened from the button beside the tabs: what
+ * the meeting draft sheet set up, minus what the window already shows (name
+ * and folder in its heading; the time no longer matters once it runs).
+ * The background and the playbook are READ-ONLY: once the meeting is
+ * recording, they are what was prepared, to glance at, not to rewrite
+ * mid-call. The agenda is still ticked as it is covered — a click travels to
+ * the main window as toggleMeetingTodo, which owns the list. Kept short (14rem) and scrolls inside,
+ * so a tall draft never pushes the tabs out of a small window.
+ */
+function MeetingDraftPanel({ onDone }: Readonly<{ onDone: () => void }>) {
+  const { t } = useI18n();
+  const todos = useStore((s) => s.todos);
+  const playbook = useStore((s) => s.meetingPlaybook);
+  const background = useStore((s) => meetingBackgroundOf(s.meetingContext)).trim();
+  return (
+    <div className="mx-5 mt-4 flex max-h-56 shrink-0 flex-col gap-3 overflow-y-auto rounded-lg border p-3">
+      <span className="text-xs font-medium">{t("draft.title")}</span>
+      <div className="flex flex-col gap-1">
+        <DraftSectionLabel>{t("draft.context")}</DraftSectionLabel>
+        {background ? (
+          <p className="whitespace-pre-wrap text-sm leading-snug">{background}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("floating.noBackground")}</p>
+        )}
+      </div>
+      <div className="flex flex-col gap-1">
+        <DraftSectionLabel>{t("draft.agenda")}</DraftSectionLabel>
+        {todos.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("floating.noAgenda")}</p>
+        ) : (
+          <div className="-mx-1.5 flex flex-col gap-0.5">
+            {todos.map((todo) => (
+              <button
+                key={todo.id}
+                type="button"
+                role="checkbox"
+                aria-checked={todo.done}
+                onClick={() => toggleMeetingTodo(todo.id)}
+                className="flex items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-muted/50"
+              >
+                <span className="mt-0.5 shrink-0 text-muted-foreground">
+                  {todo.done ? <Check className="size-4 text-success-foreground" /> : <Square className="size-4" />}
+                </span>
+                <span
+                  className={`flex-1 text-sm leading-snug ${todo.done ? "text-muted-foreground line-through" : ""}`}
+                >
+                  {todo.text}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {!isPlaybookEmpty(playbook) && (
+        <div className="flex flex-col gap-2">
+          <DraftSectionLabel>{t("draft.section.playbook")}</DraftSectionLabel>
+          {playbook.branches.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-muted-foreground">{t("draft.playbook.branches")}</span>
+              <ul className="flex flex-col gap-1">
+                {playbook.branches.map((b) => (
+                  <li key={b.id} className="text-sm leading-snug">
+                    {b.when}
+                    <span aria-hidden className="mx-1.5 text-muted-foreground">
+                      →
+                    </span>
+                    {b.then}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {playbook.topics.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="text-[11px] text-muted-foreground">{t("draft.playbook.topics")}</span>
+              <ul className="flex list-disc flex-col gap-1 pl-4">
+                {playbook.topics.map((topic) => (
+                  <li key={topic.id} className="text-sm leading-snug">
+                    {topic.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={onDone}
+        className="self-end rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted/50"
+      >
+        {t("common.close")}
+      </button>
+    </div>
+  );
+}
+
 /** One tab of the segmented strip: the selected one rises into the panel. */
 function TabButton({
   active,
@@ -538,6 +645,7 @@ export function MeetingFloatingWindow() {
   const dot = useSuggestDot(tab);
   // ⌘1–⌘4 / ⌘← ⌘→ in both layouts — the mini strip shares this state.
   useTabShortcuts(tabs, tab, setTab);
+  const [draftOpen, setDraftOpen] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [mini, setMini] = useState(false);
   const compact = useCompact();
@@ -604,6 +712,8 @@ export function MeetingFloatingWindow() {
       <LiveBanners />
       <MeetingHeading />
 
+      {draftOpen && <MeetingDraftPanel onDone={() => setDraftOpen(false)} />}
+
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex shrink-0 items-start gap-2 px-4 pt-5">
           <div role="tablist" aria-label={t("floating.tabsLabel")} className="flex flex-1 self-stretch">
@@ -627,6 +737,24 @@ export function MeetingFloatingWindow() {
               />
             )}
           </div>
+          <TooltipProvider delayDuration={300}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={t("draft.title")}
+                  aria-pressed={draftOpen}
+                  onClick={() => setDraftOpen((v) => !v)}
+                  className={`grid size-9 shrink-0 place-items-center rounded-[10px] border transition-colors hover:bg-muted ${
+                    draftOpen ? "border-primary/40 bg-primary/10 text-primary" : "bg-background text-foreground/80"
+                  }`}
+                >
+                  <NotebookPen className="size-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t("draft.title")}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
         <div className="flex min-h-0 flex-1 flex-col px-4 pb-5">
           {/* 筆記 sits flush on the panel's left edge, so while it is the raised
