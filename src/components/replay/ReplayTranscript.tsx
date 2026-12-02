@@ -64,6 +64,12 @@ interface ReplayTranscriptProps {
 /** How long the guide bar's first-line pulse runs. */
 const FIRST_LINE_PULSE_MS = 2000;
 
+/** The find bar's "current/total" counter; 0/0 when nothing matches. */
+function matchCounter(matchIdx: number, total: number): string {
+  const current = total === 0 ? 0 : Math.min(matchIdx, total - 1) + 1;
+  return `${current}/${total}`;
+}
+
 export function ReplayTranscript({
   segments,
   speakerNames,
@@ -449,9 +455,7 @@ export function ReplayTranscript({
                     trimmedQuery && matchIds.length === 0 ? "text-destructive" : "text-muted-foreground"
                   )}
                 >
-                  {trimmedQuery
-                    ? `${matchIds.length === 0 ? 0 : Math.min(matchIdx, matchIds.length - 1) + 1}/${matchIds.length}`
-                    : ""}
+                  {trimmedQuery ? matchCounter(matchIdx, matchIds.length) : ""}
                 </span>
                 <FindIconButton
                   label={t("replay.searchPrev")}

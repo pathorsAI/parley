@@ -268,28 +268,12 @@ fun MeetingScreen(
     // A meeting still running or saving keeps them: it reads them at save.
     val starting by rememberUpdatedState(wantsStart || awaitingSession)
     DisposableEffect(Unit) {
-        onDispose {
-            val active = MeetingService.activeSession.value
-            if (!starting && (active == null || isSettled(active.state.value))) MeetingDraft.clear()
-        }
+        onDispose { if (!starting) clearDraftUnlessMeetingRuns() }
     }
 
     LaunchedEffect(wantsStart, mic.granted) {
-        if (!wantsStart) return@LaunchedEffect
-        when {
-            restored -> wantsStart = false
-            // Asked once per press; after a refusal the gate below takes over.
-            !mic.granted -> if (!mic.denied) mic.onRequest()
-            else -> {
-                wantsStart = false
-                // The last meeting's outcome (still on the phone, too short)
-                // gives way to the next one.
-                MeetingService.activeSession.value?.let { if (isSettled(it.state.value)) MeetingService.clear() }
-                if (MeetingService.activeSession.value == null) {
-                    awaitingSession = true
-                    MeetingService.start(context)
-                }
-            }
+        if (wantsStart) {
+            wantsStart = advanceStart(restored, mic, context, onStarting = { awaitingSession = true })
         }
     }
 
@@ -323,22 +307,7 @@ fun MeetingScreen(
         session = shown,
         awaitingSession = awaitingSession,
         onLibrary = onLibrary,
-        actions = MeetingActions(
-            onStart = { wantsStart = true },
-            onStop = { MeetingService.requestStop(context) },
-            // Not `clear()`: disposal stopped deleting the audio when the
-            // failure paths learned to preserve it, so the only thing that
-            // still keeps the dialog's promise is an action that means exactly
-            // this. The screen stays, before the next meeting.
-            onDiscard = { MeetingService.requestDiscard(context) },
-            onTogglePause = {
-                if (shown?.state?.value == MeetingState.Paused) {
-                    MeetingService.requestResume(context)
-                } else {
-                    MeetingService.requestPause(context)
-                }
-            },
-        ),
+        actions = serviceActions(context, shown, onStart = { wantsStart = true }),
         onEnded = { meeting ->
             EndedMeetings.hand(meeting)
             // The result page has it now; this screen is the next meeting's.
@@ -347,6 +316,68 @@ fun MeetingScreen(
         },
     )
 }
+
+/**
+ * The draft's name, folder and context are the next meeting's only while a
+ * meeting is still running or saving (it reads them at save); otherwise they
+ * are dropped.
+ */
+private fun clearDraftUnlessMeetingRuns() {
+    val active = MeetingService.activeSession.value
+    if (active == null || isSettled(active.state.value)) MeetingDraft.clear()
+}
+
+/**
+ * Takes a pressed Start one step further, and returns whether the press is
+ * still pending: a visit restored into a new process drops it; without the
+ * microphone it asks for it (once per press; after a refusal the gate takes
+ * over) and waits; with it, the meeting starts.
+ *
+ * @param onStarting called just before the service is asked to start.
+ */
+private fun advanceStart(restored: Boolean, mic: MicPermission, context: Context, onStarting: () -> Unit): Boolean =
+    when {
+        restored -> false
+        !mic.granted -> {
+            if (!mic.denied) mic.onRequest()
+            true
+        }
+        else -> {
+            startNextMeeting(context, onStarting)
+            false
+        }
+    }
+
+/**
+ * Asks the service for a meeting. The last meeting's outcome (still on the
+ * phone, too short) gives way to the next one; a meeting still running is
+ * left alone.
+ */
+private fun startNextMeeting(context: Context, onStarting: () -> Unit) {
+    MeetingService.activeSession.value?.let { if (isSettled(it.state.value)) MeetingService.clear() }
+    if (MeetingService.activeSession.value == null) {
+        onStarting()
+        MeetingService.start(context)
+    }
+}
+
+/** The screen's controls, wired to the meeting service. */
+private fun serviceActions(context: Context, shown: LiveMeeting?, onStart: () -> Unit) = MeetingActions(
+    onStart = onStart,
+    onStop = { MeetingService.requestStop(context) },
+    // Not `clear()`: disposal stopped deleting the audio when the
+    // failure paths learned to preserve it, so the only thing that
+    // still keeps the dialog's promise is an action that means exactly
+    // this. The screen stays, before the next meeting.
+    onDiscard = { MeetingService.requestDiscard(context) },
+    onTogglePause = {
+        if (shown?.state?.value == MeetingState.Paused) {
+            MeetingService.requestResume(context)
+        } else {
+            MeetingService.requestPause(context)
+        }
+    },
+)
 
 /**
  * Store screenshots: scripted segments on a timer, no permission prompt, no
@@ -544,9 +575,9 @@ private fun MeetingContent(
         val finished = state as? MeetingState.Finished ?: return@LaunchedEffect
         val id = finished.recordingId ?: return@LaunchedEffect
         val shown = session ?: return@LaunchedEffect
-        val handOff = ended ?: return@LaunchedEffect
         if (!endsOnResultPage(finished)) return@LaunchedEffect
-        handOff(EndedMeeting(id, finished, shown.segments.value, shown.elapsedMs.value))
+        // Null in the screenshot demo, which never leaves.
+        ended?.invoke(EndedMeeting(id, finished, shown.segments.value, shown.elapsedMs.value))
     }
 
     // Pulled down from the top, the screen follows the finger and, far
@@ -1369,53 +1400,65 @@ private fun MicChip(readout: DockReadout) {
                 .semantics { contentDescription = listOfNotNull(chipLabel, status).joinToString("\n") },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .height(30.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = OnboardingIcons.Mic,
-                    contentDescription = null,
-                    tint = if (readout.micAlarming) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                val issue = readout.issue
-                if (readout.inMeeting && issue != null) {
-                    HealthBadge(issue)
-                } else {
-                    ChipMeter(if (readout.hearing) readout.level else 0f)
-                }
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
+            MicChipFace(readout)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = input,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-                onClick = {},
-                enabled = false,
-            )
-            if (status != null) {
-                DropdownMenuItem(
-                    text = { Text(text = status, style = MaterialTheme.typography.bodyMedium) },
-                    onClick = { open = false },
+        MicChipMenu(expanded = open, input = input, status = status, onDismiss = { open = false })
+    }
+}
+
+/** The chip itself: the mic, the meter or the transcript's mark, and the chevron. */
+@Composable
+private fun MicChipFace(readout: DockReadout) {
+    Row(
+        modifier = Modifier
+            .height(30.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = OnboardingIcons.Mic,
+            contentDescription = null,
+            tint = if (readout.micAlarming) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        val issue = readout.issue
+        if (readout.inMeeting && issue != null) {
+            HealthBadge(issue)
+        } else {
+            ChipMeter(if (readout.hearing) readout.level else 0f)
+        }
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            imageVector = Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+/** The chip's menu: the input recording, then how the meeting stands, when there is a line for it. */
+@Composable
+private fun MicChipMenu(expanded: Boolean, input: String, status: String?, onDismiss: () -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = input,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            }
+            },
+            onClick = {},
+            enabled = false,
+        )
+        if (status != null) {
+            DropdownMenuItem(
+                text = { Text(text = status, style = MaterialTheme.typography.bodyMedium) },
+                onClick = onDismiss,
+            )
         }
     }
 }

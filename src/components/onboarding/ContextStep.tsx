@@ -390,20 +390,10 @@ function AiMemory({
   if (outcome === "hidden") return null;
 
   const done = outcome !== null && step >= READ_STEPS.length;
-  let icon: LogIcon = "spin";
-  let text = t(READ_STEPS[Math.min(step, READ_STEPS.length - 1)]);
-  let title = text;
-  if (done) {
-    if (outcome.kind === "failed") icon = "error";
-    else if (outcome.kind === "needLlm") icon = "info";
-    // Just written: the one outcome that celebrates.
-    else if (outcome.kind === "written") icon = "success";
-    else icon = "done";
-    text = t(outcome.kind === "needLlm" ? "onboarding.context.memory.needLlmShort" : `onboarding.context.memory.${outcome.kind}`);
-    if (outcome.kind === "failed") title = t("onboarding.context.memory.failedLong", { error: outcome.error });
-    else if (outcome.kind === "needLlm") title = t("onboarding.context.memory.needLlm");
-    else title = text;
-  }
+  const stepText = t(READ_STEPS[Math.min(step, READ_STEPS.length - 1)]);
+  const { icon, text, title } = done
+    ? outcomeStatus(outcome, t)
+    : { icon: "spin" as const, text: stepText, title: stepText };
 
   return (
     <div aria-live="polite" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
@@ -425,6 +415,35 @@ function AiMemory({
 }
 
 type LogIcon = "spin" | "done" | "success" | "info" | "error";
+
+const OUTCOME_ICON: Record<MemoryOutcome["kind"], LogIcon> = {
+  failed: "error",
+  needLlm: "info",
+  // Just written: the one outcome that celebrates.
+  written: "success",
+  kept: "done",
+  nothing: "done",
+};
+
+/** The status line for a finished read: its icon, short text and hover title. */
+function outcomeStatus(
+  outcome: MemoryOutcome,
+  t: ReturnType<typeof useI18n>["t"],
+): { icon: LogIcon; text: string; title: string } {
+  const icon = OUTCOME_ICON[outcome.kind];
+  if (outcome.kind === "needLlm") {
+    return {
+      icon,
+      text: t("onboarding.context.memory.needLlmShort"),
+      title: t("onboarding.context.memory.needLlm"),
+    };
+  }
+  const text = t(`onboarding.context.memory.${outcome.kind}`);
+  if (outcome.kind === "failed") {
+    return { icon, text, title: t("onboarding.context.memory.failedLong", { error: outcome.error }) };
+  }
+  return { icon, text, title: text };
+}
 
 function StatusLine({ icon, text, title }: Readonly<{ icon: LogIcon; text: string; title: string }>) {
   return (

@@ -145,7 +145,10 @@ extension RecordingMeta {
             // The label on screen now, in this language — a name the user saw
             // and the model may have been given.
             if Self.norm(speakerLabel(for: line)) == want { return true }
-            return Self.knownDefaultLabels(line, micSpeakers: micSpeakers).contains { Self.norm($0) == want }
+            if Self.knownDefaultLabels(line, micSpeakers: micSpeakers).contains(where: { Self.norm($0) == want }) {
+                return true
+            }
+            return Self.formerScreenLabels(line).contains { Self.norm($0) == want }
         }
         return hits.count == 1 ? hits.first?.key : nil
     }
@@ -167,6 +170,25 @@ extension RecordingMeta {
         }
         var seen = Set<String>()
         return out.filter { seen.insert($0).inserted }
+    }
+
+    /// The default labels a speaker was shown under before #809 unified them
+    /// as 說話者 N — what an owner written back then may still say: a phone
+    /// speaker's letter (講者 A / Speaker A), the other side's 對方 N (and
+    /// 對方 / Them for its first voice), and the desktop's 遠端 N.
+    static func formerScreenLabels(_ s: TranscriptSegment) -> [String] {
+        switch s.source {
+        case "me":
+            return []
+        case "them":
+            guard s.speaker > 0 else { return [] }
+            var out = ["對方 \(s.speaker)", "遠端 \(s.speaker)"]
+            if s.speaker == 1 { out += ["對方", "Them"] }
+            return out
+        default:
+            let letter = speakerLetter(s.speaker)
+            return letter.isEmpty ? [] : ["講者 \(letter)", "Speaker \(letter)"]
+        }
     }
 
     static func norm(_ s: String) -> String {

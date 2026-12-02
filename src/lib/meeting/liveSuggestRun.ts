@@ -15,6 +15,7 @@ import {
   buildRequest,
   cardExpired,
   finalTurns,
+  liveSuggestOn,
   nextTrigger,
   parseStalled,
   parseSuggestions,
@@ -192,12 +193,13 @@ function createEngine() {
 const TICK_MS = 1_000;
 
 /**
- * Run live suggestions while the meeting records and the setting is on.
- * Mounted once in the main window (App.tsx). Turning it off clears the card.
+ * Run live suggestions while the meeting records and they are on for it (a
+ * meeting from a draft: store/meeting.ts meetingLiveSuggest). Mounted once in
+ * the main window (App.tsx). Turning them off clears the card.
  */
 export function useLiveSuggestEngine(): void {
   const recording = useLiveStore((s) => s.meetingStatus === "recording");
-  const on = useStore((s) => s.settings.liveSuggestions);
+  const on = useLiveStore(liveSuggestOn);
 
   useEffect(() => {
     if (!CLOUD_ENABLED || !recording || !on) return;

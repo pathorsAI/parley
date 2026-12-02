@@ -3,13 +3,14 @@
 # Capture demo-mode screens from a booted emulator (or device) with the debug
 # build installed, through the same `parley://demo/<route>` deep links
 # preview.sh uses: every onboarding step, the Library's pages, the record
-# screen (before, during and paused) with End's result page, and the result
-# page's tabs (總結, 後續行動, 評分, 回放 and the speaker rename). Run by
+# screen (before, during and paused) with End's result page, the result
+# page's tabs (總結, 後續行動, 評分, 回放 and the speaker rename), and Settings
+# (the sheet, its Account page, and the personal dictionary). Run by
 # .github/workflows/android-screenshots.yml so they can be looked at without an
 # Android toolchain; works locally too:
 #
 #   android/scripts/demo-screenshots.sh out/              # every set; needs adb + a device
-#   android/scripts/demo-screenshots.sh out/ record       # one set: onboarding | library | record | result
+#   android/scripts/demo-screenshots.sh out/ record       # one set: onboarding | library | record | result | settings
 #
 # Writes <out>/<set>/<lang>-<mode>/<nn>-<route>.png, plus the welcome demo at
 # one frame per beat (onboarding/…/01-welcome-t<seconds>.png). Emulator timing
@@ -17,7 +18,7 @@
 
 set -euo pipefail
 
-OUT="${1:?usage: demo-screenshots.sh <out-dir> [onboarding|library|record|result|all]}"
+OUT="${1:?usage: demo-screenshots.sh <out-dir> [onboarding|library|record|result|settings|all]}"
 SETS="${2:-all}"
 PACKAGE="com.pathors.parley"
 
@@ -49,6 +50,10 @@ RESULT_ROUTES=(
   result-summary settled result-actions result-delivery result-delivery-group
   result-replay result-rename result-more result-notes result-context
 )
+# Settings (DemoMode.SettingsScenario): the sheet's main page, its Account
+# page, the same with three organizations, Connect AI, and the personal
+# dictionary.
+SETTINGS_ROUTES=(settings settings-account settings-orgs settings-connect-ai settings-dictionary)
 # Seconds after launch: one frame inside each welcome beat
 # (LapMotion.WelcomeSchedule starts: 0 / 1.8 / 3.4 / 6.4 / 8.3 / 11.0).
 WELCOME_AT=(1 2.8 5 7.4 9.8 13)
@@ -130,6 +135,11 @@ for combo in zh-TW:light en-US:light zh-TW:dark; do
   if wants result; then
     dir="$OUT/result/$locale-$mode"; mkdir -p "$dir"
     capture_routes "$dir" 1 "${RESULT_ROUTES[@]}"
+  fi
+
+  if wants settings; then
+    dir="$OUT/settings/$locale-$mode"; mkdir -p "$dir"
+    capture_routes "$dir" 1 "${SETTINGS_ROUTES[@]}"
   fi
 done
 

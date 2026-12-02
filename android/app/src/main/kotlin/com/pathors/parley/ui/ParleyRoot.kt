@@ -47,6 +47,7 @@ import com.pathors.parley.meeting.importSplitFor
 import com.pathors.parley.quickrecord.QuickRecord
 import com.pathors.parley.quickrecord.QuickRecordInbox
 import com.pathors.parley.screenshot.DemoMode
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -158,20 +159,7 @@ fun ParleyRoot() {
         if (signedIn == false && !demo && quickRecord != null) QuickRecordInbox.shared.take()
     }
 
-    // A meeting started from a draft hides that draft on this phone once it is
-    // recording — never before (a start the microphone refused leaves it
-    // listed, to try again), and never by deleting it: the phone only reads
-    // drafts. Watched here rather than on the record screen, which a fast Back
-    // could leave before the microphone opens.
-    LaunchedEffect(container) {
-        MeetingService.activeSession.collectLatest { session ->
-            session?.state?.collect { state ->
-                if (state == MeetingState.Recording) {
-                    MeetingDraft.choices.value.draftId?.let(container.startedDrafts::markStarted)
-                }
-            }
-        }
-    }
+    HideStartedDrafts(container)
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // With targetSdk 35+ the window is edge-to-edge whether or not the app
@@ -185,7 +173,7 @@ fun ParleyRoot() {
         // The signed-in graph takes all but the top here: its destinations
         // take the top themselves ([ParleyNavHost]), so that the Library's
         // overview can draw its light bars up behind the status bar.
-        val navHost = demo && demoOnboarding?.signedOut != true || !demo && signedIn == true
+        val navHost = showsNavHost(demo, demoOnboarding, signedIn)
         Box(
             Modifier
                 .fillMaxSize()
@@ -193,18 +181,7 @@ fun ParleyRoot() {
                     if (navHost) WindowInsets.safeDrawing.only(BELOW_STATUS_BAR) else WindowInsets.safeDrawing,
                 ),
         ) {
-            when {
-                // The welcome and account frames are of the signed-out wizard.
-                demo && demoOnboarding?.signedOut == true -> OnboardingScreen(container)
-                demo -> ParleyNavHost(container)
-                // Still reading the stored token. Named, not a bare spinner: a
-                // returning user must not watch an anonymous loading screen, nor
-                // see the onboarding wall flash by before their session resolves.
-                signedIn == null -> LaunchScreen()
-
-                signedIn == false -> OnboardingScreen(container)
-                else -> ParleyNavHost(container)
-            }
+            RootScreen(container, signedIn, demo, demoOnboarding)
             // Over every screen, signed in or not (a crash report does not need an
             // account) — but never over a store screenshot.
             if (!demo) {
@@ -218,6 +195,52 @@ fun ParleyRoot() {
         // padding, because it belongs to the screen's physical edge. See
         // `AuroraEdgeGlow`.
         AuroraEdgeGlow(onSignInPage = signedIn == false && !demo, signingIn = signingIn)
+    }
+}
+
+/**
+ * A meeting started from a draft hides that draft on this phone once it is
+ * recording — never before (a start the microphone refused leaves it listed,
+ * to try again), and never by deleting it: the phone only reads drafts.
+ * Watched at the root rather than on the record screen, which a fast Back
+ * could leave before the microphone opens.
+ */
+@Composable
+private fun HideStartedDrafts(container: AppContainer) {
+    LaunchedEffect(container) {
+        MeetingService.activeSession.collectLatest { session ->
+            session?.state?.collect { state ->
+                if (state == MeetingState.Recording) {
+                    MeetingDraft.choices.value.draftId?.let(container.startedDrafts::markStarted)
+                }
+            }
+        }
+    }
+}
+
+/** Whether the root shows the signed-in navigation graph (and so leaves it the top inset). */
+private fun showsNavHost(demo: Boolean, demoOnboarding: DemoMode.OnboardingScenario?, signedIn: Boolean?): Boolean =
+    demo && demoOnboarding?.signedOut != true || !demo && signedIn == true
+
+/** The screen behind the root's insets: the wall, the launch screen, or the signed-in graph. */
+@Composable
+private fun RootScreen(
+    container: AppContainer,
+    signedIn: Boolean?,
+    demo: Boolean,
+    demoOnboarding: DemoMode.OnboardingScenario?,
+) {
+    when {
+        // The welcome and account frames are of the signed-out wizard.
+        demo && demoOnboarding?.signedOut == true -> OnboardingScreen(container)
+        demo -> ParleyNavHost(container)
+        // Still reading the stored token. Named, not a bare spinner: a
+        // returning user must not watch an anonymous loading screen, nor
+        // see the onboarding wall flash by before their session resolves.
+        signedIn == null -> LaunchScreen()
+
+        signedIn == false -> OnboardingScreen(container)
+        else -> ParleyNavHost(container)
     }
 }
 
@@ -383,36 +406,48 @@ private fun ParleyNavHost(container: AppContainer) {
     // After a sign-in that started in the wizard, the rest of it covers the
     // library until it is left — iOS `MainTabs.onboardingStart`.
     if (onboardingStart != null) {
-        // Over the status bar too, so the Library's light bars, which run up
-        // behind it, do not show above the wizard.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-        ) {
-            OnboardingWizard(
-                container = container,
-                start = onboardingStart,
-                hasAccount = true,
-                onFinish = { exit ->
-                    container.onboarding.finish()
-                    DemoMode.clearOnboarding()
-                    when (exit) {
-                        OnboardingExit.SKIP -> Unit
-                        OnboardingExit.RECORD -> navController.openMeeting(start = true)
-                        // The sample, loaded into the library, opens as the lap's
-                        // recording — the checklist's own walk-through, without its pause.
-                        OnboardingExit.SAMPLE -> scope.launch {
-                            val sample = container.sample.load(language) ?: return@launch
-                            navController.navigate(Route.recording(sample.id, guided = true))
-                        }
+        SignedInOnboarding(container, onboardingStart, navController, scope, language)
+    }
+}
+
+/** The signed-in rest of the wizard, over the library until it is left. */
+@Composable
+private fun SignedInOnboarding(
+    container: AppContainer,
+    start: OnboardingStep,
+    navController: NavHostController,
+    scope: CoroutineScope,
+    language: String,
+) {
+    // Over the status bar too, so the Library's light bars, which run up
+    // behind it, do not show above the wizard.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        OnboardingWizard(
+            container = container,
+            start = start,
+            hasAccount = true,
+            onFinish = { exit ->
+                container.onboarding.finish()
+                DemoMode.clearOnboarding()
+                when (exit) {
+                    OnboardingExit.SKIP -> Unit
+                    OnboardingExit.RECORD -> navController.openMeeting(start = true)
+                    // The sample, loaded into the library, opens as the lap's
+                    // recording — the checklist's own walk-through, without its pause.
+                    OnboardingExit.SAMPLE -> scope.launch {
+                        val sample = container.sample.load(language) ?: return@launch
+                        navController.navigate(Route.recording(sample.id, guided = true))
                     }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .underStatusBarInset(),
-            )
-        }
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .underStatusBarInset(),
+        )
     }
 }
 
@@ -497,10 +532,10 @@ private fun DemoNavigation(navController: NavHostController, container: AppConta
 @Composable
 private fun QuickRecordNavigation(navController: NavHostController, beforeOpening: () -> Unit) {
     val requested by QuickRecordInbox.shared.requestedAt.collectAsState()
-    val leaveOnboarding by rememberUpdatedState(beforeOpening)
+    val leaveOnboarding = rememberUpdatedState(beforeOpening)
     LaunchedEffect(requested) {
         if (requested == null || !QuickRecordInbox.shared.take()) return@LaunchedEffect
-        leaveOnboarding()
+        leaveOnboarding.value()
         val onMeetingScreen = navController.currentDestination?.route == Route.MEETING
         val meeting = MeetingService.activeSession.value?.state?.value
         if (QuickRecord.shouldOpenMeeting(onMeetingScreen, meeting)) {

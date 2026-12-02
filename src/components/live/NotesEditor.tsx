@@ -106,7 +106,10 @@ export function NotesEditor({ compact = false }: Readonly<{ compact?: boolean }>
   return (
     // data-no-drag: a press anywhere in the notes (its padding, the
     // scrollbar) selects text instead of dragging the window.
-    <div
+    // The mouse-down below only widens the editor's own
+    // click target for the pointer; keyboard users reach the editor directly,
+    // so this wrapper is not a control of its own.
+    <div // NOSONAR(S6848): pointer-only, widens the editor's click target; keyboard users reach the editor directly
       data-no-drag
       className={compact ? "min-h-0 w-full flex-1 overflow-y-auto" : "size-full overflow-y-auto"}
       // A click below the last line still puts the caret at the end.

@@ -456,6 +456,62 @@ struct Track {
     announced: bool,
 }
 
+impl Track {
+    fn new(app: &MicApp, now: Duration) -> Self {
+        Track {
+            app: app.clone(),
+            held_since: now,
+            released_at: None,
+            settled: false,
+            announced: false,
+        }
+    }
+
+    /// A poll in which the app holds the mic. Returns the prompt to raise, if
+    /// this poll is the one that decides the session.
+    fn on_held(
+        &mut self,
+        app: &MicApp,
+        now: Duration,
+        busy: Busy,
+        muted: &[String],
+    ) -> Option<Signal> {
+        self.app = app.clone();
+        if self.released_at.take().is_some() && !self.settled {
+            // A short gap before it was decided: the hold starts over.
+            self.held_since = now;
+        }
+        if self.settled || now.saturating_sub(self.held_since) < HOLD {
+            return None;
+        }
+        match busy {
+            Busy::Dictating => None,
+            Busy::Recording => {
+                self.settled = true;
+                None
+            }
+            Busy::Idle => {
+                self.settled = true;
+                if muted.iter().any(|m| m.eq_ignore_ascii_case(&app.app_id)) {
+                    return None;
+                }
+                self.announced = true;
+                Some(Signal::Detected(app.clone()))
+            }
+        }
+    }
+
+    /// A poll in which the app no longer holds the mic. Returns the end of
+    /// its prompt on the first such poll, if one was up.
+    fn on_released(&mut self, now: Duration) -> Option<Signal> {
+        if self.released_at.is_some() {
+            return None;
+        }
+        self.released_at = Some(now);
+        std::mem::take(&mut self.announced).then(|| Signal::Ended(self.app.clone()))
+    }
+}
+
 /// The trigger state machine: one prompt per continuous mic session of an
 /// app, after [`HOLD`]; a release ends the session (after [`REARM`], which is
 /// zero), so the next hold is a new call. Times are offsets from any fixed origin. Pure.
@@ -484,40 +540,12 @@ impl Tracker {
             let track = self
                 .apps
                 .entry(app.app_id.clone())
-                .or_insert_with(|| Track {
-                    app: app.clone(),
-                    held_since: now,
-                    released_at: None,
-                    settled: false,
-                    announced: false,
-                });
-            track.app = app.clone();
-            if track.released_at.take().is_some() && !track.settled {
-                // A short gap before it was decided: the hold starts over.
-                track.held_since = now;
-            }
-            if track.settled || now.saturating_sub(track.held_since) < HOLD {
-                continue;
-            }
-            match busy {
-                Busy::Dictating => {}
-                Busy::Recording => track.settled = true,
-                Busy::Idle => {
-                    track.settled = true;
-                    if !muted.iter().any(|m| m.eq_ignore_ascii_case(&app.app_id)) {
-                        track.announced = true;
-                        out.push(Signal::Detected(app.clone()));
-                    }
-                }
-            }
+                .or_insert_with(|| Track::new(app, now));
+            out.extend(track.on_held(app, now, busy, muted));
         }
         for (id, track) in self.apps.iter_mut() {
-            if seen.contains(&id.as_str()) || track.released_at.is_some() {
-                continue;
-            }
-            track.released_at = Some(now);
-            if std::mem::take(&mut track.announced) {
-                out.push(Signal::Ended(track.app.clone()));
+            if !seen.contains(&id.as_str()) {
+                out.extend(track.on_released(now));
             }
         }
         self.apps.retain(|_, t| {
@@ -707,8 +735,18 @@ mod tests {
 
     #[test]
     fn dictation_tools_are_ignored_by_name_too() {
-        for name in ["Typeless", "Aqua Voice", "VoiceInk", "MacWhisper", "Dragon Professional"] {
-            assert_eq!(identify(&proc("com.example.unlisted", Some(name))), None, "{name}");
+        for name in [
+            "Typeless",
+            "Aqua Voice",
+            "VoiceInk",
+            "MacWhisper",
+            "Dragon Professional",
+        ] {
+            assert_eq!(
+                identify(&proc("com.example.unlisted", Some(name))),
+                None,
+                "{name}"
+            );
         }
         // A meeting tool is still asked about, whatever its process is named.
         assert!(identify(&proc("us.zoom.xos", Some("zoom.us"))).is_some());
@@ -717,13 +755,23 @@ mod tests {
     #[test]
     fn only_meeting_tools_ask() {
         // Messengers' calls are personal calls.
-        for id in ["jp.naver.line.mac", "LINE.exe", "net.whatsapp.WhatsApp", "com.apple.FaceTime",
-            "com.apple.avconferenced", "ru.keepcoder.Telegram", "com.skype.skype", "WeChat.exe"]
-        {
+        for id in [
+            "jp.naver.line.mac",
+            "LINE.exe",
+            "net.whatsapp.WhatsApp",
+            "com.apple.FaceTime",
+            "com.apple.avconferenced",
+            "ru.keepcoder.Telegram",
+            "com.skype.skype",
+            "WeChat.exe",
+        ] {
             assert_eq!(identify(&proc(id, Some("X"))), None, "{id}");
         }
         // Neither an app we don't know, nor a mic user the OS can't name.
-        assert_eq!(identify(&proc("com.example.Recorder", Some("Recorder"))), None);
+        assert_eq!(
+            identify(&proc("com.example.Recorder", Some("Recorder"))),
+            None
+        );
         // A meeting tool missing from the id table still asks, by its name.
         let lark = identify(&proc("com.example.lark", Some("Lark"))).unwrap();
         assert_eq!((lark.app_name.as_str(), lark.kind), ("Lark", AppKind::App));

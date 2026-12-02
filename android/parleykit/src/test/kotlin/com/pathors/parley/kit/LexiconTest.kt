@@ -13,6 +13,7 @@ private const val PARLEY = "Parley"
 private const val HEARD = "怕理"
 private const val CERANA = "Cerana"
 private const val CERANA_AI = "Cerana AI"
+private const val MISHEARD_LINE = "we use pearly"
 
 /**
  * The personal dictionary as a value and on disk: the refusals a pair is held
@@ -169,7 +170,7 @@ class LexiconTest {
     @Test
     fun `a singly seen pair is not applied`() {
         val lexicon = Lexicon(pairs = listOf(LexiconPair("pearly", PARLEY, count = 1)))
-        assertEquals("we use pearly", lexicon.apply("we use pearly"))
+        assertEquals(MISHEARD_LINE, lexicon.apply(MISHEARD_LINE))
     }
 
     @Test
@@ -271,8 +272,8 @@ class LexiconTest {
     @Test
     fun `the store applies what is on disk`() {
         val store = LexiconStore(File(temporary.root, LexiconStore.FILE_NAME)) { 1L }
-        assertEquals("we use pearly", store.apply("we use pearly"))
+        assertEquals(MISHEARD_LINE, store.apply(MISHEARD_LINE))
         assertTrue(store.recordConfirmed("pearly", PARLEY))
-        assertEquals("we use Parley", store.apply("we use pearly"))
+        assertEquals("we use Parley", store.apply(MISHEARD_LINE))
     }
 }

@@ -193,18 +193,20 @@ public struct RecordingMeta: @unchecked Sendable {
                 ? String(localized: "You", bundle: .module)
                 : numbered("You %lld", seg.speaker)
         case "them":
-            return seg.speaker <= 1
+            // 說話者 N, as on the desktop — not 對方 N, and not 對方 for the
+            // first remote voice, so a recording names each speaker the same
+            // way on every device and in copied text (#809). Only an
+            // unnumbered other side is 對方.
+            return seg.speaker == 0
                 ? String(localized: "Them", bundle: .module)
                 : numbered("Remote %lld", seg.speaker)
         default:
-            // Letters, not indices — see `speakerLetter`. An index of 0 means
-            // the provider has not decided who is talking, and an ellipsis
-            // admits that where 「講者 A」 would quietly invent a person. The
-            // live screen has always shown exactly this.
-            let letter = speakerLetter(seg.speaker)
-            guard !letter.isEmpty else { return "…" }
-            return String(
-                format: String(localized: "Speaker %@", bundle: .module), letter)
+            // A phone's own speakers are 說話者 N too, the desktop's numbers
+            // for the same recording (they were letters, 講者 A, before #809).
+            // An index of 0 means the provider has not decided who is talking,
+            // and an ellipsis admits that rather than naming someone.
+            guard seg.speaker > 0 else { return "…" }
+            return numbered("Speaker %lld", seg.speaker)
         }
     }
 

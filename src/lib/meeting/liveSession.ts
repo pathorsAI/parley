@@ -84,7 +84,9 @@ export function beginLiveSession(): void {
   useLiveStore.setState(prep);
   useLiveStore.getState().startMeeting();
   // The draft this meeting came from is closed when its recording is saved.
-  useLiveStore.setState({ meetingDraftId: fromDraft });
+  // A meeting from a draft starts with live suggestions on: the draft is what
+  // they suggest from, and without one there is nothing to suggest.
+  useLiveStore.setState({ meetingDraftId: fromDraft, meetingLiveSuggest: fromDraft != null });
 }
 
 /**

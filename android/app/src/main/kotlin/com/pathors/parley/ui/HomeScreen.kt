@@ -68,6 +68,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -177,28 +178,14 @@ fun HomeScreen(
     val sample by viewModel.sample.collectAsState()
     val audio by viewModel.audio.collectAsState()
     val importNotice by viewModel.importNotice.collectAsState()
-    var showAccount by remember { mutableStateOf(false) }
+    // The account sheet and the dialogs over the library. See [HomeOverlays].
+    val overlays = remember { HomeOverlays() }
     val overviewState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    // The recording the user has asked to delete, held until they confirm.
-    var pendingDelete by remember { mutableStateOf<RecordingSummary?>(null) }
-
-    // The recording the folder picker is moving, while it is up.
-    var moving by remember { mutableStateOf<RecordingSummary?>(null) }
-
-    // The folder name dialog (new folder or rename), while it is up, and the
-    // folder the user has asked to delete, held until they confirm.
-    var namingFolder by remember { mutableStateOf<FolderNaming?>(null) }
-    var confirmingFolderDelete by remember { mutableStateOf<CloudFolder?>(null) }
-
-    // Which page is up, and the search typed into it. See [LibraryPage].
-    var pageKey by rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
-    val page = LibraryPage.parse(pageKey)
-    var query by rememberSaveable { mutableStateOf("") }
-    // The page a draft's page goes back to: the overview, or the drafts list
-    // it was opened from.
-    var draftReturnKey by rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
+    // Which page is up, and the search typed into it. See [LibraryNavigation].
+    val nav = rememberLibraryNavigation(viewModel)
+    val page = nav.page
     // A demo request to scroll the overview down to its drafts, by serial.
     var draftScrollRequest by remember { mutableStateOf<Long?>(null) }
 
@@ -207,7 +194,7 @@ fun HomeScreen(
     val library = remember(state.recordings, sample, state.isPersonal) {
         HomeViewModel.withSample(state.recordings, sample, state.isPersonal)
     }
-    val checklist = rememberChecklist(viewModel, state, sample, query) { id ->
+    val checklist = rememberChecklist(viewModel, state, sample, nav.query) { id ->
         onOpenRecording(id, null, true)
     }
 
@@ -219,15 +206,9 @@ fun HomeScreen(
 
     val meetingLive = rememberMeetingLive()
 
-    // The drafts the Library lists: all but those a meeting was started from
-    // on this phone, which it hides because it never deletes a draft
-    // (`library/StartedDrafts.kt`). The demo's fixtures are always all there.
+    // The drafts the Library lists. See [listedDrafts].
     val startedDraftIds by container.startedDrafts.ids.collectAsState()
-    val drafts = remember(state.drafts, startedDraftIds) {
-        // Deleted on the desktop: the cloud lists the tombstone, not nothing.
-        val live = MeetingDraftSchedule.live(state.drafts)
-        if (DemoMode.isActive) live else live.filterNot { it.id in startedDraftIds }
-    }
+    val drafts = remember(state.drafts, startedDraftIds) { listedDrafts(state.drafts, startedDraftIds) }
 
     // Reload whenever this screen comes back to the front: a meeting or an
     // import that finished while it was off-stage has a new row waiting in the
@@ -237,111 +218,20 @@ fun HomeScreen(
     // button in the top bar. Pull to refresh stays for the impatient.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
-    // Opening a page leaves the last one's search behind, and the pager's
-    // folder follows the page: All for See all, the folder for its card.
-    fun openPage(target: LibraryPage) {
-        if (target is LibraryPage.Draft) {
-            draftReturnKey = if (LibraryPage.parse(pageKey) == LibraryPage.Drafts) {
-                LibraryPage.Drafts.key
-            } else {
-                LibraryPage.Overview.key
-            }
-        }
-        query = ""
-        viewModel.selectFolder(
-            when (target) {
-                is LibraryPage.Folder -> FolderFilter.Folder(target.id)
-                else -> FolderFilter.All
-            },
-        )
-        pageKey = target.key
-    }
-    // Back from a draft returns to where it was opened; from anything else, to the overview.
-    fun goBack() {
-        val current = LibraryPage.parse(pageKey)
-        openPage(if (current is LibraryPage.Draft) LibraryPage.parse(draftReturnKey) else LibraryPage.Overview)
-    }
-    BackHandler(enabled = page != LibraryPage.Overview) { goBack() }
-    // A folder page whose folder has gone (deleted here or elsewhere, or a
-    // scope switch) has nothing left to show: back to the overview.
-    LaunchedEffect(page, state.folders, state.loading) {
-        if (page is LibraryPage.Folder && !state.loading && state.folders.none { it.id == page.id }) {
-            openPage(LibraryPage.Overview)
-        }
-    }
-    // Likewise a draft's page whose draft has gone (deleted on the desktop,
-    // or a meeting started from it here).
-    LaunchedEffect(page, drafts, state.loading) {
-        // Not in demo mode, where the fixtures are always there and a frame
-        // must not bounce off a state that has not caught up with its request.
-        if (page is LibraryPage.Draft && !DemoMode.isActive && !state.loading && drafts.none { it.id == page.id }) {
-            goBack()
-        }
-    }
-    // `library-overview-drafts`: from the top down to 即將開始的會議, once it
-    // is laid out.
-    LaunchedEffect(draftScrollRequest) {
-        if (draftScrollRequest == null) return@LaunchedEffect
-        overviewState.scrollToItem(0)
-        val index = snapshotFlow {
-            overviewState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == DRAFTS_SOON_KEY }?.index
-        }.filterNotNull().first()
-        overviewState.scrollToItem(index)
-    }
+    BackHandler(enabled = page != LibraryPage.Overview) { nav.back() }
+    LibraryPageGuards(page = page, state = state, drafts = drafts, nav = nav)
+    DraftScrollEffect(request = draftScrollRequest, listState = overviewState)
 
     DemoLibraryRequest { target ->
-        showAccount = target.screen == DemoMode.Screen.ACCOUNT
-        if (showAccount) viewModel.loadAccount()
-        viewModel.selectScope(if (target.library == DemoMode.LibraryPage.ORG) DemoMode.ORG_ID else null)
-        // A lap route re-seeds the fixtures under a screen that may already be
-        // up, so every demo request re-reads them.
-        viewModel.refresh()
-        // Each frame starts from the overview, at its top unless the frame is
-        // the one scrolled to the drafts, so a draft's page goes back to it.
-        openPage(LibraryPage.Overview)
-        val scrollsToDrafts = target.library == DemoMode.LibraryPage.OVERVIEW_DRAFTS
-        draftScrollRequest = if (scrollsToDrafts) target.serial else null
-        if (!scrollsToDrafts) coroutineScope.launch { overviewState.scrollToItem(0) }
-        openPage(
-            when (target.library) {
-                DemoMode.LibraryPage.ALL -> LibraryPage.All
-                DemoMode.LibraryPage.FOLDER_EMPTY -> LibraryPage.Folder(DemoMode.EMPTY_FOLDER_ID)
-                DemoMode.LibraryPage.DRAFTS -> LibraryPage.Drafts
-                DemoMode.LibraryPage.DRAFT -> LibraryPage.Draft(DemoMode.DRAFT_FULL_ID)
-                DemoMode.LibraryPage.DRAFT_SHORT -> LibraryPage.Draft(DemoMode.DRAFT_SHORT_ID)
-                DemoMode.LibraryPage.OVERVIEW,
-                DemoMode.LibraryPage.ORG,
-                DemoMode.LibraryPage.OVERVIEW_DRAFTS,
-                -> LibraryPage.Overview
-            },
-        )
+        val scrollToDrafts = applyDemoRequest(target, viewModel, nav, overlays)
+        draftScrollRequest = scrollToDrafts
+        if (scrollToDrafts == null) coroutineScope.launch { overviewState.scrollToItem(0) }
+        nav.open(demoPage(target.library))
     }
 
-    // A draft's folder: a personal folder's name, since drafts show only
-    // when the personal library is up.
-    val draftFolderName: (String?) -> String? = { id ->
-        if (id == null || !state.isPersonal) null else state.folders.firstOrNull { it.id == id }?.name
-    }
-
-    // A draft's 開始, as the desktop's `startDraft` loads it into the prep
-    // (`prepFromDraft`): its title, trimmed; its folder when that is one of
-    // the personal folders (as the record screen's picker would offer it);
-    // its context, which the recording's meta carries; and its agenda, which
-    // the meeting ticks as it goes (the draft itself is never written).
+    val draftFolderName: (String?) -> String? = { id -> personalFolderName(state, id) }
     val startDraft: (CloudMeetingDraft) -> Unit = { draft ->
-        val folder = draft.meetingFolderId?.let { id ->
-            draftFolderName(id)?.let { name -> ChosenFolder(SaveDestination(folderId = id), name) }
-        }
-        onStartDraft(
-            MeetingChoices(
-                title = draft.title.trim(),
-                folder = folder,
-                meetingContext = draft.meetingContext,
-                draftId = draft.id,
-                draft = DraftSnapshot(draft, draftFolderName(draft.meetingFolderId)),
-                agenda = MeetingAgenda.fromDraft(draft.todos),
-            ),
-        )
+        onStartDraft(draftChoices(draft, draftFolderName))
     }
 
     val callbacks = LibraryCallbacks(
@@ -351,9 +241,9 @@ fun HomeScreen(
         onRefresh = { viewModel.refresh() },
         onSelectFolder = viewModel::selectFolder,
         folderActions = FolderChipActions(
-            onCreate = { namingFolder = FolderNaming.Create },
-            onRename = { namingFolder = FolderNaming.Rename(it) },
-            onDelete = { confirmingFolderDelete = it },
+            onCreate = { overlays.namingFolder = FolderNaming.Create },
+            onRename = { overlays.namingFolder = FolderNaming.Rename(it) },
+            onDelete = { overlays.confirmingFolderDelete = it },
         ),
         syncPrompt = SyncPromptActions(
             onSend = viewModel::sendSyncDiagnostics,
@@ -369,19 +259,11 @@ fun HomeScreen(
                     onOpenRecording(recording.id, state.scopeOrgId, guided)
                 },
                 onMoveToFolder = {
-                    moving = recording
+                    overlays.moving = recording
                     viewModel.refreshDirectory()
                 },
                 onShare = { org -> viewModel.shareToOrg(recording, org, thenDelete = false) },
-                // The sample goes without a question: nothing is lost, and the
-                // checklist can load it again.
-                onDelete = {
-                    if (SampleManifest.isSample(recording.id)) {
-                        viewModel.deleteRecording(recording.id)
-                    } else {
-                        pendingDelete = recording
-                    }
-                },
+                onDelete = { overlays.requestDelete(recording, viewModel::deleteRecording) },
                 onDownload = { viewModel.downloadAudio(recording) },
                 onRemoveDownload = { viewModel.removeDownload(recording) },
             )
@@ -398,127 +280,68 @@ fun HomeScreen(
     val language = LocalConfiguration.current.locales[0].language
     val walkingThrough by viewModel.walkingThrough.collectAsState()
     val searchHint = stringResource(R.string.home_search_hint)
+    val content = LibraryContent(state = state, library = library, callbacks = callbacks)
+    val pageModel = LibraryPageModel(
+        checklist = checklist,
+        recentEmpty = RecentEmpty(
+            // The checklist already offers the sample — don't say it twice.
+            offersSample = state.isPersonal && checklist == null && viewModel.canLoadSample(language),
+            transcribing = walkingThrough,
+            onUseSample = { viewModel.walkThroughSample(language) },
+        ),
+        drafts = drafts,
+        draftFolderName = draftFolderName,
+        onStartDraft = startDraft,
+        onOpen = nav::open,
+    )
 
     Box(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // The overview's light bars reach the top edge of the window, behind
-        // the status bar, the title and the search field, as the desktop's run
-        // from the top of its page (iOS's `ignoresSafeArea`): this screen is
-        // the one destination the root leaves the status bar's inset to, and
-        // the column below takes it. Only on the overview: the full list and
-        // a search's results are plain pages.
-        val showsBackdrop = page == LibraryPage.Overview && query.isBlank()
-        val backdropAlpha by animateFloatAsState(if (showsBackdrop) 1f else 0f, tween(250), label = "backdrop")
-        if (backdropAlpha > 0f) {
-            OverviewBackdrop(Modifier.graphicsLayer { alpha = backdropAlpha })
-        }
+        // The overview's light bars, only on the overview: the full list and
+        // a search's results are plain pages. See [LibraryBackdrop].
+        LibraryBackdrop(visible = page == LibraryPage.Overview && nav.query.isBlank())
         Column(
             Modifier
                 .fillMaxSize()
                 .underStatusBarInset(),
         ) {
-            when (page) {
-                LibraryPage.Overview -> LibraryPageHeader(title = stringResource(R.string.home_title)) {
-                    LibraryActions(
-                        state = state,
-                        onImport = onImport,
-                        onSelectScope = { orgId ->
-                            // A search belongs to the library it was typed into.
-                            query = ""
-                            viewModel.selectScope(orgId)
-                        },
-                        onAccount = {
-                            showAccount = true
-                            viewModel.loadAccount()
-                        },
-                    )
-                }
-
-                else -> FullListHeader(
-                    title = when (page) {
-                        is LibraryPage.Folder -> state.folders.firstOrNull { it.id == page.id }?.name.orEmpty()
-                        LibraryPage.Drafts -> stringResource(R.string.library_drafts_title)
-                        is LibraryPage.Draft -> stringResource(R.string.draft_page_title)
-                        else -> stringResource(R.string.library_all_recordings)
-                    },
-                    onBack = { goBack() },
-                )
-            }
+            LibraryTopBar(
+                page = page,
+                state = state,
+                onImport = onImport,
+                onSelectScope = { orgId ->
+                    // A search belongs to the library it was typed into.
+                    nav.query = ""
+                    viewModel.selectScope(orgId)
+                },
+                onAccount = {
+                    overlays.showAccount = true
+                    viewModel.loadAccount()
+                },
+                onBack = nav::back,
+            )
             // The search is the recordings'; the drafts' pages have nothing it finds.
             if (!page.isDraftPage) {
                 PageSearchField(
-                    query = query,
-                    onQueryChange = { query = it },
+                    query = nav.query,
+                    onQueryChange = { nav.query = it },
                     hint = searchHint,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
                 )
             }
-            val body = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-            when {
-                page == LibraryPage.Drafts -> MeetingDraftsList(
-                    drafts = drafts,
-                    folderName = draftFolderName,
-                    onOpen = { id -> openPage(LibraryPage.Draft(id)) },
-                    modifier = body,
-                )
-
-                page is LibraryPage.Draft -> {
-                    val draft = drafts.firstOrNull { it.id == page.id }
-                    if (draft != null) {
-                        MeetingDraftPage(
-                            draft = draft,
-                            folder = draftFolderName(draft.meetingFolderId),
-                            onStart = { startDraft(draft) },
-                            modifier = body.fillMaxSize(),
-                        )
-                    } else {
-                        Box(body)
-                    }
-                }
-
-                // Searching from the overview searches the whole library, the
-                // way the Library always has.
-                page == LibraryPage.All || (page == LibraryPage.Overview && query.isNotBlank()) -> LibraryBody(
-                    state = state,
-                    library = library,
-                    query = query,
-                    callbacks = callbacks,
-                    modifier = body,
-                )
-
-                page is LibraryPage.Folder -> FolderBody(
-                    folderId = page.id,
-                    state = state,
-                    library = library,
-                    query = query,
-                    callbacks = callbacks,
-                    modifier = body,
-                )
-
-                else -> LibraryOverviewBody(
-                    state = state,
-                    library = library,
-                    callbacks = callbacks,
-                    checklist = checklist,
-                    listState = overviewState,
-                    recentEmpty = RecentEmpty(
-                        // The checklist already offers the sample — don't say it twice.
-                        offersSample = state.isPersonal && checklist == null && viewModel.canLoadSample(language),
-                        transcribing = walkingThrough,
-                        onUseSample = { viewModel.walkThroughSample(language) },
-                    ),
-                    onOpen = ::openPage,
-                    drafts = drafts,
-                    draftFolderName = draftFolderName,
-                    onStartDraft = startDraft,
-                    modifier = body,
-                )
-            }
+            LibraryPageBody(
+                page = page,
+                query = nav.query,
+                content = content,
+                model = pageModel,
+                overviewState = overviewState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
             // While a meeting runs, the return bar is the way back to it, on
             // every page (#803); a Start button would only start nothing. A
             // draft's page has its own Start, which starts from the draft —
@@ -532,50 +355,365 @@ fun HomeScreen(
         }
     }
 
-    if (showAccount) {
+    HomeOverlaysHost(
+        overlays = overlays,
+        viewModel = viewModel,
+        state = state,
+        library = library,
+        onRerunOnboarding = {
+            overlays.showAccount = false
+            nav.open(LibraryPage.Overview)
+            // The wizard covers the library; when it is left with "Try the
+            // sample", the checklist is at the top of the overview.
+            viewModel.rerunOnboarding()
+            coroutineScope.launch { overviewState.animateScrollToItem(0) }
+        },
+    )
+}
+
+/** The sheets and dialogs over the Library, each up while its value is set. */
+private class HomeOverlays {
+    var showAccount by mutableStateOf(false)
+
+    /** The recording the user has asked to delete, held until they confirm. */
+    var pendingDelete by mutableStateOf<RecordingSummary?>(null)
+
+    /** The recording the folder picker is moving, while it is up. */
+    var moving by mutableStateOf<RecordingSummary?>(null)
+
+    /** The folder name dialog (new folder or rename), while it is up. */
+    var namingFolder by mutableStateOf<FolderNaming?>(null)
+
+    /** The folder the user has asked to delete, held until they confirm. */
+    var confirmingFolderDelete by mutableStateOf<CloudFolder?>(null)
+
+    /**
+     * A row's Delete. The sample goes without a question: nothing is lost,
+     * and the checklist can load it again. Anything else asks first.
+     */
+    fun requestDelete(recording: RecordingSummary, delete: (String) -> Unit) {
+        if (SampleManifest.isSample(recording.id)) {
+            delete(recording.id)
+        } else {
+            pendingDelete = recording
+        }
+    }
+}
+
+/**
+ * Which page is up ([LibraryPage], kept as its key so it survives a
+ * rotation), the search typed into it, and the page a draft's page goes back
+ * to: the overview, or the drafts list it was opened from.
+ */
+private class LibraryNavigation(
+    pageKeyState: MutableState<String>,
+    queryState: MutableState<String>,
+    draftReturnKeyState: MutableState<String>,
+    private val selectFolder: (FolderFilter) -> Unit,
+) {
+    private var pageKey by pageKeyState
+    var query by queryState
+    private var draftReturnKey by draftReturnKeyState
+
+    val page: LibraryPage get() = LibraryPage.parse(pageKey)
+
+    /**
+     * Opening a page leaves the last one's search behind, and the pager's
+     * folder follows the page: All for See all, the folder for its card.
+     */
+    fun open(target: LibraryPage) {
+        if (target is LibraryPage.Draft) {
+            draftReturnKey = if (page == LibraryPage.Drafts) LibraryPage.Drafts.key else LibraryPage.Overview.key
+        }
+        query = ""
+        selectFolder(if (target is LibraryPage.Folder) FolderFilter.Folder(target.id) else FolderFilter.All)
+        pageKey = target.key
+    }
+
+    /** Back from a draft returns to where it was opened; from anything else, to the overview. */
+    fun back() {
+        val current = page
+        open(if (current is LibraryPage.Draft) LibraryPage.parse(draftReturnKey) else LibraryPage.Overview)
+    }
+}
+
+@Composable
+private fun rememberLibraryNavigation(viewModel: HomeViewModel): LibraryNavigation {
+    val pageKey = rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
+    val query = rememberSaveable { mutableStateOf("") }
+    val draftReturnKey = rememberSaveable { mutableStateOf(LibraryPage.Overview.key) }
+    return remember(viewModel, pageKey, query, draftReturnKey) {
+        LibraryNavigation(pageKey, query, draftReturnKey, viewModel::selectFolder)
+    }
+}
+
+/**
+ * The pages that can lose what they show: a folder page whose folder has gone
+ * (deleted here or elsewhere, or a scope switch) goes back to the overview,
+ * and likewise a draft's page whose draft has gone (deleted on the desktop,
+ * or a meeting started from it here).
+ */
+@Composable
+private fun LibraryPageGuards(
+    page: LibraryPage,
+    state: HomeViewModel.UiState,
+    drafts: List<CloudMeetingDraft>,
+    nav: LibraryNavigation,
+) {
+    LaunchedEffect(page, state.folders, state.loading) {
+        if (page is LibraryPage.Folder && !state.loading && state.folders.none { it.id == page.id }) {
+            nav.open(LibraryPage.Overview)
+        }
+    }
+    LaunchedEffect(page, drafts, state.loading) {
+        // Not in demo mode, where the fixtures are always there and a frame
+        // must not bounce off a state that has not caught up with its request.
+        if (page is LibraryPage.Draft && !DemoMode.isActive && !state.loading && drafts.none { it.id == page.id }) {
+            nav.back()
+        }
+    }
+}
+
+/** `library-overview-drafts`: from the top down to 即將開始的會議, once it is laid out. */
+@Composable
+private fun DraftScrollEffect(request: Long?, listState: LazyListState) {
+    LaunchedEffect(request) {
+        if (request == null) return@LaunchedEffect
+        listState.scrollToItem(0)
+        val index = snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == DRAFTS_SOON_KEY }?.index
+        }.filterNotNull().first()
+        listState.scrollToItem(index)
+    }
+}
+
+/**
+ * What every demo frame on the library starts with: the account sheet for the
+ * account route, the frame's scope, a fresh read of the fixtures (a lap route
+ * re-seeds them under a screen that may already be up), and the overview, so a
+ * draft's page goes back to it. Returns the serial to scroll the overview down
+ * to its drafts by for `library-overview-drafts`, and null for every other
+ * frame (which starts at the overview's top).
+ */
+private fun applyDemoRequest(
+    target: DemoMode.Navigation,
+    viewModel: HomeViewModel,
+    nav: LibraryNavigation,
+    overlays: HomeOverlays,
+): Long? {
+    overlays.showAccount = target.screen == DemoMode.Screen.ACCOUNT
+    if (overlays.showAccount) viewModel.loadAccount()
+    viewModel.selectScope(if (target.library == DemoMode.LibraryPage.ORG) DemoMode.ORG_ID else null)
+    viewModel.refresh()
+    nav.open(LibraryPage.Overview)
+    return if (target.library == DemoMode.LibraryPage.OVERVIEW_DRAFTS) target.serial else null
+}
+
+/** The page a demo frame lands on. */
+private fun demoPage(library: DemoMode.LibraryPage): LibraryPage = when (library) {
+    DemoMode.LibraryPage.ALL -> LibraryPage.All
+    DemoMode.LibraryPage.FOLDER_EMPTY -> LibraryPage.Folder(DemoMode.EMPTY_FOLDER_ID)
+    DemoMode.LibraryPage.DRAFTS -> LibraryPage.Drafts
+    DemoMode.LibraryPage.DRAFT -> LibraryPage.Draft(DemoMode.DRAFT_FULL_ID)
+    DemoMode.LibraryPage.DRAFT_SHORT -> LibraryPage.Draft(DemoMode.DRAFT_SHORT_ID)
+    DemoMode.LibraryPage.OVERVIEW,
+    DemoMode.LibraryPage.ORG,
+    DemoMode.LibraryPage.OVERVIEW_DRAFTS,
+    -> LibraryPage.Overview
+}
+
+/**
+ * The drafts the Library lists: all but those a meeting was started from on
+ * this phone, which it hides because it never deletes a draft
+ * (`library/StartedDrafts.kt`). The demo's fixtures are always all there.
+ */
+private fun listedDrafts(drafts: List<CloudMeetingDraft>, startedIds: Set<String>): List<CloudMeetingDraft> {
+    // Deleted on the desktop: the cloud lists the tombstone, not nothing.
+    val live = MeetingDraftSchedule.live(drafts)
+    return if (DemoMode.isActive) live else live.filterNot { it.id in startedIds }
+}
+
+/**
+ * A draft's folder: a personal folder's name, since drafts show only when the
+ * personal library is up.
+ */
+private fun personalFolderName(state: HomeViewModel.UiState, id: String?): String? =
+    if (id == null || !state.isPersonal) null else state.folders.firstOrNull { it.id == id }?.name
+
+/**
+ * A draft's 開始, as the desktop's `startDraft` loads it into the prep
+ * (`prepFromDraft`): its title, trimmed; its folder when that is one of the
+ * personal folders (as the record screen's picker would offer it); its
+ * context, which the recording's meta carries; and its agenda, which the
+ * meeting ticks as it goes (the draft itself is never written).
+ */
+private fun draftChoices(draft: CloudMeetingDraft, folderName: (String?) -> String?): MeetingChoices {
+    val folder = draft.meetingFolderId?.let { id ->
+        folderName(id)?.let { name -> ChosenFolder(SaveDestination(folderId = id), name) }
+    }
+    return MeetingChoices(
+        title = draft.title.trim(),
+        folder = folder,
+        meetingContext = draft.meetingContext,
+        draftId = draft.id,
+        draft = DraftSnapshot(draft, folderName(draft.meetingFolderId)),
+        agenda = MeetingAgenda.fromDraft(draft.todos),
+    )
+}
+
+/**
+ * The overview's light bars, reaching the top edge of the window behind the
+ * status bar, the title and the search field, as the desktop's run from the
+ * top of its page (iOS's `ignoresSafeArea`): this screen is the one
+ * destination the root leaves the status bar's inset to, and the column over
+ * it takes it. They fade out when [visible] turns false.
+ */
+@Composable
+private fun LibraryBackdrop(visible: Boolean) {
+    val backdropAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(250), label = "backdrop")
+    if (backdropAlpha > 0f) {
+        OverviewBackdrop(Modifier.graphicsLayer { alpha = backdropAlpha })
+    }
+}
+
+/** The page's top: the overview's large title and actions, or the full list's back row. */
+@Composable
+private fun LibraryTopBar(
+    page: LibraryPage,
+    state: HomeViewModel.UiState,
+    onImport: () -> Unit,
+    onSelectScope: (String?) -> Unit,
+    onAccount: () -> Unit,
+    onBack: () -> Unit,
+) {
+    if (page == LibraryPage.Overview) {
+        LibraryPageHeader(title = stringResource(R.string.home_title)) {
+            LibraryActions(state = state, onImport = onImport, onSelectScope = onSelectScope, onAccount = onAccount)
+        }
+    } else {
+        FullListHeader(title = fullListTitle(page, state), onBack = onBack)
+    }
+}
+
+/** What a page pushed over the overview is: the folder's name, 會議草稿, the draft, or 全部錄音. */
+@Composable
+private fun fullListTitle(page: LibraryPage, state: HomeViewModel.UiState): String = when (page) {
+    is LibraryPage.Folder -> state.folders.firstOrNull { it.id == page.id }?.name.orEmpty()
+    LibraryPage.Drafts -> stringResource(R.string.library_drafts_title)
+    is LibraryPage.Draft -> stringResource(R.string.draft_page_title)
+    else -> stringResource(R.string.library_all_recordings)
+}
+
+/** The page's body, under its top and search field. */
+@Composable
+private fun LibraryPageBody(
+    page: LibraryPage,
+    query: String,
+    content: LibraryContent,
+    model: LibraryPageModel,
+    overviewState: LazyListState,
+    modifier: Modifier,
+) {
+    when {
+        page == LibraryPage.Drafts -> MeetingDraftsList(
+            drafts = model.drafts,
+            folderName = model.draftFolderName,
+            onOpen = { id -> model.onOpen(LibraryPage.Draft(id)) },
+            modifier = modifier,
+        )
+
+        page is LibraryPage.Draft -> DraftPageBody(id = page.id, model = model, modifier = modifier)
+
+        // Searching from the overview searches the whole library, the
+        // way the Library always has.
+        page == LibraryPage.All || (page == LibraryPage.Overview && query.isNotBlank()) -> LibraryBody(
+            state = content.state,
+            library = content.library,
+            query = query,
+            callbacks = content.callbacks,
+            modifier = modifier,
+        )
+
+        page is LibraryPage.Folder -> FolderBody(
+            folderId = page.id,
+            state = content.state,
+            library = content.library,
+            query = query,
+            callbacks = content.callbacks,
+            modifier = modifier,
+        )
+
+        else -> LibraryOverviewBody(
+            content = content,
+            model = model,
+            listState = overviewState,
+            modifier = modifier,
+        )
+    }
+}
+
+/** A draft's page, or nothing while its draft is gone (the guard is taking it back). */
+@Composable
+private fun DraftPageBody(id: String, model: LibraryPageModel, modifier: Modifier) {
+    val draft = model.drafts.firstOrNull { it.id == id }
+    if (draft != null) {
+        MeetingDraftPage(
+            draft = draft,
+            folder = model.draftFolderName(draft.meetingFolderId),
+            onStart = { model.onStartDraft(draft) },
+            modifier = modifier.fillMaxSize(),
+        )
+    } else {
+        Box(modifier)
+    }
+}
+
+/** The account sheet and the dialogs over the library, each while [overlays] holds it up. */
+@Composable
+private fun HomeOverlaysHost(
+    overlays: HomeOverlays,
+    viewModel: HomeViewModel,
+    state: HomeViewModel.UiState,
+    library: List<RecordingSummary>,
+    onRerunOnboarding: () -> Unit,
+) {
+    if (overlays.showAccount) {
         AccountSheet(
             viewModel = viewModel,
-            onDismiss = { showAccount = false },
-            onRerunOnboarding = {
-                showAccount = false
-                openPage(LibraryPage.Overview)
-                // The wizard covers the library; when it is left with "Try the
-                // sample", the checklist is at the top of the overview.
-                viewModel.rerunOnboarding()
-                coroutineScope.launch { overviewState.animateScrollToItem(0) }
-            },
+            onDismiss = { overlays.showAccount = false },
+            onRerunOnboarding = onRerunOnboarding,
         )
     }
 
-    moving?.let { target ->
-        MoveToFolderSheet(viewModel, state, target, onDismiss = { moving = null })
+    overlays.moving?.let { target ->
+        MoveToFolderSheet(viewModel, state, target, onDismiss = { overlays.moving = null })
     }
 
-    pendingDelete?.let { target ->
+    overlays.pendingDelete?.let { target ->
         DeleteRecordingDialog(
             title = target.title.ifEmpty { stringResource(R.string.recording_untitled) },
             orgName = state.scopeOrg?.name,
             onConfirm = {
-                pendingDelete = null
+                overlays.pendingDelete = null
                 viewModel.deleteRecording(target.id)
             },
-            onDismiss = { pendingDelete = null },
+            onDismiss = { overlays.pendingDelete = null },
         )
     }
 
-    namingFolder?.let { naming ->
-        FolderNamingDialog(naming, state.scopeOrgId, viewModel, onDone = { namingFolder = null })
+    overlays.namingFolder?.let { naming ->
+        FolderNamingDialog(naming, state.scopeOrgId, viewModel, onDone = { overlays.namingFolder = null })
     }
 
-    confirmingFolderDelete?.let { folder ->
+    overlays.confirmingFolderDelete?.let { folder ->
         DeleteFolderDialog(
             folder = folder,
             recordingCount = HomeViewModel.folderRecordingCount(library, folder.id),
             onConfirm = {
-                confirmingFolderDelete = null
+                overlays.confirmingFolderDelete = null
                 viewModel.deleteFolder(folder)
             },
-            onDismiss = { confirmingFolderDelete = null },
+            onDismiss = { overlays.confirmingFolderDelete = null },
         )
     }
 
@@ -685,6 +823,31 @@ private class ChecklistModel(val state: GettingStartedState, val header: Checkli
 /** 最近錄音 with nothing in it: whether it offers the sample, and the walk-through's state. */
 private class RecentEmpty(val offersSample: Boolean, val transcribing: Boolean, val onUseSample: () -> Unit)
 
+/**
+ * What every page of recordings draws from: the library state, the rows (the
+ * sample merged in), and the callbacks.
+ */
+private class LibraryContent(
+    val state: HomeViewModel.UiState,
+    val library: List<RecordingSummary>,
+    val callbacks: LibraryCallbacks,
+)
+
+/**
+ * What the overview and the drafts' pages draw beyond the recordings: the
+ * checklist, 最近錄音 with nothing in it, the meeting drafts, and the way to
+ * another page.
+ */
+private class LibraryPageModel(
+    val checklist: ChecklistModel?,
+    val recentEmpty: RecentEmpty,
+    /** The drafts to list — the Library's, less those hidden on this phone. */
+    val drafts: List<CloudMeetingDraft>,
+    val draftFolderName: (String?) -> String?,
+    val onStartDraft: (CloudMeetingDraft) -> Unit,
+    val onOpen: (LibraryPage) -> Unit,
+)
+
 @Composable
 private fun rememberChecklist(
     viewModel: HomeViewModel,
@@ -736,10 +899,10 @@ private fun rememberMeetingLive(): Boolean {
 @Composable
 private fun DemoLibraryRequest(onRequest: (DemoMode.Navigation) -> Unit) {
     val demoNavigation by DemoMode.navigation.collectAsState()
-    val latest by rememberUpdatedState(onRequest)
+    val latest = rememberUpdatedState(onRequest)
     LaunchedEffect(demoNavigation) {
         val target = demoNavigation ?: return@LaunchedEffect
-        latest(target)
+        latest.value(target)
     }
 }
 
@@ -850,30 +1013,20 @@ private fun HomeBottomBar(onStart: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibraryOverviewBody(
-    state: HomeViewModel.UiState,
-    library: List<RecordingSummary>,
-    callbacks: LibraryCallbacks,
-    checklist: ChecklistModel?,
+    content: LibraryContent,
+    model: LibraryPageModel,
     listState: LazyListState,
-    recentEmpty: RecentEmpty,
-    onOpen: (LibraryPage) -> Unit,
-    /** The drafts to list — the Library's, less those hidden on this phone. */
-    drafts: List<CloudMeetingDraft>,
-    draftFolderName: (String?) -> String?,
-    onStartDraft: (CloudMeetingDraft) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val recent = remember(library) { LibraryRules.recentRecordings(library) }
+    val state = content.state
+    val callbacks = content.callbacks
+    val recent = remember(content.library) { LibraryRules.recentRecordings(content.library) }
     // Re-split every 30 s, so a draft crossing into the hour moves up.
     val draftClock = rememberDraftClock()
-    val split = remember(drafts, state.isPersonal, draftClock) {
-        if (state.isPersonal) {
-            MeetingDraftSchedule.split(drafts, draftClock)
-        } else {
-            MeetingDraftSchedule.Split(startingSoon = emptyList(), later = emptyList())
-        }
+    val split = remember(model.drafts, state.isPersonal, draftClock) {
+        overviewDraftSplit(model.drafts, state.isPersonal, draftClock)
     }
-    val openDraft: (String) -> Unit = { id -> onOpen(LibraryPage.Draft(id)) }
+    val openDraft: (String) -> Unit = { id -> model.onOpen(LibraryPage.Draft(id)) }
     PullToRefreshBox(
         isRefreshing = state.loading,
         onRefresh = callbacks.onRefresh,
@@ -893,83 +1046,129 @@ private fun LibraryOverviewBody(
                 onUpload = callbacks.onUpload,
                 syncPrompt = callbacks.syncPrompt,
             )
-            checklist?.let {
+            model.checklist?.let {
                 item(key = "getting-started") {
                     GettingStartedList(state = it.state, header = it.header, modifier = Modifier.padding(bottom = 8.dp))
                 }
             }
-            if (split.startingSoon.isNotEmpty()) {
-                item(key = DRAFTS_SOON_KEY) {
-                    DraftSection(
-                        title = stringResource(R.string.library_drafts_starting_soon),
-                        drafts = split.startingSoon,
-                        now = draftClock,
-                        folderName = draftFolderName,
-                        onOpen = openDraft,
-                        onStart = onStartDraft,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-            }
+            overviewDraftSection(
+                key = DRAFTS_SOON_KEY,
+                title = R.string.library_drafts_starting_soon,
+                drafts = split.startingSoon,
+                now = draftClock,
+                rows = DraftRowCallbacks(folderName = model.draftFolderName, onOpen = openDraft, onStart = model.onStartDraft),
+                topPadding = 8.dp,
+            )
             item(key = "folders") {
-                OverviewFolders(state = state, library = library, actions = callbacks.folderActions, onOpen = onOpen)
+                OverviewFolders(state = state, library = content.library, actions = callbacks.folderActions, onOpen = model.onOpen)
             }
-            if (split.later.isNotEmpty()) {
-                item(key = "drafts-later") {
-                    // As many rows as 最近錄音 shows; the rest are a 查看全部 away.
-                    DraftSection(
-                        title = stringResource(R.string.library_drafts_title),
-                        drafts = split.later,
-                        now = draftClock,
-                        folderName = draftFolderName,
-                        onOpen = openDraft,
-                        onStart = null,
-                        limit = LibraryRules.RECENT_COUNT,
-                        onSeeAll = { onOpen(LibraryPage.Drafts) },
-                        modifier = Modifier.padding(top = 16.dp),
-                    )
-                }
-            }
-            item(key = "recent-heading") {
-                OverviewHeading(
-                    title = stringResource(R.string.library_overview_recent),
-                    modifier = Modifier.padding(top = 16.dp),
-                ) {
-                    if (recent.isNotEmpty()) {
-                        OverviewLink(stringResource(R.string.library_overview_see_all), leading = false) {
-                            onOpen(LibraryPage.All)
-                        }
-                    }
-                }
-            }
-            when {
-                recent.isNotEmpty() -> itemsIndexed(recent, key = { _, rec -> "recent-" + rec.id }) { index, recording ->
-                    Column {
-                        if (index > 0) {
-                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                        }
-                        RecordingRow(
-                            model = LibraryRules.recordingRow(state, recording, callbacks.audioOf(recording.id)),
-                            actions = callbacks.rowActions(recording),
-                            compact = true,
-                        )
-                    }
-                }
+            overviewDraftSection(
+                key = "drafts-later",
+                title = R.string.library_drafts_title,
+                drafts = split.later,
+                now = draftClock,
+                rows = DraftRowCallbacks(folderName = model.draftFolderName, onOpen = openDraft, onStart = null),
+                topPadding = 16.dp,
+                // As many rows as 最近錄音 shows; the rest are a 查看全部 away.
+                limit = DraftSectionLimit(limit = LibraryRules.RECENT_COUNT, onSeeAll = { model.onOpen(LibraryPage.Drafts) }),
+            )
+            recentSection(
+                recent = recent,
+                content = content,
+                recentEmpty = model.recentEmpty,
+                onSeeAll = { model.onOpen(LibraryPage.All) },
+            )
+        }
+    }
+}
 
-                state.loading -> item(key = "recent-loading") { LoadingRow() }
-                // Recordings waiting to upload sit in the header above, and an
-                // error there says the list didn't load: "no recordings yet"
-                // under either would read as if they were lost.
-                state.pending.isNotEmpty() || state.error != null -> Unit
-                else -> item(key = "recent-empty") {
-                    RecentEmptyBox(
-                        offersSample = recentEmpty.offersSample,
-                        transcribing = recentEmpty.transcribing,
-                        onUseSample = recentEmpty.onUseSample,
-                    )
-                }
+/** The overview's two draft sections — both empty outside the personal library. */
+private fun overviewDraftSplit(
+    drafts: List<CloudMeetingDraft>,
+    isPersonal: Boolean,
+    now: Long,
+): MeetingDraftSchedule.Split = if (isPersonal) {
+    MeetingDraftSchedule.split(drafts, now)
+} else {
+    MeetingDraftSchedule.Split(startingSoon = emptyList(), later = emptyList())
+}
+
+/** One of the overview's draft sections as a list item, left out when it has no drafts. */
+private fun LazyListScope.overviewDraftSection(
+    key: String,
+    @StringRes title: Int,
+    drafts: List<CloudMeetingDraft>,
+    now: Long,
+    rows: DraftRowCallbacks,
+    topPadding: Dp,
+    limit: DraftSectionLimit? = null,
+) {
+    if (drafts.isEmpty()) return
+    item(key = key) {
+        DraftSection(
+            title = stringResource(title),
+            drafts = drafts,
+            now = now,
+            rows = rows,
+            modifier = Modifier.padding(top = topPadding),
+            limit = limit,
+        )
+    }
+}
+
+/**
+ * 最近錄音: its heading (with See all when there is anything to see), then the
+ * newest recordings — or, with none, loading, nothing, or the empty box.
+ */
+private fun LazyListScope.recentSection(
+    recent: List<RecordingSummary>,
+    content: LibraryContent,
+    recentEmpty: RecentEmpty,
+    onSeeAll: () -> Unit,
+) {
+    item(key = "recent-heading") {
+        OverviewHeading(
+            title = stringResource(R.string.library_overview_recent),
+            modifier = Modifier.padding(top = 16.dp),
+        ) {
+            if (recent.isNotEmpty()) {
+                OverviewLink(stringResource(R.string.library_overview_see_all), leading = false, onClick = onSeeAll)
             }
         }
+    }
+    val state = content.state
+    when {
+        recent.isNotEmpty() -> itemsIndexed(recent, key = { _, rec -> "recent-" + rec.id }) { index, recording ->
+            RecentRecordingRow(recording = recording, content = content, divided = index > 0)
+        }
+
+        state.loading -> item(key = "recent-loading") { LoadingRow() }
+        // Recordings waiting to upload sit in the header above, and an
+        // error there says the list didn't load: "no recordings yet"
+        // under either would read as if they were lost.
+        state.pending.isNotEmpty() || state.error != null -> Unit
+        else -> item(key = "recent-empty") {
+            RecentEmptyBox(
+                offersSample = recentEmpty.offersSample,
+                transcribing = recentEmpty.transcribing,
+                onUseSample = recentEmpty.onUseSample,
+            )
+        }
+    }
+}
+
+/** One of 最近錄音's rows, under a hairline when [divided] (every row but the first). */
+@Composable
+private fun RecentRecordingRow(recording: RecordingSummary, content: LibraryContent, divided: Boolean) {
+    Column {
+        if (divided) {
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        }
+        RecordingRow(
+            model = LibraryRules.recordingRow(content.state, recording, content.callbacks.audioOf(recording.id)),
+            actions = content.callbacks.rowActions(recording),
+            compact = true,
+        )
     }
 }
 

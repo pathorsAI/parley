@@ -161,7 +161,8 @@ export function clock(ms: number): string {
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
   const mm = String(m).padStart(h ? 2 : 1, "0");
-  return `${h ? `${h}:` : ""}${mm}:${String(s).padStart(2, "0")}`;
+  const hours = h ? `${h}:` : "";
+  return `${hours}${mm}:${String(s).padStart(2, "0")}`;
 }
 
 /** The user's share of everyone's talk time, or null when only one side

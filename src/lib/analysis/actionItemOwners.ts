@@ -127,29 +127,12 @@ export function groupActionItemsByOwner(
 ): ActionOwnerGroup[] {
   if (items.length === 0) return [];
 
-  // One line per speaker who said something, in order of first appearance.
-  const order: string[] = [];
-  const lineOf = new Map<string, Line>();
-  for (const seg of [...segments].filter((s) => s.text.trim()).sort((a, b) => a.startMs - b.startMs)) {
-    const key = speakerKey(seg);
-    if (!lineOf.has(key)) {
-      lineOf.set(key, seg);
-      order.push(key);
-    }
-  }
+  const { order, lineOf } = speakersInOrder(segments);
+  const ctx: OwnerContext = { order, lineOf, segments, names, label, nameOf, aliases };
 
   const bySpeaker = new Map<string, ActionItem[]>();
   const named: { name: string; items: ActionItem[] }[] = [];
   const unassigned: ActionItem[] = [];
-  // A speaker by a name they go by now or went by before a rename: one match only.
-  const byName = (name: string): string | undefined => {
-    const want = norm(name);
-    if (!want) return undefined;
-    const hits = order.filter(
-      (k) => norm(label(lineOf.get(k)!)) === want || (aliases[k] ?? []).some((a) => norm(a) === want),
-    );
-    return hits.length === 1 ? hits[0] : undefined;
-  };
 
   // Every name a speaker goes by: as shown now, their custom name, an older one.
   const candidates = order.map((k) => ({
@@ -159,19 +142,11 @@ export function groupActionItemsByOwner(
 
   for (const item of items) {
     const owner = item.owner?.trim();
-    const key =
-      (item.ownerKey && lineOf.has(item.ownerKey) ? item.ownerKey : undefined) ??
-      ownerSpeakerKey(item.owner, segments, names) ??
-      (owner ? (byName(owner) ?? byName(nameOf(owner))) : undefined) ??
-      // No owner field, but the sentence says who: 「負責人為 遠端 3」.
-      (owner ? undefined : ownerKeyFromText(item.text, candidates));
+    const key = ownerKeyOf(item, owner, candidates, ctx);
     if (key && lineOf.has(key)) {
       bySpeaker.set(key, [...(bySpeaker.get(key) ?? []), item]);
     } else if (owner) {
-      const shown = nameOf(owner).trim() || owner;
-      const group = named.find((g) => norm(g.name) === norm(shown));
-      if (group) group.items.push(item);
-      else named.push({ name: shown, items: [item] });
+      addToNamedGroup(named, nameOf(owner).trim() || owner, item);
     } else {
       unassigned.push(item);
     }
@@ -181,24 +156,83 @@ export function groupActionItemsByOwner(
   const speakers = order.filter((k) => bySpeaker.has(k));
   const ordered = [...speakers.filter((k) => selfKeys.has(k)), ...speakers.filter((k) => !selfKeys.has(k))];
 
-  // The header names the owner, so the rows don't: each item's text loses the
-  // part that says who does it.
-  const without = (list: ActionItem[], ownerNames: readonly string[]) =>
-    list.map((a) => {
-      const text = stripOwnerFromText(a.text, ownerNames);
-      return text === a.text ? a : { ...a, text };
-    });
-
   const groups: ActionOwnerGroup[] = ordered.map((key) => ({
     kind: "speaker",
     key,
     isSelf: selfKeys.has(key),
     name: label(lineOf.get(key)!),
-    items: without(bySpeaker.get(key)!, candidates.find((c) => c.key === key)?.names ?? []),
+    items: withoutOwner(bySpeaker.get(key)!, candidates.find((c) => c.key === key)?.names ?? []),
   }));
-  for (const g of named) groups.push({ kind: "named", isSelf: false, name: g.name, items: without(g.items, [g.name]) });
+  for (const g of named) groups.push({ kind: "named", isSelf: false, name: g.name, items: withoutOwner(g.items, [g.name]) });
   if (unassigned.length) groups.push({ kind: "unassigned", isSelf: false, name: null, items: unassigned });
   return groups;
+}
+
+/** What resolving an owner to a speaker needs, shared by the helpers below. */
+interface OwnerContext {
+  order: readonly string[];
+  lineOf: ReadonlyMap<string, Line>;
+  segments: readonly Line[];
+  names: Record<string, string>;
+  label: (line: Line) => string;
+  nameOf: (owner: string) => string;
+  aliases: Record<string, readonly string[]>;
+}
+
+/** One line per speaker who said something, in order of first appearance. */
+function speakersInOrder(segments: readonly Line[]): { order: string[]; lineOf: Map<string, Line> } {
+  const order: string[] = [];
+  const lineOf = new Map<string, Line>();
+  for (const seg of [...segments].filter((s) => s.text.trim()).sort((a, b) => a.startMs - b.startMs)) {
+    const key = speakerKey(seg);
+    if (!lineOf.has(key)) {
+      lineOf.set(key, seg);
+      order.push(key);
+    }
+  }
+  return { order, lineOf };
+}
+
+/** A speaker by a name they go by now or went by before a rename: one match only. */
+function speakerByName(name: string, ctx: OwnerContext): string | undefined {
+  const want = norm(name);
+  if (!want) return undefined;
+  const hits = ctx.order.filter(
+    (k) => norm(ctx.label(ctx.lineOf.get(k)!)) === want || (ctx.aliases[k] ?? []).some((a) => norm(a) === want),
+  );
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
+/** The speaker key an item belongs to, if any: its ownerKey, its owner as a
+ *  speaker or a speaker's name, or — with no owner field — the doer its
+ *  sentence names (「負責人為 遠端 3」). */
+function ownerKeyOf(
+  item: ActionItem,
+  owner: string | undefined,
+  candidates: readonly { key: string; names: readonly string[] }[],
+  ctx: OwnerContext,
+): string | undefined {
+  if (item.ownerKey && ctx.lineOf.has(item.ownerKey)) return item.ownerKey;
+  const bySpeaker = ownerSpeakerKey(item.owner, ctx.segments, ctx.names);
+  if (bySpeaker !== undefined) return bySpeaker;
+  if (!owner) return ownerKeyFromText(item.text, candidates);
+  return speakerByName(owner, ctx) ?? speakerByName(ctx.nameOf(owner), ctx);
+}
+
+/** Add `item` to the named group for `shown` (matched case-insensitively), or start one. */
+function addToNamedGroup(named: { name: string; items: ActionItem[] }[], shown: string, item: ActionItem): void {
+  const group = named.find((g) => norm(g.name) === norm(shown));
+  if (group) group.items.push(item);
+  else named.push({ name: shown, items: [item] });
+}
+
+/** The header names the owner, so the rows don't: each item's text loses the
+ *  part that says who does it. */
+function withoutOwner(list: ActionItem[], ownerNames: readonly string[]): ActionItem[] {
+  return list.map((a) => {
+    const text = stripOwnerFromText(a.text, ownerNames);
+    return text === a.text ? a : { ...a, text };
+  });
 }
 
 /**

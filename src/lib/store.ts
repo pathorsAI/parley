@@ -11,14 +11,13 @@ import { createNavSlice } from "./store/nav";
 import { createReplaySlice } from "./store/replay";
 import { createIngestSlice } from "./store/ingest";
 import { createStudySlice } from "./store/study";
-import { createMeetingSlice } from "./store/meeting";
+import { createMeetingSlice, isMeetingActive } from "./store/meeting";
 import { createSegmentsSlice } from "./store/segments";
 import { createCoachingSlice } from "./store/coaching";
 import { createPrepSlice } from "./store/prep";
 import { createSettingsSlice } from "./store/settings";
 import { createAuthSlice } from "./store/auth";
 import { createSpeakersSlice } from "./store/speakers";
-import { isMeetingActive } from "./store/meeting";
 import { setLiveMeetingProbe } from "./store/liveProbe";
 import type { ParleyState, StoreGet, StoreSet } from "./store/types";
 

@@ -15,6 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val EXPIRES_AT = "2030-01-01T00:00:00Z"
+
 /**
  * The organization calls the onboarding's organization step makes — list my
  * invitations, accept one, create an org — on the wire, plus the slug rule the
@@ -123,7 +125,7 @@ class CloudClientOrgOnboardingTest {
         assertEquals("Acme", invitations.single().organizationName)
         assertEquals(OrgRole.MEMBER, invitations.single().role)
         assertEquals(
-            Instant.parse("2030-01-01T00:00:00Z").toEpochMilli().toDouble(),
+            Instant.parse(EXPIRES_AT).toEpochMilli().toDouble(),
             invitations.single().expiresAtMs!!,
             0.0,
         )
@@ -164,9 +166,9 @@ class CloudClientOrgOnboardingTest {
             """{"id":"i","organizationId":"o","status":"pending","expiresAt":"2030-01-01T08:00:00+08:00"}""",
         ).jsonObject
         val invitation = CloudInvitation.fromJson(obj)!!
-        assertEquals(Instant.parse("2030-01-01T00:00:00Z").toEpochMilli().toDouble(), invitation.expiresAtMs!!, 0.0)
+        assertEquals(Instant.parse(EXPIRES_AT).toEpochMilli().toDouble(), invitation.expiresAtMs!!, 0.0)
         assertTrue(invitation.isLive(Instant.parse("2029-12-31T23:59:59Z")))
-        assertFalse(invitation.isLive(Instant.parse("2030-01-01T00:00:00Z")))
+        assertFalse(invitation.isLive(Instant.parse(EXPIRES_AT)))
     }
 
     @Test

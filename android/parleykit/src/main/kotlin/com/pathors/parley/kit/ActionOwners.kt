@@ -140,7 +140,9 @@ object ActionOwners {
                 norm(speakers.unnamedLabel(line)) == want -> true
                 // The label on screen now — a name the user saw and the model may have been given.
                 norm(speakers.label(line)) == want -> true
-                else -> knownDefaultLabels(line, micSpeakers).any { norm(it) == want }
+                knownDefaultLabels(line, micSpeakers).any { norm(it) == want } -> true
+                // A default label this speaker was shown under before #809.
+                else -> formerScreenLabels(line).any { norm(it) == want }
             }
         }
         return if (hits.size == 1) hits.keys.first() else null
@@ -162,6 +164,26 @@ object ActionOwners {
             else -> listOf(if (segment.speaker > 0) "Remote ${segment.speaker}" else "Them")
         }
         return out.distinct()
+    }
+
+    /**
+     * The default labels a speaker was shown under before #809 unified them as
+     * 說話者 N — what an owner written back then may still say: a phone
+     * speaker's letter (講者 A / Speaker A), the other side's 對方 N (and
+     * 對方 / Them for its first voice), and the desktop's 遠端 N. iOS
+     * `RecordingMeta.formerScreenLabels`.
+     */
+    fun formerScreenLabels(segment: TranscriptSegment): List<String> = when (segment.source) {
+        "me" -> emptyList()
+        "them" -> when {
+            segment.speaker <= 0 -> emptyList()
+            segment.speaker == 1 -> listOf("對方 1", "遠端 1", "對方", "Them")
+            else -> listOf("對方 ${segment.speaker}", "遠端 ${segment.speaker}")
+        }
+        else -> {
+            val letter = SpeakerLabel.letter(segment.speaker)
+            if (letter.isEmpty()) emptyList() else listOf("講者 $letter", "Speaker $letter")
+        }
     }
 
     fun norm(s: String): String = s.trim().lowercase()

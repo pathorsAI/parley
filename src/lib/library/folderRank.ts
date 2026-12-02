@@ -43,7 +43,8 @@ export function recordingTimesByFolder(
   const out: Record<string, number[]> = {};
   for (const s of summaries) {
     if (!s.folderId) continue;
-    (out[s.folderId] ??= []).push(s.createdAt);
+    out[s.folderId] ??= [];
+    out[s.folderId].push(s.createdAt);
   }
   return out;
 }

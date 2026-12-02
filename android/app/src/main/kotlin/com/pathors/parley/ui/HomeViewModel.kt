@@ -293,92 +293,126 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         // passing through the downloader, so the rows re-read it on every load.
         viewModelScope.launch { container.audioDownloads.refresh() }
         if (DemoMode.isActive) {
-            // Fixtures, not the cloud — and deliberately not the pending queue
-            // either: demo mode never reads or writes a real user's disk state.
-            val orgs = DemoMode.orgs()
-            val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
-            val folders = demoFoldersFor(scope)
-            _state.update {
-                it.copy(
-                    loading = false,
-                    recordings = demoRecordingsFor(scope),
-                    pending = emptyList(),
-                    error = null,
-                    scopeOrgId = scope,
-                    orgs = orgs,
-                    folders = folders,
-                    folderFilter = LibraryFolders.reconcile(it.folderFilter, folders),
-                    personalLoaded = true,
-                    drafts = if (scope == null) DemoMode.drafts() else emptyList(),
-                )
-            }
+            refreshDemo()
             return
         }
-        loadJob = viewModelScope.launch {
-            _state.update { it.copy(loading = true) }
-            val pending = withContext(Dispatchers.IO) { container.uploadQueue.list() }
-            val orgs = runCatchingCancellable { container.cloud.myOrgs() }.getOrNull()
-            val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
-            val previous = _state.value
-            val keptFolders = if (previous.scopeOrgId == scope) previous.folders else emptyList()
-            val result = runCatchingCancellable {
-                coroutineScope {
-                    val recordings = async { recordingsFor(scope) }
-                    val folders = async { runCatchingCancellable { foldersFor(scope) }.getOrNull() }
-                    val drafts = async { draftsFor(scope) }
-                    Triple(recordings.await(), folders.await(), drafts.await())
-                }
-            }
-            _state.update { current ->
-                val base = current.copy(
-                    loading = false,
-                    pending = pending,
-                    orgs = orgs ?: current.orgs,
-                    scopeOrgId = scope,
-                )
-                result.fold(
-                    onSuccess = { (recordings, folders, drafts) ->
-                        val live = folders ?: keptFolders
-                        base.copy(
-                            recordings = recordings,
-                            // Drafts that didn't load this time keep what was
-                            // shown, as a failed load does (below): a blip must
-                            // not empty both draft sections or close a draft's
-                            // page.
-                            drafts = drafts ?: if (previous.scopeOrgId == scope) current.drafts else emptyList(),
-                            folders = live,
-                            folderFilter = LibraryFolders.reconcile(current.folderFilter, live),
-                            error = null,
-                            personalLoaded = current.personalLoaded || scope == null,
-                        )
-                    },
-                    onFailure = { error ->
-                        base.copy(
-                            // A scope that failed to load must not keep showing
-                            // the rows of the scope it replaced.
-                            recordings = if (previous.scopeOrgId == scope) {
-                                current.recordings
-                            } else {
-                                emptyList()
-                            },
-                            folders = keptFolders,
-                            drafts = if (previous.scopeOrgId == scope) current.drafts else emptyList(),
-                            error = classify(error, orgScope = scope != null),
-                        )
-                    },
-                )
-            }
-            // The checklist's second existing-user check, once per install:
-            // a personal library that arrives full of recordings nobody on
-            // this phone made.
-            if (scope == null) {
-                result.getOrNull()?.let { (recordings, _, _) ->
-                    container.gettingStarted.noteLibraryLoaded(recordings.size)
-                }
-            }
-            considerSyncPrompts(pending)
+        loadJob = viewModelScope.launch { load() }
+    }
+
+    /**
+     * Demo mode's [refresh]: fixtures, not the cloud — and deliberately not the
+     * pending queue either: demo mode never reads or writes a real user's disk
+     * state.
+     */
+    private fun refreshDemo() {
+        val orgs = DemoMode.orgs()
+        val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
+        val folders = demoFoldersFor(scope)
+        _state.update {
+            it.copy(
+                loading = false,
+                recordings = demoRecordingsFor(scope),
+                pending = emptyList(),
+                error = null,
+                scopeOrgId = scope,
+                orgs = orgs,
+                folders = folders,
+                folderFilter = LibraryFolders.reconcile(it.folderFilter, folders),
+                personalLoaded = true,
+                drafts = if (scope == null) DemoMode.drafts() else emptyList(),
+            )
         }
     }
+
+    /** One scope's recordings, folders (null: didn't load) and drafts (null: didn't load). */
+    private data class ScopeLoad(
+        val recordings: List<RecordingSummary>,
+        val folders: List<CloudFolder>?,
+        val drafts: List<CloudMeetingDraft>?,
+    )
+
+    /** The cloud half of [refresh]. */
+    private suspend fun load() {
+        _state.update { it.copy(loading = true) }
+        val pending = withContext(Dispatchers.IO) { container.uploadQueue.list() }
+        val orgs = runCatchingCancellable { container.cloud.myOrgs() }.getOrNull()
+        val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
+        val previous = _state.value
+        val result = runCatchingCancellable {
+            coroutineScope {
+                val recordings = async { recordingsFor(scope) }
+                val folders = async { runCatchingCancellable { foldersFor(scope) }.getOrNull() }
+                val drafts = async { draftsFor(scope) }
+                ScopeLoad(recordings.await(), folders.await(), drafts.await())
+            }
+        }
+        _state.update { current ->
+            val base = current.copy(
+                loading = false,
+                pending = pending,
+                orgs = orgs ?: current.orgs,
+                scopeOrgId = scope,
+            )
+            val sameScope = previous.scopeOrgId == scope
+            val keptFolders = if (sameScope) previous.folders else emptyList()
+            result.fold(
+                onSuccess = { loaded -> withLoaded(base, current, loaded, keptFolders, sameScope) },
+                onFailure = { error -> withLoadFailure(base, current, error, keptFolders, sameScope) },
+            )
+        }
+        // The checklist's second existing-user check, once per install:
+        // a personal library that arrives full of recordings nobody on
+        // this phone made.
+        if (scope == null) {
+            result.getOrNull()?.let { loaded ->
+                container.gettingStarted.noteLibraryLoaded(loaded.recordings.size)
+            }
+        }
+        considerSyncPrompts(pending)
+    }
+
+    /**
+     * [base] with a scope that loaded. [sameScope]: the scope is the one that
+     * was showing, so what didn't load this time keeps what was shown.
+     */
+    private fun withLoaded(
+        base: UiState,
+        current: UiState,
+        loaded: ScopeLoad,
+        keptFolders: List<CloudFolder>,
+        sameScope: Boolean,
+    ): UiState {
+        val live = loaded.folders ?: keptFolders
+        val scope = base.scopeOrgId
+        return base.copy(
+            recordings = loaded.recordings,
+            // Drafts that didn't load this time keep what was
+            // shown, as a failed load does (below): a blip must
+            // not empty both draft sections or close a draft's
+            // page.
+            drafts = loaded.drafts ?: if (sameScope) current.drafts else emptyList(),
+            folders = live,
+            folderFilter = LibraryFolders.reconcile(current.folderFilter, live),
+            error = null,
+            personalLoaded = current.personalLoaded || scope == null,
+        )
+    }
+
+    /** [base] with a scope that failed to load; see [withLoaded] for [sameScope]. */
+    private fun withLoadFailure(
+        base: UiState,
+        current: UiState,
+        error: Throwable,
+        keptFolders: List<CloudFolder>,
+        sameScope: Boolean,
+    ): UiState = base.copy(
+        // A scope that failed to load must not keep showing
+        // the rows of the scope it replaced.
+        recordings = if (sameScope) current.recordings else emptyList(),
+        folders = keptFolders,
+        drafts = if (sameScope) current.drafts else emptyList(),
+        error = classify(error, orgScope = base.scopeOrgId != null),
+    )
 
     // ── sync_failed ──────────────────────────────────────────────────────────
 
