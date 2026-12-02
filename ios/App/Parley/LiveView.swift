@@ -317,7 +317,10 @@ struct LiveView: View {
         // Recording is its own full-screen mode (#803): no tab bar under it.
         // The back button leaves for the Library while the meeting runs on,
         // and the bar over the other tabs brings it back.
-        .toolbar(.hidden, for: .tabBar)
+        // Only while this tab is the one showing: the modifier reaches the
+        // shared tab bar, and a meeting recording from another tab must not
+        // take the bar away from the Library under it.
+        .toolbar(router.tab == .record ? .hidden : .visible, for: .tabBar)
         .confirmationDialog(
             "Cancel this meeting?", isPresented: $showDiscardConfirm, titleVisibility: .visible
         ) {
