@@ -384,7 +384,7 @@
     <string name="guide_file_title" tools:ignore="TypographyFractions">1 / 3 · 先看 Parley 幫你做了什麼</string>
     <string name="guide_file_body">錄完的會議會自動取名、建議放哪個資料夾。標題可以改，資料夾也能自己選，選好再按「儲存」。</string>
     <string name="guide_show_me">看建議</string>
-    <string name="guide_choose_folder">選資料夾</string>
+    <string name="guide_choose_folder">選擇資料夾</string>
     <string name="guide_filed">已歸檔。之後每一場錄完都會這樣。</string>
     <string name="guide_filed_in">已放進「%1$s」。之後每一場錄完都會這樣。</string>
     <string name="guide_renamed_filed_in">已改名，放進「%1$s」。之後每一場錄完都會這樣。</string>
