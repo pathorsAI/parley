@@ -535,6 +535,26 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
         }
     }
 
+    // MARK: live suggestions
+
+    /// How long one live-suggestion request may take before its answer is not
+    /// worth showing (the desktop's `REQUEST_TIMEOUT_MS`).
+    static let liveSuggestTimeout: TimeInterval = 6
+
+    /// `POST v1/live/suggest` — one live-suggestion request (即時建議), the
+    /// body built by `LiveSuggest.buildRequest`, the raw answer handed back for
+    /// `LiveSuggest.parseSuggestions`. Tagged `X-Parley-Feature:
+    /// live_suggestions` like the desktop's `liveSuggestRun.ts`. Not routed
+    /// through the chat gate or retry policy: a suggestion that has to wait or
+    /// retry is already stale, and `LiveSuggestEngine` backs off on failure.
+    /// Non-2xx throws `CloudError` with the status, as every call does.
+    public func liveSuggest(_ body: Data) async throws -> Data {
+        try await request(
+            "v1/live/suggest", method: "POST", body: body, contentType: "application/json",
+            timeout: Self.liveSuggestTimeout,
+            headers: [CloudChat.featureHeader: "live_suggestions"])
+    }
+
     /// The remote feature-flag document (`HostReturnPolicy` is its only reader
     /// today). Returns `nil` for "the server has no opinion", which is a normal
     /// state and not an error: until the endpoint is published every device

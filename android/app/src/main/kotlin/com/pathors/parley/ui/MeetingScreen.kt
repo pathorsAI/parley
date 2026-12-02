@@ -12,19 +12,29 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +64,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -95,8 +107,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
@@ -111,6 +128,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -121,6 +139,8 @@ import com.pathors.parley.feedback.FeedbackTrigger
 import com.pathors.parley.feedback.ProblemSignals
 import com.pathors.parley.feedback.RecordingContext
 import com.pathors.parley.kit.CaptureRecovery
+import com.pathors.parley.kit.LiveSuggest
+import com.pathors.parley.kit.LiveSuggestInput
 import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.library.FolderDirectory
 import com.pathors.parley.library.FolderScope
@@ -212,15 +232,18 @@ private object ProcessId {
  * @param autoStart start a meeting on arrival, as if Start had been pressed.
  * @param onDone leave the screen (Back over a meeting's outcome).
  * @param onEnded open the result page of the recording that just landed.
+ * @param onLibrary the top bar's back button mid-meeting (#803): to the
+ *   Library, the meeting still recording — its return bar comes back here.
  */
 @Composable
 fun MeetingScreen(
     autoStart: Boolean,
     onDone: () -> Unit,
     onEnded: (recordingId: String) -> Unit,
+    onLibrary: () -> Unit,
 ) {
     if (DemoMode.isActive) {
-        DemoMeetingScreen()
+        DemoMeetingScreen(onLibrary)
         return
     }
 
@@ -283,6 +306,7 @@ fun MeetingScreen(
     MeetingContent(
         session = shown,
         awaitingSession = awaitingSession,
+        onLibrary = onLibrary,
         actions = serviceActions(context, shown, onStart = { wantsStart = true }),
         onEnded = { meeting ->
             EndedMeetings.hand(meeting)
@@ -362,7 +386,7 @@ private fun serviceActions(context: Context, shown: LiveMeeting?, onStart: () ->
  * meeting named and filed here, as iOS seeds its own.
  */
 @Composable
-private fun DemoMeetingScreen() {
+private fun DemoMeetingScreen(onLibrary: () -> Unit) {
     val context = LocalContext.current
     val navigation by DemoMode.navigation.collectAsState()
     val scenario = navigation?.scenario ?: DemoMode.MeetingScenario.LIVE
@@ -377,7 +401,7 @@ private fun DemoMeetingScreen() {
     }
     val inactive = MeetingActions(onStart = {}, onStop = {}, onDiscard = {}, onTogglePause = {})
     if (scenario == DemoMode.MeetingScenario.IDLE) {
-        MeetingContent(session = null, awaitingSession = false, actions = inactive, onEnded = null)
+        MeetingContent(session = null, awaitingSession = false, onLibrary = onLibrary, actions = inactive, onEnded = null)
         return
     }
     val demo = rememberDemoMeeting(scenario)
@@ -393,7 +417,7 @@ private fun DemoMeetingScreen() {
             onDispose { MeetingService.requestStop(context) }
         }
     }
-    MeetingContent(session = demo, awaitingSession = false, actions = inactive, onEnded = null)
+    MeetingContent(session = demo, awaitingSession = false, onLibrary = onLibrary, actions = inactive, onEnded = null)
 }
 
 /**
@@ -523,6 +547,7 @@ private object NoMeeting {
 private fun MeetingContent(
     session: LiveMeeting?,
     awaitingSession: Boolean,
+    onLibrary: () -> Unit,
     actions: MeetingActions,
     onEnded: ((EndedMeeting) -> Unit)?,
 ) {
@@ -555,32 +580,67 @@ private fun MeetingContent(
         ended?.invoke(EndedMeeting(id, finished, shown.segments.value, shown.elapsedMs.value))
     }
 
-    Column(Modifier.fillMaxSize()) {
+    // Pulled down from the top, the screen follows the finger and, far
+    // enough, folds away to the Library — the back button's move as a
+    // gesture, the way a card is swiped down (#803, iOS `meetingScreen`).
+    // Only a drag that starts on the top bar counts, so the transcript and
+    // the coach below still scroll.
+    val density = LocalDensity.current
+    val pullZone = with(density) { PULL_ZONE.toPx() }
+    val pullFar = with(density) { PULL_LEAVE_DISTANCE.toPx() }
+    val pullFling = with(density) { PULL_LEAVE_SPEED.toPx() }
+    val pull = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val leave by rememberUpdatedState(onLibrary)
+    val pullDown = if (inMeeting) {
+        Modifier.pointerInput(pullZone, pullFar, pullFling) {
+            detectPullDown(
+                zone = pullZone,
+                onPull = { distance -> scope.launch { pull.snapTo(distance * PULL_FOLLOW) } },
+                onRelease = { distance, speed ->
+                    if (distance > pullFar || speed > pullFling) leave()
+                    scope.launch { pull.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .then(pullDown)
+            .offset { IntOffset(0, pull.value.roundToInt()) },
+    ) {
         if (inMeeting) {
             WarningStrip(currentWarning(micLine, storageLow, issue))
         }
+        // Recording is its own full-screen mode (#803): during a meeting the
+        // top is a way back to the Library and what is at hand, no heading.
         // Before a meeting the heading is the next one's: name it and pick its
         // folder now, and the recording starts under them. With the last
         // meeting's transcript still up — an upload that did not settle, so
         // no result page took it — the heading would read as that meeting's,
         // so the page keeps only Copy for it. iOS `LiveView.idleScreen`.
-        if (inMeeting || segments.isEmpty()) {
+        if (inMeeting) {
+            MeetingTopBar(segments = segments, onLibrary = onLibrary)
+        } else if (segments.isEmpty()) {
             MeetingHeading(segments = segments, dayMs = System.currentTimeMillis() - elapsed, folders = folders)
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
                 TranscriptCopy(segments)
             }
         }
-        Box(
-            Modifier
+        MeetingPanel(
+            session = session,
+            segments = segments,
+            state = state,
+            modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .clip(PANEL_SHAPE)
-                .background(MaterialTheme.colorScheme.surfaceContainer, PANEL_SHAPE),
-        ) {
-            LiveTranscript(segments, state)
-        }
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+        )
         // Above the dock, not in the transcript: it is about the recording
         // that just ended, and it must not scroll away with the words.
         (state as? MeetingState.Finished)?.takeUnless { endsOnResultPage(it) }?.let { finished ->
@@ -610,6 +670,56 @@ private fun MeetingContent(
     }
 }
 
+/**
+ * The pull-down that folds the recording screen away: a drag whose finger
+ * lands in the top [zone] (the top bar), reported as it goes ([onPull], the
+ * distance down so far, never negative) and when it lets go ([onRelease], the
+ * distance and the downward speed in px/s). A drag that starts lower is left
+ * alone, and one the transcript's list claims first never gets past the slop.
+ * Positions are read in the screen's own, un-offset, space, so the screen
+ * moving under the finger does not shrink the drag.
+ */
+private suspend fun PointerInputScope.detectPullDown(
+    zone: Float,
+    onPull: (Float) -> Unit,
+    onRelease: (distance: Float, speed: Float) -> Unit,
+) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.position.y >= zone) return@awaitEachGesture
+        val tracker = VelocityTracker()
+        tracker.addPointerInputChange(down)
+        var distance = 0f
+        val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, _ ->
+            change.consume()
+            tracker.addPointerInputChange(change)
+            distance = (change.position.y - down.position.y).coerceAtLeast(0f)
+            onPull(distance)
+        } ?: return@awaitEachGesture
+        val ended = verticalDrag(start.id) { change ->
+            change.consume()
+            tracker.addPointerInputChange(change)
+            distance = (change.position.y - down.position.y).coerceAtLeast(0f)
+            onPull(distance)
+        }
+        if (ended) {
+            onRelease(distance, tracker.calculateVelocity().y)
+        } else {
+            onRelease(0f, 0f)
+        }
+    }
+}
+
+/** A pull that lands in the top this far (the top bar) folds the screen. */
+private val PULL_ZONE = 80.dp
+
+/** Let go past this far down — or faster than [PULL_LEAVE_SPEED] — and the screen leaves for the Library. */
+private val PULL_LEAVE_DISTANCE = 120.dp
+private val PULL_LEAVE_SPEED = 1000.dp
+
+/** The screen follows the finger at this rate, so the pull feels held back. */
+private const val PULL_FOLLOW = 0.6f
+
 /** What the dock shows about the meeting, gathered so [Dock] takes it as one thing. */
 private class DockReadout(
     val state: MeetingState,
@@ -626,7 +736,6 @@ private class DockReadout(
     val hearing: Boolean get() = state == MeetingState.Recording && !micAlarming
 }
 
-private val PANEL_SHAPE = RoundedCornerShape(12.dp)
 private val BUTTON_SHAPE = RoundedCornerShape(9.dp)
 private val CHIP_SHAPE = RoundedCornerShape(6.dp)
 
@@ -691,6 +800,57 @@ private fun MeetingHeading(segments: List<TranscriptSegment>, dayMs: Long, folde
 }
 
 /**
+ * The top of a meeting in progress (#803), iOS `meetingTopBar`: a way back to
+ * the Library, with the meeting still recording, and on the right what is at
+ * hand — the draft it started from, and a copy of the transcript so far. No
+ * name, no date, no folder: a meeting is named and filed when it ends, and
+ * nobody types a title mid-call.
+ */
+@Composable
+private fun MeetingTopBar(segments: List<TranscriptSegment>, onLibrary: () -> Unit) {
+    val choices by MeetingDraft.choices.collectAsState()
+    val focus = LocalFocusManager.current
+    val label = stringResource(R.string.meeting_back_library)
+    val hint = stringResource(R.string.meeting_back_hint)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 8.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clickable(role = Role.Button, onClick = onLibrary)
+                .clearAndSetSemantics { contentDescription = "$label\n$hint" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+        // The draft and the copy at the same size; the draft is a link
+        // (blue), the copy stays the grey it is everywhere else.
+        choices.draft?.let { snapshot ->
+            DraftLink(snapshot, agenda = choices.agenda, onOpen = { focus.clearFocus() }, topBar = true)
+        }
+        TranscriptCopy(segments, glyph = true)
+    }
+}
+
+/**
  * At the far end of the chip row, for a meeting started from a meeting draft
  * only: the draft, read-only in a sheet ([MeetingDraftSheet]) — its context and
  * agenda are what the meeting was prepared with, and the reason to look is
@@ -698,11 +858,20 @@ private fun MeetingHeading(segments: List<TranscriptSegment>, dayMs: Long, folde
  * the meeting goes. Not a chip: primary-ink text with the document icon, like
  * the app's other text links, at the chips' type and icon size.
  *
+ * In the recording screen's top bar ([topBar]) it is a size up — the
+ * subheadline type and a glyph to match — to pair with the copy button beside
+ * it (iOS `meetingTopBar`).
+ *
  * The screenshot demo's `record-draft` opens the sheet on arrival
  * ([DemoMode.Navigation.draftSheet]).
  */
 @Composable
-private fun DraftLink(snapshot: DraftSnapshot, agenda: List<AgendaItem>, onOpen: () -> Unit) {
+private fun DraftLink(
+    snapshot: DraftSnapshot,
+    agenda: List<AgendaItem>,
+    onOpen: () -> Unit,
+    topBar: Boolean = false,
+) {
     var open by rememberSaveable { mutableStateOf(false) }
     val navigation by DemoMode.navigation.collectAsState()
     LaunchedEffect(navigation?.serial) {
@@ -718,7 +887,7 @@ private fun DraftLink(snapshot: DraftSnapshot, agenda: List<AgendaItem>, onOpen:
                 open = true
             }
             .clearAndSetSemantics { contentDescription = spoken }
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = if (topBar) 8.dp else 4.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -726,12 +895,12 @@ private fun DraftLink(snapshot: DraftSnapshot, agenda: List<AgendaItem>, onOpen:
             imageVector = LibraryIcons.Description,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(if (topBar) 17.dp else 14.dp),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(if (topBar) 5.dp else 6.dp))
         Text(
             text = stringResource(R.string.meeting_draft_chip),
-            style = MaterialTheme.typography.labelMedium,
+            style = if (topBar) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             maxLines = 1,
             softWrap = false,
@@ -753,11 +922,12 @@ private fun DraftLink(snapshot: DraftSnapshot, agenda: List<AgendaItem>, onOpen:
  * grab a line is usually that it was just said.
  */
 @Composable
-private fun TranscriptCopy(segments: List<TranscriptSegment>) {
+private fun TranscriptCopy(segments: List<TranscriptSegment>, glyph: Boolean = false) {
     val context = LocalContext.current
     CopyTranscriptButton(
         text = { TranscriptClipboard.liveTranscript(segments) { speakerLabel(context, it.speaker) } },
         isEmpty = segments.isEmpty(),
+        glyph = glyph,
     )
 }
 
@@ -1031,34 +1201,123 @@ private fun warningText(warning: MeetingWarning): String = when (warning) {
 
 /**
  * Everything the meeting is operated with, together at the bottom: the clock
- * and the microphone on one line, the live waveform under them — *is it
- * hearing me* — and the actions. Before a meeting the same three lines, at
- * rest, with Start recording; between them the last meeting's status line.
- * Discard sits apart from End on the left, so the two ways out are never side
- * by side under a thumb.
+ * centred over the live waveform — *is it hearing me* — and the actions.
+ * Before a meeting the clock and the microphone on one line, the waveform,
+ * the last meeting's status line and Start recording. Discard sits apart from
+ * End on the left, so the two ways out are never side by side under a thumb.
+ *
+ * During a meeting the dock folds (#803, iOS `controlDock`): a grabber at its
+ * top, and dragged down (or the grabber tapped) it becomes one line — the
+ * clock, the waveform filling the middle, and End; dragged up it opens again.
  */
 @Composable
 private fun Dock(readout: DockReadout, actions: MeetingActions) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ClockPill(readout)
-            Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-            MicChip(readout)
-        }
-        LiveWaveform(level = readout.level, active = readout.hearing, height = 30.dp)
-        if (readout.inMeeting) {
-            MeetingButtons(readout.state, actions)
-        } else {
+    if (!readout.inMeeting) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ClockPill(readout)
+                Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+                // No input picker during a meeting (#803): a phone records
+                // from the one microphone it has, and trouble with it shows in
+                // the warning strip. Before one it stays, as it was.
+                MicChip(readout)
+            }
+            LiveWaveform(level = readout.level, active = readout.hearing, height = 30.dp)
             OutcomeLines(readout.state)
             StartButton(busy = readout.state == MeetingState.Uploading, onStart = actions.onStart)
         }
+        return
+    }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    val threshold = with(LocalDensity.current) { DOCK_DRAG_THRESHOLD.toPx() }
+    val toggleLabel = stringResource(if (collapsed) R.string.meeting_dock_show else R.string.meeting_dock_hide)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(threshold) {
+                var dragged = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dragged = 0f },
+                    onDragEnd = {
+                        if (dragged > threshold) {
+                            collapsed = true
+                        } else if (dragged < -threshold) {
+                            collapsed = false
+                        }
+                    },
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        dragged += amount
+                    },
+                )
+            }
+            .padding(horizontal = 16.dp),
+    ) {
+        // The grabber: drag the dock down to fold it to one line, up to open
+        // it again; a tap toggles.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 18.dp)
+                .clickable(role = Role.Button, onClick = { collapsed = !collapsed })
+                .clearAndSetSemantics { contentDescription = toggleLabel },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .size(width = 36.dp, height = 5.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = GRABBER_ALPHA), CircleShape),
+            )
+        }
+        AnimatedContent(
+            targetState = collapsed,
+            transitionSpec = { fadeIn(tween(DOCK_FADE_MS)) togetherWith fadeOut(tween(DOCK_FADE_MS)) },
+            label = "dock",
+        ) { folded ->
+            if (folded) {
+                // Folded: the clock and the waveform on one line, and End.
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ClockPill(readout)
+                    LiveWaveform(
+                        level = readout.level,
+                        active = readout.hearing,
+                        height = 28.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MeetingEndButton(readout.state, actions)
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // The clock, centred over the waveform.
+                    ClockPill(readout)
+                    LiveWaveform(level = readout.level, active = readout.hearing, height = 34.dp)
+                    MeetingButtons(readout.state, actions)
+                }
+            }
+        }
     }
 }
+
+/** Past this, a drag on the dock folds it (down) or opens it (up). */
+private val DOCK_DRAG_THRESHOLD = 30.dp
+private const val DOCK_FADE_MS = 220
+
+/** The grabber's grey, iOS `tertiaryLabel` (label at ~30%). */
+private const val GRABBER_ALPHA = 0.3f
 
 /**
  * The recording clock: a pulsing red dot and the elapsed time on a grey
@@ -1278,8 +1537,6 @@ private fun ChipMeter(level: Float) {
 /** ✕, Pause or Resume, and End — the meeting's three actions. */
 @Composable
 private fun MeetingButtons(state: MeetingState, actions: MeetingActions) {
-    val view = LocalView.current
-    val focus = LocalFocusManager.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1287,16 +1544,24 @@ private fun MeetingButtons(state: MeetingState, actions: MeetingActions) {
         DiscardButton(enabled = isLive(state), onDiscard = actions.onDiscard)
         PauseButton(state, actions.onTogglePause)
         Spacer(Modifier.weight(1f))
-        EndButton(
-            finishing = state == MeetingState.Finishing,
-            enabled = isLive(state),
-            onEnd = {
-                focus.clearFocus()
-                MeetingHaptics.recordingStopped(view)
-                actions.onStop()
-            },
-        )
+        MeetingEndButton(state, actions)
     }
+}
+
+/** End, wired to the meeting — in the open dock's button row and on the folded dock's one line. */
+@Composable
+private fun MeetingEndButton(state: MeetingState, actions: MeetingActions) {
+    val view = LocalView.current
+    val focus = LocalFocusManager.current
+    EndButton(
+        finishing = state == MeetingState.Finishing,
+        enabled = isLive(state),
+        onEnd = {
+            focus.clearFocus()
+            MeetingHaptics.recordingStopped(view)
+            actions.onStop()
+        },
+    )
 }
 
 /**
@@ -1732,13 +1997,96 @@ private fun failureMessage(reason: MeetingFailure): String = when (reason) {
     MeetingFailure.UNKNOWN -> stringResource(R.string.failure_unknown)
 }
 
-// ── the transcript ───────────────────────────────────────────────────────────
+// ── the panel: 逐字稿 | 教練 ─────────────────────────────────────────────────
 
 /**
- * The transcript, inside the meeting's muted panel. No tab strip and no label:
- * while recording the phone shows the transcript and nothing else, so a lone
- * 逐字稿 tab would only name what is plainly there.
+ * The meeting's muted panel under its two tabs (#804), iOS `transcriptPanel`:
+ * 逐字稿, the live transcript, and 教練, the live suggestions ([LiveCoach]).
+ * The selected tab is the panel's own fill, so the panel's corner under it is
+ * square and the two read as one shape.
+ *
+ * While a meeting is on screen the coach ticks once a second, as the desktop's
+ * engine does: it decides whether this moment asks for a suggestion, and lets
+ * old ones go. A new meeting starts it afresh — on 教練 when the meeting came
+ * from a draft. The screenshot demo has no cloud: `record-coach` seeds the
+ * tab with made-up cards instead, and nothing ticks.
  */
+@Composable
+private fun MeetingPanel(
+    session: LiveMeeting?,
+    segments: List<TranscriptSegment>,
+    state: MeetingState,
+    modifier: Modifier = Modifier,
+) {
+    val container = rememberContainer()
+    val choices by MeetingDraft.choices.collectAsState()
+    val authed by container.auth.isSignedIn.collectAsState(initial = false)
+    val signedIn = authed || DemoMode.isActive
+    val language = LiveCoach.language(LocalConfiguration.current.locales[0])
+    val navigation by DemoMode.navigation.collectAsState()
+    val coach = LiveCoach.engine
+    val tab = LiveCoach.panelTab
+
+    LaunchedEffect(container) { LiveCoach.cloud = container.cloud }
+    LaunchedEffect(session, choices.draftId, navigation?.serial) {
+        val meeting = session ?: return@LaunchedEffect
+        LiveCoach.adopt(meeting, choices.draftId)
+        if (DemoMode.isActive && navigation?.coachTab == true) {
+            coach.showForDemo(DemoMode.coachCards(), currentCount = 1)
+            LiveCoach.panelTab = LivePanelTab.COACH
+        }
+    }
+    val signedInNow by rememberUpdatedState(signedIn)
+    val languageNow by rememberUpdatedState(language)
+    LaunchedEffect(session) {
+        val meeting = session ?: return@LaunchedEffect
+        if (DemoMode.isActive) return@LaunchedEffect
+        while (true) {
+            delay(COACH_TICK_MS)
+            val now = MeetingDraft.choices.value
+            coach.tick(
+                LiveSuggestInput(
+                    segments = meeting.segments.value,
+                    nowMs = meeting.elapsedMs.value,
+                    recording = meeting.state.value == MeetingState.Recording,
+                    draft = if (signedInNow) now.draft?.draft else null,
+                    agendaOpen = now.agenda.filter { !it.done }.map { it.text },
+                    agendaAll = now.agenda.map { LiveSuggest.AgendaEntry(it.id, it.text, it.done) },
+                    language = languageNow,
+                ),
+            )
+        }
+    }
+
+    val fill = MaterialTheme.colorScheme.surfaceContainer
+    val shape = RoundedCornerShape(
+        topStart = if (tab == LivePanelTab.TRANSCRIPT) 0.dp else 12.dp,
+        topEnd = if (tab == LivePanelTab.COACH) 0.dp else 12.dp,
+        bottomEnd = 12.dp,
+        bottomStart = 12.dp,
+    )
+    Column(modifier) {
+        LivePanelTabs(selection = tab, onSelect = { LiveCoach.panelTab = it }, fill = fill)
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(shape)
+                .background(fill, shape),
+        ) {
+            when (tab) {
+                LivePanelTab.TRANSCRIPT -> LiveTranscript(segments, state)
+                LivePanelTab.COACH -> LiveCoachFeed(engine = coach, hasDraft = choices.draft != null, signedIn = signedIn)
+            }
+        }
+    }
+}
+
+private const val COACH_TICK_MS = 1_000L
+
+// ── the transcript ───────────────────────────────────────────────────────────
+
+/** The transcript, inside the meeting's muted panel under its 逐字稿 tab. */
 @Composable
 private fun LiveTranscript(segments: List<TranscriptSegment>, state: MeetingState) {
     val context = LocalContext.current

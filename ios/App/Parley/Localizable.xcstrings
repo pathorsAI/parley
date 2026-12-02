@@ -1166,6 +1166,23 @@
         }
       }
     },
+    "Back to the meeting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to the meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到會議"
+          }
+        }
+      }
+    },
     "Blue" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1537,6 +1554,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "雲端版"
+          }
+        }
+      }
+    },
+    "Coach" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "教練"
           }
         }
       }
@@ -3410,6 +3444,23 @@
         }
       }
     },
+    "Hide controls" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide controls"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收合控制列"
+          }
+        }
+      }
+    },
     "Highlight at %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4169,6 +4220,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在聽…"
+          }
+        }
+      }
+    },
+    "Live suggestions need a Parley Cloud sign-in." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live suggestions need a Parley Cloud sign-in."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時建議需要登入 Parley Cloud。"
           }
         }
       }
@@ -6951,6 +7019,23 @@
         }
       }
     },
+    "Recording" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錄音中"
+          }
+        }
+      }
+    },
     "Recording now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8158,6 +8243,23 @@
         }
       }
     },
+    "Show controls" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show controls"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展開控制列"
+          }
+        }
+      }
+    },
     "Show me" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8723,6 +8825,40 @@
         }
       }
     },
+    "Start the meeting from a meeting draft, and suggestions drawn from its background, agenda and playbook appear here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start the meeting from a meeting draft, and suggestions drawn from its background, agenda and playbook appear here."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從會議草稿開始的會議，教練會依草稿的背景、議程和劇本，在這裡給你即時建議。"
+          }
+        }
+      }
+    },
+    "Start with" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先從這些開始"
+          }
+        }
+      }
+    },
     "Start your first real meeting" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8856,6 +8992,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "建議"
+          }
+        }
+      }
+    },
+    "Suggestions appear here, one after another, when the other side finishes a sentence or the talk goes quiet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions appear here, one after another, when the other side finishes a sentence or the talk goes quiet."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對方講完一句或冷場時，建議會一則則出現在這裡。"
           }
         }
       }
@@ -9413,6 +9566,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "鍵盤上會以遮罩顯示（例如 A1••••••89），點一下才會輸入完整號碼。它永遠不會被複製到剪貼簿。"
+          }
+        }
+      }
+    },
+    "The meeting keeps recording." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The meeting keeps recording."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議會繼續錄音。"
           }
         }
       }

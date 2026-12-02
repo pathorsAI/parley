@@ -70,6 +70,9 @@
         /// `record-draft`: the meeting was started from the 北風 draft, and
         /// its 查看會議草稿 sheet is up.
         var showDraftMeeting = false
+        /// `record-coach`: the same meeting on its 教練 tab, with made-up
+        /// suggestions (no cloud in the demo).
+        var showCoach = false
         /// The filing row's 「選其他資料夾…」 picker, open. Flipped by
         /// `seedEndedMeetingFiling` rather than by the route, because the page
         /// watches this and cannot know which of its two `task`s SwiftUI ran
@@ -239,6 +242,7 @@
             showIdleRecord = false
             showPausedMeeting = false
             showDraftMeeting = false
+            showCoach = false
             openFilingAdjust = false
             openSpeakerRename = false
             wantsFilingAdjust = false
@@ -267,6 +271,10 @@
             case "record-draft":
                 tab = .record
                 showDraftMeeting = true
+            case "record-coach":
+                tab = .record
+                showDraftMeeting = true
+                showCoach = true
             case "record-paused":
                 tab = .record
                 showPausedMeeting = true
@@ -581,6 +589,36 @@
         static let quota = HostedQuota(
             plan: "free", sttSecondsUsed: 8_640, sttSecondsLimit: 36_000,
             llmCreditsUsed: 180, llmCreditsLimit: 500, periodResetTs: nil)
+
+        /// The coach tab's made-up cards for the 北風 renewal meeting: a line to
+        /// say after the customer's question, a lull's three directions, and the
+        /// line on screen now.
+        static var coachCards: [LiveSuggestCard] {
+            [
+                LiveSuggestCard(
+                    id: "demo-1", kind: "generated",
+                    text: t("Ask whether two years would let them lock this year's price at 40 seats.",
+                            "可以問：如果簽兩年約，四十席能不能鎖今年的價格？"),
+                    mode: .turn, atMs: 27_000),
+                LiveSuggestCard(
+                    id: "demo-2", kind: "question",
+                    text: t("Confirm what the Q3 delivery delay changes for them", "確認交期延到第三季後對他們的影響"),
+                    mode: .lull, atMs: 65_000),
+                LiveSuggestCard(
+                    id: "demo-3", kind: "topic",
+                    text: t("Ask when finance signs off", "問財務核准的時程"),
+                    mode: .lull, atMs: 65_000),
+                LiveSuggestCard(
+                    id: "demo-4", kind: "branch",
+                    text: t("Bring up the two-year discount ceiling", "提出兩年約的折扣上限"),
+                    mode: .lull, atMs: 65_000),
+                LiveSuggestCard(
+                    id: "demo-5", kind: "branch",
+                    text: t("Say 4% is the most for two years, in exchange for flexible delivery.",
+                            "回應價格：兩年約最多 4%，換取交期的彈性。"),
+                    mode: .turn, atMs: 92_000),
+            ]
+        }
 
         static let folders = [
             CloudFolder(

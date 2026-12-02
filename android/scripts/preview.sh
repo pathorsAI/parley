@@ -61,6 +61,7 @@ ROUTES=(
   "record-paused:the same meeting, paused"
   "record-from-draft:a meeting started from a meeting draft, its sheet closed"
   "record-draft:a meeting started from a draft, the draft open in its sheet"
+  "record-coach:a meeting from a draft, on its 教練 tab with made-up suggestions"
   "settled:End's result page, filing suggestion on top"
   "result-summary:the result page's 總結 (summary) tab, filed"
   "result-actions:後續行動 (actions), grouped by owner"

@@ -40,8 +40,9 @@ LIBRARY_ROUTES=(
 )
 # The record screen before a meeting, during one and paused, the result
 # page End opens, filing card on top, and a meeting started from the 北風
-# draft, then with that draft open in its sheet (DemoMode.MeetingScenario).
-RECORD_ROUTES=(record-idle record record-paused settled record-from-draft record-draft)
+# draft, then with that draft open in its sheet, then on its 教練 tab with
+# made-up suggestions (DemoMode.MeetingScenario).
+RECORD_ROUTES=(record-idle record record-paused settled record-from-draft record-draft record-coach)
 # The result page, tab by tab (DemoMode.ResultScenario): 總結 filed, the
 # ended meeting's filing suggestion, 後續行動 by owner, 評分 for the user and
 # for a four-way call, 回放, 回放's speaker rename dialog, the 更多 ▾ menu
