@@ -186,6 +186,9 @@ fun HomeScreen(
     // Which page is up, and the search typed into it. See [LibraryNavigation].
     val nav = rememberLibraryNavigation(viewModel)
     val page = nav.page
+    val folderColorStore = container.folderColors
+    val folderColors = rememberFolderColors()
+    val foldersAsList by folderColorStore.foldersAsList.collectAsState()
     // A demo request to scroll the overview down to its drafts, by serial.
     var draftScrollRequest by remember { mutableStateOf<Long?>(null) }
 
@@ -244,6 +247,8 @@ fun HomeScreen(
             onCreate = { overlays.namingFolder = FolderNaming.Create },
             onRename = { overlays.namingFolder = FolderNaming.Rename(it) },
             onDelete = { overlays.confirmingFolderDelete = it },
+            colors = folderColors,
+            onColor = { folder, color -> folderColorStore.set(folder.id, color) },
         ),
         syncPrompt = SyncPromptActions(
             onSend = viewModel::sendSyncDiagnostics,
@@ -311,6 +316,10 @@ fun HomeScreen(
             LibraryTopBar(
                 page = page,
                 state = state,
+                folderColors = folderColors,
+                foldersAsList = foldersAsList,
+                onToggleFoldersLayout = { folderColorStore.setFoldersAsList(!foldersAsList) },
+                onCreateFolder = { overlays.namingFolder = FolderNaming.Create },
                 onImport = onImport,
                 onSelectScope = { orgId ->
                     // A search belongs to the library it was typed into.
@@ -335,6 +344,7 @@ fun HomeScreen(
             LibraryPageBody(
                 page = page,
                 query = nav.query,
+                foldersAsList = foldersAsList,
                 content = content,
                 model = pageModel,
                 overviewState = overviewState,
@@ -577,6 +587,10 @@ private fun LibraryBackdrop(visible: Boolean) {
 private fun LibraryTopBar(
     page: LibraryPage,
     state: HomeViewModel.UiState,
+    folderColors: Map<String, com.pathors.parley.library.FolderColor>,
+    foldersAsList: Boolean,
+    onToggleFoldersLayout: () -> Unit,
+    onCreateFolder: () -> Unit,
     onImport: () -> Unit,
     onSelectScope: (String?) -> Unit,
     onAccount: () -> Unit,
@@ -587,7 +601,11 @@ private fun LibraryTopBar(
             LibraryActions(state = state, onImport = onImport, onSelectScope = onSelectScope, onAccount = onAccount)
         }
     } else {
-        FullListHeader(title = fullListTitle(page, state), onBack = onBack)
+        FullListHeader(title = fullListTitle(page, state), onBack = onBack) {
+            if (page == LibraryPage.Folders) {
+                FoldersPageActions(foldersAsList, onToggleFoldersLayout, onCreateFolder)
+            }
+        }
     }
 }
 
@@ -595,6 +613,7 @@ private fun LibraryTopBar(
 @Composable
 private fun fullListTitle(page: LibraryPage, state: HomeViewModel.UiState): String = when (page) {
     is LibraryPage.Folder -> state.folders.firstOrNull { it.id == page.id }?.name.orEmpty()
+    LibraryPage.Folders -> stringResource(R.string.library_overview_folders)
     LibraryPage.Drafts -> stringResource(R.string.library_drafts_title)
     is LibraryPage.Draft -> stringResource(R.string.draft_page_title)
     else -> stringResource(R.string.library_all_recordings)
@@ -605,12 +624,23 @@ private fun fullListTitle(page: LibraryPage, state: HomeViewModel.UiState): Stri
 private fun LibraryPageBody(
     page: LibraryPage,
     query: String,
+    foldersAsList: Boolean,
     content: LibraryContent,
     model: LibraryPageModel,
     overviewState: LazyListState,
     modifier: Modifier,
 ) {
     when {
+        page == LibraryPage.Folders -> FoldersPageBody(
+            folders = content.state.folders,
+            countOf = { HomeViewModel.folderRecordingCount(content.library, it.id) },
+            asList = foldersAsList,
+            actions = content.callbacks.folderActions,
+            loading = content.state.loading,
+            onRefresh = content.callbacks.onRefresh,
+            onOpen = { model.onOpen(LibraryPage.Folder(it.id)) },
+            modifier = modifier,
+        )
         page == LibraryPage.Drafts -> MeetingDraftsList(
             drafts = model.drafts,
             folderName = model.draftFolderName,
@@ -734,6 +764,10 @@ private sealed interface LibraryPage {
         override val key = "all"
     }
 
+    data object Folders : LibraryPage {
+        override val key = "folders"
+    }
+
     data class Folder(val id: String) : LibraryPage {
         override val key = FOLDER_PREFIX + id
     }
@@ -749,7 +783,7 @@ private sealed interface LibraryPage {
     }
 
     /** The drafts list or a draft: pages with no recordings, so no search field. */
-    val isDraftPage: Boolean get() = this == Drafts || this is Draft
+    val isDraftPage: Boolean get() = this == Drafts || this is Draft || this == Folders
 
     companion object {
         private const val FOLDER_PREFIX = "folder:"
@@ -757,6 +791,7 @@ private sealed interface LibraryPage {
 
         fun parse(key: String): LibraryPage = when {
             key == All.key -> All
+            key == Folders.key -> Folders
             key == Drafts.key -> Drafts
             key.startsWith(FOLDER_PREFIX) -> Folder(key.removePrefix(FOLDER_PREFIX))
             key.startsWith(DRAFT_PREFIX) -> Draft(key.removePrefix(DRAFT_PREFIX))
@@ -943,7 +978,7 @@ private fun LibraryActions(
  * the overview, so it reads as one level down rather than as a tab root.
  */
 @Composable
-private fun FullListHeader(title: String, onBack: () -> Unit) {
+private fun FullListHeader(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -961,6 +996,8 @@ private fun FullListHeader(title: String, onBack: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.weight(1f))
+        actions()
     }
 }
 
@@ -1194,7 +1231,10 @@ private fun OverviewFolders(
 ) {
     Column(Modifier.padding(top = 8.dp)) {
         OverviewHeading(title = stringResource(R.string.library_overview_folders)) {
-            OverviewLink(stringResource(R.string.library_folder_add), leading = true, onClick = actions.onCreate)
+            Row {
+                OverviewLink(stringResource(R.string.library_all_recordings), leading = false) { onOpen(LibraryPage.Folders) }
+                OverviewLink(stringResource(R.string.library_folder_add), leading = true, onClick = actions.onCreate)
+            }
         }
         if (state.folders.isNotEmpty()) {
             LazyRow(
@@ -1207,8 +1247,7 @@ private fun OverviewFolders(
                         name = folder.name,
                         count = HomeViewModel.folderRecordingCount(library, folder.id),
                         onOpen = { onOpen(LibraryPage.Folder(folder.id)) },
-                        onRename = { actions.onRename(folder) },
-                        onDelete = { actions.onDelete(folder) },
+                        menu = actions.menuFor(folder),
                     )
                 }
             }
