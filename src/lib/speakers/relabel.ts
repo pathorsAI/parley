@@ -64,6 +64,11 @@ function numberedDefaults(line: Line, ctx: LabelContext): string[] {
   if (line.source === "me" && line.speaker > 1) {
     out.push(translate("zh-TW", "speaker.speaker", { number: line.speaker }));
   }
+  // The other side's on-screen label before #809 (遠端 N), which a model
+  // writing Chinese may have put into text saved back then.
+  if (line.source !== "me" && line.source !== "mix" && line.speaker > 0) {
+    out.push(`遠端 ${line.speaker}`);
+  }
   return [...new Set(out)];
 }
 

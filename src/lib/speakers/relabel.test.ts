@@ -32,6 +32,13 @@ describe("relabelSpeakers", () => {
     expect(relabel("說話者 2 同意了", mix, { "mix-2": "Amy" }, {}, "zh-TW")).toBe("Amy 同意了");
   });
 
+  it("shows the other side as 說話者 N, including text saved with the old 遠端 N (#809)", () => {
+    const remote = [line("me", 1), line("them", 2), line("them", 3)];
+    expect(relabel("Remote 3 will send the quote.", remote, {}, {}, "zh-TW")).toBe("說話者 3 will send the quote.");
+    expect(relabel("負責人為 遠端 3，安排派對", remote, {}, {}, "zh-TW")).toBe("負責人為 說話者 3，安排派對");
+    expect(relabel("由 遠端 2 主導", remote, { "them-2": "王經理" }, {}, "zh-TW")).toBe("由 王經理 主導");
+  });
+
   it("never matches Speaker 2 inside Speaker 21", () => {
     expect(relabel("Speaker 21 and Speaker 2", mix, { "mix-2": "Amy" })).toBe("Speaker 21 and Amy");
     expect(relabel("Speaker 21 spoke", mix, { "mix-21": "Bo" })).toBe("Bo spoke");

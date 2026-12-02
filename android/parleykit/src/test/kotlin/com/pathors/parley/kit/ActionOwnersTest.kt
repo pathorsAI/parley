@@ -15,7 +15,7 @@ class ActionOwnersTest {
         youNumbered = "You %1\$d",
         them = "Them",
         remoteNumbered = "Remote %1\$d",
-        lettered = "Speaker %1\$s",
+        numbered = "Speaker %1\$d",
     )
 
     private fun seg(speaker: Int, ms: Long, source: String = "mix") =
@@ -77,14 +77,36 @@ class ActionOwnersTest {
 
     @Test
     fun `an owner written as the unnamed label is stamped before a rename and follows it`() {
-        // The model wrote the label the transcript showed: "Speaker B".
+        // The model wrote the label the transcript showed: "Speaker 2".
         val before = speakers()
         val lines = ActionOwners.firstLines(before.segments)
-        val stamped = ActionOwners.ownerSpeakerKey(Owner("Speaker B", null), lines, before)
+        val stamped = ActionOwners.ownerSpeakerKey(Owner("Speaker 2", null), lines, before)
         assertEquals("mix-2", stamped)
-        val after = group(listOf(Item("a", owner = "Speaker B", ownerKey = stamped)), speakers(names = mapOf("mix-2" to "Morgan")))
+        val after = group(listOf(Item("a", owner = "Speaker 2", ownerKey = stamped)), speakers(names = mapOf("mix-2" to "Morgan")))
         assertEquals(Kind.Speaker("mix-2", false), after.first().kind)
         assertEquals("Morgan", after.first().name)
+    }
+
+    /**
+     * An owner written under a phone speaker's old letter label (講者 B,
+     * before #809) still finds that speaker, now shown as 說話者 2. iOS
+     * `testAnOwnerWrittenAsTheOldLetterLabelFindsTheSpeaker`.
+     */
+    @Test
+    fun `an owner written as the old letter label finds the speaker`() {
+        val groups = group(listOf(Item("a", owner = "講者 B")), speakers())
+        assertEquals(Kind.Speaker("mix-2", false), groups.first().kind)
+        assertEquals("Speaker 2", groups.first().name)
+    }
+
+    @Test
+    fun `an owner written as the other side's old label finds the speaker`() {
+        val segments = listOf(seg(1, 0, "them"), seg(2, 2000, "them"))
+        val s = speakers(segments = segments)
+        val lines = ActionOwners.firstLines(segments)
+        assertEquals("them-1", ActionOwners.ownerSpeakerKey(Owner("對方", null), lines, s))
+        assertEquals("them-2", ActionOwners.ownerSpeakerKey(Owner("對方 2", null), lines, s))
+        assertEquals("them-2", ActionOwners.ownerSpeakerKey(Owner("遠端 2", null), lines, s))
     }
 
     @Test

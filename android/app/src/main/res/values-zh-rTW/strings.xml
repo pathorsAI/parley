@@ -153,11 +153,11 @@
     <string name="meeting_start">開始錄音</string>
     <string name="meeting_warning_reconnecting">轉錄連線中斷，正在重新連線…錄音仍在進行。短暫中斷時說的話會補進逐字稿；斷線較久的部分仍完整保留在錄音裡，只是不會出現在即時逐字稿。</string>
     <string name="meeting_title_format">會議 %1$s</string>
-    <string name="speaker_label">講者 %1$s</string>
+    <string name="speaker_label">說話者 %1$d</string>
     <string name="speaker_you">我</string>
     <string name="speaker_you_numbered">我 %1$d</string>
     <string name="speaker_them">對方</string>
-    <string name="speaker_remote_numbered">對方 %1$d</string>
+    <string name="speaker_remote_numbered">說話者 %1$d</string>
 
     <!-- Failures shared by the meeting and import flows -->
     <string name="failure_not_signed_in">你已登出，請重新登入後再試。</string>

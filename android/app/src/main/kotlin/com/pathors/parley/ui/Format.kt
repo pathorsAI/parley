@@ -93,13 +93,14 @@ fun speakerStrings(context: Context): SpeakerLabel.Strings = SpeakerLabel.String
     youNumbered = context.getString(R.string.speaker_you_numbered),
     them = context.getString(R.string.speaker_them),
     remoteNumbered = context.getString(R.string.speaker_remote_numbered),
-    lettered = context.getString(R.string.speaker_label),
+    numbered = context.getString(R.string.speaker_label),
 )
 
 /**
- * The label for a phone's own (`mix`) speaker: "Speaker A", "Speaker B" …, and
- * `…` while diarization has not decided (index 0) — iOS `speakerLetter`, which
- * is what the live screen and the stored transcript both show there.
+ * The label for a phone's own (`mix`) speaker: 「說話者 N」/ "Speaker N", and
+ * `…` while diarization has not decided (index 0) — iOS
+ * `TranscriptClipboard.liveLabel`, which is what the live screen and the
+ * stored transcript both show there (#809).
  */
 fun speakerLabel(context: Context, speaker: Int): String =
     SpeakerLabel.fallback(SOURCE_MIX, speaker, speakerStrings(context))
@@ -107,7 +108,7 @@ fun speakerLabel(context: Context, speaker: Int): String =
 /**
  * The label for a stored segment: the name the user assigned, else the
  * desktop's rules for its source — "You" / "Them" / "Remote N" for a desktop
- * recording's two sides, letters for a phone's `mix`. iOS
+ * recording's two sides, "Speaker N" for a phone's `mix`. iOS
  * `RecordingMeta.speakerLabel(for:)`; see [SpeakerLabel].
  */
 fun speakerLabel(context: Context, segment: TranscriptSegmentDto, assigned: String?): String =

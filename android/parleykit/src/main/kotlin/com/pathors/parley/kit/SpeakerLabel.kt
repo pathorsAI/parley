@@ -9,11 +9,14 @@ import java.util.Locale
  *
  * - a name the user assigned (`speakerNames["{source}-{speaker}"]`) always wins;
  * - a desktop `me` source is "You" (speaker 1) or "You N";
- * - a desktop `them` source is "Them" (speaker 1) or "Remote N";
- * - anything else — a phone's `mix` — is a letter, "Speaker A", "Speaker B" …,
- *   and an undecided speaker (index 0) is `…`: the provider has not said who is
- *   talking, and an ellipsis admits that where "Speaker A" would quietly invent
- *   a person.
+ * - a desktop `them` source is "Them" only while unnumbered (speaker 0), and
+ *   「說話者 N」/ "Remote N" from speaker 1 — not 對方 N, and not 對方 for the
+ *   first remote voice (#809);
+ * - anything else — a phone's `mix` — is numbered, 「說話者 N」/ "Speaker N",
+ *   the desktop's numbers for the same recording (they were letters, 講者 A,
+ *   before #809), and an undecided speaker (index 0) is `…`: the provider has
+ *   not said who is talking, and an ellipsis admits that rather than naming
+ *   someone.
  *
  * Pure: the words arrive through [Strings], already localized, so this file
  * holds only the rules — the part both platforms have to agree on.
@@ -25,30 +28,26 @@ object SpeakerLabel {
 
     /**
      * The localized copy. The numbered forms are `String.format` patterns — the
-     * Android spelling of the iOS catalogue entries (`%1$d` for `%lld`, `%1$s`
-     * for `%@`).
+     * Android spelling of the iOS catalogue entries (`%1$d` for `%lld`).
      */
     data class Strings(
         /** "You" — a desktop `me` source's only (or first) speaker. */
         val you: String,
         /** "You %1$d". */
         val youNumbered: String,
-        /** "Them" — a desktop `them` source's only (or first) speaker. */
+        /** "Them" — a desktop `them` source that is not numbered (speaker 0). */
         val them: String,
         /** "Remote %1$d". */
         val remoteNumbered: String,
-        /** "Speaker %1$s", filled with [letter]. */
-        val lettered: String,
+        /** "Speaker %1$d" — a phone's own (`mix`) speaker. */
+        val numbered: String,
     )
 
     /** The label for a speaker with no assigned name. */
     fun fallback(source: String, speaker: Int, strings: Strings): String = when (source) {
         SOURCE_ME -> if (speaker <= 1) strings.you else format(strings.youNumbered, speaker)
-        SOURCE_THEM -> if (speaker <= 1) strings.them else format(strings.remoteNumbered, speaker)
-        else -> {
-            val letter = letter(speaker)
-            if (letter.isEmpty()) UNDECIDED else String.format(Locale.ROOT, strings.lettered, letter)
-        }
+        SOURCE_THEM -> if (speaker == 0) strings.them else format(strings.remoteNumbered, speaker)
+        else -> if (speaker > 0) format(strings.numbered, speaker) else UNDECIDED
     }
 
     /** [fallback], unless [names] holds a non-empty name for this speaker. */
@@ -59,7 +58,7 @@ object SpeakerLabel {
      * What a study PROMPT calls a speaker nobody has named: the desktop's
      * `defaultSpeakerLabel` (src/lib/speakers/labels.ts), word for word and
      * always in English, whatever language the phone is read in. Display copy
-     * may be localized and lettered; what the model reads must be what the
+     * may be localized; what the model reads must be what the
      * desktop sends it, or the same recording is analysed differently on each
      * device. Names follow the capture side (#689):
      *
@@ -109,8 +108,10 @@ object SpeakerLabel {
 
     /**
      * 1 → A, 2 → B … 26 → Z, 27 → AA — bijective base 26, the way spreadsheet
-     * columns count, so every index gets a distinct name. Empty for 0 and below:
-     * that is "not decided", not speaker A. iOS `speakerLetter`.
+     * columns count. Empty for 0 and below. Phones named their own speakers
+     * 「講者 A」/ "Speaker A" before #809 made every default label 說話者 N;
+     * kept to recognise owners written under those names
+     * ([ActionOwners.formerScreenLabels]). iOS `speakerLetter`.
      */
     fun letter(n: Int): String {
         if (n <= 0) return ""

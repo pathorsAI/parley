@@ -1449,7 +1449,7 @@ export const zhTW = {
 
   "speaker.you": "你",
   "speaker.speaker": "說話者 {number}",
-  "speaker.remote": "遠端 {number}",
+  "speaker.remote": "說話者 {number}",
   "speaker.them": "對方",
   "speaker.me": "我",
   "speaker.meNumbered": "我 {number}",

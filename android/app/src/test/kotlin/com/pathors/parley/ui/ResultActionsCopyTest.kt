@@ -19,7 +19,7 @@ class ResultActionsCopyTest {
         youNumbered = "You %1\$d",
         them = "Them",
         remoteNumbered = "Remote %1\$d",
-        lettered = "Speaker %1\$s",
+        numbered = "Speaker %1\$d",
     )
 
     private fun meta(json: String) = RecordingMeta(Json.parseToJsonElement(json).jsonObject)
@@ -37,21 +37,21 @@ class ResultActionsCopyTest {
         val m = meta(
             """{ $base, "speakerNames": {"mix-2": "Jack"}, "selfSpeaker": "mix-2", "actionItems": [
                 {"id": "1", "text": "Send the quote", "done": false, "owner": "Jack"},
-                {"id": "2", "text": "Book the room", "done": true, "owner": "Speaker A", "atMs": 1000},
+                {"id": "2", "text": "Book the room", "done": true, "owner": "Speaker 1", "atMs": 1000},
                 {"id": "3", "text": "Ask legal", "done": false, "owner": "Jack"},
                 {"id": "4", "text": "Nobody's", "done": false}
             ] }""",
         )
         val groups = ownerGroups(m, RecordingDetailViewModel.readActionItems(m), english)
         assertEquals(
-            "Jack\n1. Send the quote\n2. Ask legal\n\nSpeaker A\n1. Book the room\n\nUnassigned\n1. Nobody's",
+            "Jack\n1. Send the quote\n2. Ask legal\n\nSpeaker 1\n1. Book the room\n\nUnassigned\n1. Nobody's",
             actionsCopyText(groups, "Unassigned"),
         )
     }
 
     @Test
     fun `a speaker renamed by their old label keeps their items`() {
-        val m = meta("""{ $base, "actionItems": [{"id": "1", "text": "x", "done": false, "owner": "Speaker B"}] }""")
+        val m = meta("""{ $base, "actionItems": [{"id": "1", "text": "x", "done": false, "owner": "Speaker 2"}] }""")
         val renamed = requireNotNull(m.withSpeakerName("mix-2", " Morgan ", english))
         assertEquals("Morgan", renamed.speakerNames["mix-2"])
         assertEquals(listOf("Morgan"), ownerGroups(renamed, RecordingDetailViewModel.readActionItems(renamed), english).map { it.name })
