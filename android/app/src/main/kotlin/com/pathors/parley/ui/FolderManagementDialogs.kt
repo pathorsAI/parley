@@ -29,9 +29,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.pathors.parley.R
 import com.pathors.parley.cloud.CloudFolder
+import com.pathors.parley.library.FolderColor
 
 /**
- * The chip row's name dialog: a new folder, or a new name for one that exists
+ * The folders' name dialog: a new folder, or a new name for one that exists
  * — iOS `LibraryView`'s `FolderNaming`.
  */
 internal sealed interface FolderNaming {
@@ -40,12 +41,28 @@ internal sealed interface FolderNaming {
     data class Rename(val folder: CloudFolder) : FolderNaming
 }
 
-/** What the chip row's long-press menu and trailing "+" ask for. */
+/**
+ * What a folder's long-press menu (card or row) and New folder ask for, and
+ * the colour marks they draw ([colors], by folder id; `FolderColorStore`).
+ */
 internal class FolderChipActions(
     val onCreate: () -> Unit = {},
     val onRename: (CloudFolder) -> Unit = {},
     val onDelete: (CloudFolder) -> Unit = {},
-)
+    val colors: Map<String, FolderColor> = emptyMap(),
+    val onColor: (CloudFolder, FolderColor?) -> Unit = { _, _ -> },
+) {
+    /** [folder]'s colour mark, or null for none. */
+    fun colorOf(folder: CloudFolder): FolderColor? = colors[folder.id]
+
+    /** [folder]'s long-press menu: Rename, Color, Delete. */
+    fun menuFor(folder: CloudFolder): FolderMenuActions = FolderMenuActions(
+        color = colorOf(folder),
+        onRename = { onRename(folder) },
+        onColor = { onColor(folder, it) },
+        onDelete = { onDelete(folder) },
+    )
+}
 
 /** The folder-name field; Done confirms when it is the dialog's [lastField]. */
 @Composable

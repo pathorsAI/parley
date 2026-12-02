@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,12 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -424,6 +421,55 @@ internal fun OverviewLink(text: String, leading: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * 資料夾's heading — iOS `foldersSection`'s: the title with a small "+" right
+ * beside it (a folder is made from the heading, not from a card in the row:
+ * the row is for the folders there are), and the trailing end left to
+ * 查看全部 →, the way on to every folder, as on 會議草稿 — shown when there is
+ * a folder to see. The "+" keeps the 48dp touch target around its small glyph
+ * without making the heading any taller than the link beside it already does;
+ * the glyph is pulled in so it sits by the title rather than a target's width
+ * away.
+ */
+@Composable
+internal fun FoldersHeading(onAdd: () -> Unit, onSeeAll: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val addLabel = stringResource(R.string.library_folder_add)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 32.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.library_overview_folders),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .offset(x = (-11).dp)
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClickLabel = addLabel, onClick = onAdd)
+                .semantics { contentDescription = addLabel },
+        ) {
+            Icon(
+                Icons.Default.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (onSeeAll != null) {
+            OverviewLink(stringResource(R.string.library_overview_see_all), leading = false, onClick = onSeeAll)
+        }
+    }
+}
+
 // ── Folder cards ─────────────────────────────────────────────────────────────
 
 /**
@@ -477,7 +523,14 @@ private class FolderPalette(private val dark: Boolean) {
  * turns blue, the papers rise, the front takes its blue wash and the name its
  * blue.
  *
- * A long press opens Rename and Delete, the folder chips' long-press menu.
+ * A folder the user gave a colour ([menu]'s, `FolderColorStore`) has its front
+ * drawn in that colour — the same front, the pressed front's gradient in
+ * another hue — and a dot of it before its name; under the finger it still
+ * takes the pressed blue. The back, the papers and the layout are the same
+ * either way, and no colour is exactly the plain folder.
+ *
+ * A long press opens Rename, Color and Delete, the folder chips' long-press
+ * menu ([menu]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -485,10 +538,13 @@ internal fun FolderCard(
     name: String,
     count: Int,
     onOpen: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
+    menu: FolderMenuActions,
 ) {
-    val palette = FolderPalette(MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    val color = menu.color
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val palette = FolderPalette(dark)
+    val front = color?.let { FolderFront(it.frontTop(dark), it.frontBottom(dark)) }
+        ?: FolderFront(palette.frontTop, palette.frontBottom)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 1f else 0f, tween(350, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)), label = "folder-press")
@@ -515,7 +571,7 @@ internal fun FolderCard(
                 // The drawing's own units to pixels: the shown width over the drawn one.
                 val toPx = size.width / FOLDER_DRAWN_W
                 scale(toPx, toPx, pivot = Offset.Zero) {
-                    drawFolder(palette, press, empty = count == 0)
+                    drawFolder(palette, front, press, empty = count == 0)
                 }
             }
             // The name slot: 93 px down the drawing, 12 px in from each side.
@@ -525,14 +581,20 @@ internal fun FolderCard(
                     .fillMaxWidth()
                     .padding(start = 12.dp * FOLDER_SCALE, end = 12.dp * FOLDER_SCALE, top = 93.dp * FOLDER_SCALE),
             ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Normal,
-                    color = nameColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (color != null) {
+                        FolderColorDot(color, size = 7.dp)
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Normal,
+                        color = nameColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = countText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
@@ -542,29 +604,18 @@ internal fun FolderCard(
                 )
             }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.library_folder_rename)) },
-                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                onClick = {
-                    menuOpen = false
-                    onRename()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.library_folder_delete), color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                onClick = {
-                    menuOpen = false
-                    onDelete()
-                },
-            )
-        }
+        FolderActionsMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, actions = menu)
     }
 }
 
-/** The folder in its own 151×136 coordinates; [press] runs 0 (resting) to 1 (pressed). */
-private fun DrawScope.drawFolder(palette: FolderPalette, press: Float, empty: Boolean) {
+/** The front's resting gradient, top to bottom: the plain grey, or the folder's colour. */
+private class FolderFront(val top: Color, val bottom: Color)
+
+/**
+ * The folder in its own 151×136 coordinates; [press] runs 0 (resting) to 1
+ * (pressed). The front rests in [front] and turns the pressed blue.
+ */
+private fun DrawScope.drawFolder(palette: FolderPalette, front: FolderFront, press: Float, empty: Boolean) {
     // Back panel.
     drawRoundRect(
         color = androidx.compose.ui.graphics.lerp(palette.back, palette.backPressed, press),
@@ -575,14 +626,14 @@ private fun DrawScope.drawFolder(palette: FolderPalette, press: Float, empty: Bo
         drawPaper(Offset(9.89f, 10.9f), Size(111.626f, 116.122f), Size(99.601f, 104.765f), palette.paperBack, press)
         drawPaper(Offset(29.14f, 31.16f), Size(106f, 95.204f), Size(96.473f, 84.074f), palette.paperFront, press)
     }
-    // The front, its grey wash turning blue under the finger.
+    // The front, its grey (or coloured) wash turning blue under the finger.
     translate(top = 29f) {
         drawPath(
             path = FolderFrontPath,
             brush = Brush.verticalGradient(
                 listOf(
-                    androidx.compose.ui.graphics.lerp(palette.frontTop, palette.frontTopPressed, press),
-                    androidx.compose.ui.graphics.lerp(palette.frontBottom, palette.frontBottomPressed, press),
+                    androidx.compose.ui.graphics.lerp(front.top, palette.frontTopPressed, press),
+                    androidx.compose.ui.graphics.lerp(front.bottom, palette.frontBottomPressed, press),
                 ),
                 startY = 0f,
                 endY = 107f,

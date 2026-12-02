@@ -22,14 +22,14 @@ struct LibraryView: View {
     /// nil = personal scope; else an org id.
     @State private var scope: String?
     /// nil = every folder; `Self.unfiledPage` = the personal root; else a folder
-    /// id. Written by a chip tap and by the folder swipe, which move through
-    /// `folderPages` in order.
+    /// id. Written by the recordings list's title menu (`FolderMenuTitle`).
     @State private var folderFilter: String?
-    /// Where the rows and the chip strip are, for `folderSwipe` to tell a
-    /// row's swipe from the page's.
-    @State private var swipeGeometry = SwipeGeometry()
     @State private var recordings: [CloudRecordingSummary] = []
     @State private var folders: [CloudFolder] = []
+    /// Each folder's colour mark, read by the cards and the title menu.
+    private let folderColors = FolderColorStore.shared
+    /// 資料夾's 查看全部 lays the folders out as rows instead of cards.
+    @AppStorage("ParleyFoldersAsList") private var foldersAsList = false
     /// The account's meeting drafts, read-only (#772). Personal: the cloud
     /// keeps drafts per account, not per organization, so an org's scope
     /// shows none. Empty when they could not be loaded — a draft list that
@@ -83,15 +83,17 @@ struct LibraryView: View {
     /// "Move to organization", waiting on its dialog. The same confirmation for
     /// the same reason: the move ends in deleting the personal original.
     @State private var confirmingOrgMove: PendingOrgMove?
-    /// The chip row's "+" or a chip's Rename, while its name alert is up.
+    /// New folder or a folder's Rename, while its name alert is up.
     @State private var namingFolder: FolderNaming?
+    /// The recordings list's folder menu, under its title, is open.
+    @State private var choosingFolder = false
     /// The alert's text field. State of its own rather than part of
     /// `namingFolder`: the alert binds to it while it is up.
     @State private var folderNameDraft = ""
     /// The rename alert's second field: the user's note on what goes in a
     /// personal folder, which the filing pass reads when it picks a home.
     @State private var folderNoteDraft = ""
-    /// A chip's Delete, waiting on its dialog. Deleting a folder deletes no
+    /// A folder's Delete, waiting on its dialog. Deleting a folder deletes no
     /// recording, but it does empty a place someone filed things into, and on an
     /// org that is everyone's place — so it asks first, like a recording does.
     @State private var confirmingFolderDelete: CloudFolder?
@@ -126,7 +128,7 @@ struct LibraryView: View {
                         } else if !search.isEmpty && !showsFullList {
                             // Searching from the overview searches the whole
                             // library, the way the Library always has.
-                            list(chips: true)
+                            list
                         } else {
                             overview
                         }
@@ -191,6 +193,8 @@ struct LibraryView: View {
                     fullList(inFolder: folder != nil)
                 case .drafts:
                     allDrafts
+                case .folders:
+                    allFolders
                 case .draft(let id):
                     if let draft = drafts.first(where: { $0.id == id }) {
                         MeetingDraftDetailView(
@@ -249,6 +253,10 @@ struct LibraryView: View {
                 // `-ParleyDemoRoute library-folder-empty` lands on an empty folder.
                 .onChange(of: demo.showFolder, initial: true) { _, folder in
                     if let folder, !showsFullList { openFullList(folder) }
+                }
+                // `-ParleyDemoRoute library-folders` lands on every folder.
+                .onChange(of: demo.showFolders, initial: true) { _, show in
+                    if show, !path.contains(.folders) { path.append(.folders) }
                 }
             #endif
         }
@@ -349,8 +357,8 @@ struct LibraryView: View {
     ///
     /// Drawn in the library's own tab language rather than the system's grey
     /// segmented control: a label, blue and semibold when it is the one shown,
-    /// over a blue rule that slides to the other label — the folder chips'
-    /// underline at a larger size, and the onboarding header's progress line.
+    /// over a blue rule that slides to the other label — the onboarding
+    /// header's progress line.
     private var sectionPicker: some View {
         LibrarySectionTabs(selection: $section)
             .padding(.horizontal, 20)
@@ -546,37 +554,184 @@ struct LibraryView: View {
     private var foldersSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             // A folder is made from the heading, not from a card in the row:
-            // the row is for the folders there are.
-            OverviewHeading(title: "Folders") {
+            // the row is for the folders there are. The "+" sits on the title
+            // it adds to; the trailing end is left to 查看全部, the way on, as
+            // on 會議草稿.
+            HStack(spacing: 6) {
+                Text("Folders")
+                    .font(.parley.caption.weight(.semibold))
+                    .foregroundStyle(Color(.secondaryLabel))
+                    .accessibilityAddTraits(.isHeader)
                 Button {
                     folderNameDraft = ""
                     namingFolder = .create
                 } label: {
-                    Label("Add folder", systemImage: "plus")
-                        .labelStyle(OverviewLinkLabelStyle())
+                    Image(systemName: "plus")
+                        .font(.parley.caption.weight(.semibold))
+                        .foregroundStyle(Theme.primary)
+                        // The platform's 44pt target without making the
+                        // heading taller for it.
+                        .contentShape(Rectangle().inset(by: -14))
                 }
                 .buttonStyle(.borderless)
+                .accessibilityLabel(Text("Add folder"))
+                Spacer(minLength: 8)
+                // The row shows a few cards at a time; every folder is a
+                // page of its own, as every draft is.
+                if !folders.isEmpty {
+                    Button {
+                        path.append(.folders)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("See all")
+                            Image(systemName: "arrow.right").imageScale(.small)
+                        }
+                        .font(.parley.caption)
+                    }
+                    .buttonStyle(.borderless)
+                }
             }
+            .frame(minHeight: 24)
             .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
-                    ForEach(folders) { f in
-                        FolderCard(name: f.name, count: recordingCount(in: f)) {
-                            openFullList(f.id)
-                        }
-                        // The chips' long-press, on the card.
-                        .contextMenu {
-                            Button("Rename", systemImage: "pencil") { requestRename(f) }
-                            Button("Delete", systemImage: "trash", role: .destructive) {
-                                confirmingFolderDelete = f
-                            }
-                        }
-                    }
+                // The cards' 16pt gaps are their own 8pt margins: the margin is
+                // inside the long-press preview, so the lifted card has room for
+                // the papers rising out of the top and the name at the bottom
+                // instead of being cut at the card's own edges.
+                HStack(spacing: 0) {
+                    ForEach(folders) { folderCard($0) }
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 20 - Self.folderCardMargin)
+                .padding(.vertical, 4 - Self.folderCardMargin)
+            }
+            // A long-press lifts the card with a shadow that grows past the
+            // row; unclipped, it spreads over the page instead of being cut
+            // off flat at the row's top and bottom. The row already runs to
+            // both screen edges, so nothing shows sideways that didn't before.
+            .scrollClipDisabled()
+        }
+    }
+
+    private static let folderCardMargin: CGFloat = 8
+
+    /// A folder's card, on the overview's row and on the all-folders page:
+    /// opens the folder, long-press for rename, colour and delete.
+    private func folderCard(_ f: CloudFolder) -> some View {
+        FolderCard(
+            name: f.name, count: recordingCount(in: f),
+            color: folderColors.color(for: f.id)
+        ) {
+            openFullList(f.id)
+        }
+        .padding(Self.folderCardMargin)
+        .contentShape(
+            .contextMenuPreview,
+            RoundedRectangle(cornerRadius: 16, style: .continuous))
+        // Rename, colour and delete, on a long-press.
+        .contextMenu {
+            Button("Rename", systemImage: "pencil") { requestRename(f) }
+            FolderColorMenu(folderId: f.id)
+            FolderDeleteMenuButton { confirmingFolderDelete = f }
+        }
+    }
+
+    /// 資料夾's 查看全部: every folder in the scope, as the overview's cards in
+    /// a grid or as hairline-split rows (the toolbar switches, remembered), with
+    /// the same long-press either way, and a "+" for a new one.
+    private var allFolders: some View {
+        ScrollView {
+            // A create or rename that failed says so here too, not only on the
+            // pages under this one.
+            if let error {
+                Text(error)
+                    .font(.parley.caption)
+                    .foregroundStyle(Theme.destructive)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+            }
+            if foldersAsList {
+                folderRows
+            } else {
+                folderGrid
             }
         }
+        .background(Theme.background)
+        .navigationTitle(Text("Folders"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { foldersAsList.toggle() }
+                } label: {
+                    // Shows the layout a tap switches to.
+                    Label(
+                        foldersAsList ? "Show as icons" : "Show as list",
+                        systemImage: foldersAsList ? "square.grid.2x2" : "list.bullet")
+                }
+                Button("Add folder", systemImage: "plus") {
+                    folderNameDraft = ""
+                    namingFolder = .create
+                }
+            }
+        }
+    }
+
+    private var folderGrid: some View {
+        LazyVGrid(
+            columns: [
+                GridItem(
+                    .adaptive(minimum: FolderCardMetrics.shown.width + 2 * Self.folderCardMargin),
+                    spacing: 0)
+            ],
+            spacing: 8
+        ) {
+            ForEach(folders) { folderCard($0) }
+        }
+        .padding(.horizontal, 20 - Self.folderCardMargin)
+        .padding(.top, 8)
+        .padding(.bottom, 32)
+    }
+
+    /// The list layout: a folder glyph (in the folder's colour, when it has
+    /// one), the name, the count, a chevron — one row per folder.
+    private var folderRows: some View {
+        HairlineList(items: folders) { f in
+            Button {
+                openFullList(f.id)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "folder.fill")
+                        .font(.parley.body)
+                        .foregroundStyle(folderColors.color(for: f.id)?.dot ?? Color(.tertiaryLabel))
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    Text(verbatim: f.name)
+                        .font(.parley.body)
+                        .foregroundStyle(Color(.label))
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("\(recordingCount(in: f)) recordings")
+                        .font(.parley.caption)
+                        .foregroundStyle(Color(.secondaryLabel))
+                    Image(systemName: "chevron.right")
+                        .font(.parley.caption.weight(.semibold))
+                        .foregroundStyle(Color(.tertiaryLabel))
+                        .accessibilityHidden(true)
+                }
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Rename", systemImage: "pencil") { requestRename(f) }
+                FolderColorMenu(folderId: f.id)
+                FolderDeleteMenuButton { confirmingFolderDelete = f }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 32)
     }
 
     /// 最近錄音: the newest four in the scope, as hairline-split rows that open
@@ -626,20 +781,53 @@ struct LibraryView: View {
 
     /// The full list, pushed over the overview: the rows with their swipes
     /// and long-press menus, the search, pull to refresh. Opened from See all
-    /// it is the page this tab used to open on, chips and all. Opened from a
-    /// folder card it is that folder and nothing else — one recording after
-    /// another, no chip row and no swipe to the next folder: the folders were
+    /// it is the page this tab used to open on, its title the folder menu.
+    /// Opened from a folder card it is that folder and nothing else — one
+    /// recording after another, a plain title: the folders were
     /// already chosen between on the overview.
     private func fullList(inFolder: Bool) -> some View {
-        list(chips: !inFolder)
+        // No chip row: the folder is chosen from the title (`FolderMenuTitle`),
+        // which stays one line however many folders there are.
+        list
             .background(Theme.background)
             .navigationTitle(fullListTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if !inFolder {
+                    ToolbarItem(placement: .principal) {
+                        FolderMenuTitle(
+                            title: fullListTitle, folders: folders, current: folderFilter,
+                            unfiledPage: Self.unfiledPage, isPresented: $choosingFolder,
+                            onSelect: { select($0) },
+                            onNewFolder: {
+                                folderNameDraft = ""
+                                namingFolder = .create
+                            })
+                    }
+                }
+                // A coloured folder's page carries its mark beside the title —
+                // opened from its card, where the title is not a menu.
+                if inFolder, let color = folderFilter.flatMap(folderColors.color(for:)) {
+                    ToolbarItem(placement: .principal) {
+                        HStack(spacing: 6) {
+                            FolderColorDot(color: color)
+                            Text(verbatim: fullListTitle)
+                                .font(.parley.bodyEmphasized)
+                                .lineLimit(1)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
             .searchable(text: $search, prompt: Text("Search titles and snippets"))
+            // The search is a magnifier in the bar until it is wanted, so the
+            // page's top is one line: back, the folder menu, search.
+            .modifier(MinimizedSearch())
             .refreshable { await Task { await load() }.value }
     }
 
-    /// Named after the page the chips are on, so the title follows a swipe.
+    /// Named after the page showing, so the title follows the menu.
     private var fullListTitle: String {
         switch folderFilter {
         case nil: return String(localized: "All recordings")
@@ -899,57 +1087,12 @@ struct LibraryView: View {
 
     // MARK: list
 
-    /// Chip row above, one folder's worth of recordings below, and a horizontal
-    /// swipe moves between folders — from anywhere on the page except a
-    /// recording row, which keeps its own swipe (leading download, trailing
-    /// delete).
-    ///
-    /// **A `TabView(selection:)` in `.page` style was tried first and it does not
-    /// work here.** It pages beautifully, and it takes the rows' swipe actions
-    /// with it: the paging scroll view wins the horizontal pan, so neither the
-    /// leading download nor the trailing delete can be opened by a drag that
-    /// starts on a row. Measured, not guessed — an XCUITest drove a measured drag
-    /// on a row with the pager in place (both actions failed to open) and again
-    /// with the pager bypassed (both opened). Losing delete to gain paging is not
-    /// a trade worth making.
-    ///
-    /// So the page reads the drag instead of paging on it: `folderSwipe` sits on
-    /// this whole container as a simultaneous gesture, which claims nothing —
-    /// the rows, the list's scroll and the chips all get the touch exactly as
-    /// before — and when the drag ends it asks where the finger went down. On a
-    /// row (every visible row reports its frame into `swipeGeometry`), the
-    /// swipe was the row's and the folder stays. Anywhere else — the space under
-    /// the last row, the gaps between rows (kept outside every cell, see
-    /// `RecordingRow.spacing`), the chips while they fit, the empty state, the
-    /// checklist — it steps to the neighbouring folder. The decision itself is
-    /// `FolderSwipe.step`, unit-tested in ParleyKit.
-    ///
-    /// Not covered: the navigation bar (title, search field) and the
-    /// Meetings / Voice typing picker. The first is UIKit's, outside this
-    /// view; the second already turns a horizontal drag into its own
-    /// selection change.
-    ///
-    /// The chip row stays put instead of scrolling away with the list, so the
-    /// selected folder is always named on screen while the list under it
-    /// changes.
-    ///
-    /// The row is up whenever there is a folder, or once a load has finished
-    /// without one: with no folders it is only the "+", which is the one place an
-    /// org scope can make its first folder. It waits out the first load so the
-    /// lone "+" does not flash up ahead of the chips it belongs after.
-    @ViewBuilder
-    private func list(chips: Bool) -> some View {
-        if chips {
-            VStack(spacing: 0) {
-                if !folders.isEmpty || !loading {
-                    folderChips
-                }
-                folderList(folderFilter)
-            }
-            .simultaneousGesture(folderSwipe)
-        } else {
-            folderList(folderFilter)
-        }
+    /// One folder's worth of recordings, the folder chosen from the page's
+    /// title (`FolderMenuTitle`). The chip row and the swipe between folders
+    /// it used to carry are gone: a row of 20–40 folders could not be read by
+    /// sliding along it (#806, #808).
+    private var list: some View {
+        folderList(folderFilter)
     }
 
     /// One folder's worth of the library. The getting-started checklist is
@@ -989,12 +1132,6 @@ struct LibraryView: View {
                 NavigationLink(value: LibraryRoute.recording(opened(rec))) {
                     RecordingCard(summary: rec, audio: downloads.state(for: rec.id))
                 }
-                .onGeometryChange(for: CGRect.self) { proxy in
-                    proxy.frame(in: .global)
-                } action: { frame in
-                    swipeGeometry.rows[rec.id] = frame
-                }
-                .onDisappear { swipeGeometry.rows[rec.id] = nil }
                 .modifier(RecordingRow())
                 // No full swipe: a long drag across the row used to delete
                 // outright. Now the swipe only reveals the button, and the
@@ -1032,11 +1169,6 @@ struct LibraryView: View {
         .listRowSpacing(RecordingRow.spacing)
         .contentMargins(.vertical, RecordingRow.spacing / 2, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .global)
-        } action: {
-            swipeGeometry.list = $0
-        }
         .overlay { if loading && recordings.isEmpty { ProgressView() } }
     }
 
@@ -1123,191 +1255,15 @@ struct LibraryView: View {
         .padding(.bottom, 24)
     }
 
-    /// The pages, in the order the chips and the swipe both run: everything,
-    /// then the personal root, then the folders as the server ordered them.
-    private var folderPages: [String] {
-        [Self.allPage, Self.unfiledPage] + folders.map(\.id)
-    }
-
-    /// Swipe left for the next folder, right for the previous one — unless the
-    /// drag started on a recording row, whose swipe actions it was.
-    ///
-    /// `simultaneousGesture` on the whole page (see `list`), so the rows, the
-    /// list's scroll and the chips all still get their touches — this reads the
-    /// drag, it does not claim it.
-    ///
-    /// Measured in `.global`, the space the rows and the chip strip report
-    /// their frames in. Not a named space on `list`: a name set outside the
-    /// `List` does not reach into its cells, so a row asked for its frame in it
-    /// answers in window coordinates, and the hit test came out shifted by the
-    /// height of everything above the list — row swipes switched folder and the
-    /// blank area did not.
-    ///
-    /// The ends are ends: at `All` a rightward swipe has nowhere to go and the
-    /// selection stays where it is, which is what the chip row already shows.
-    private var folderSwipe: some Gesture {
-        DragGesture(minimumDistance: 20, coordinateSpace: .global)
-            .onEnded { drag in
-                guard
-                    let delta = FolderSwipe.step(
-                        start: drag.startLocation, translation: drag.translation,
-                        rows: swipeGeometry.rows.values, list: swipeGeometry.list,
-                        scrollingStrip: swipeGeometry.scrollingChipStrip)
-                else { return }
-                step(delta)
-            }
-    }
-
-    private func step(_ delta: Int) {
-        // No folders, no chips (the row is only its "+"), nothing to switch
-        // between: `Unfiled` and `All` are the same list, and moving between
-        // them invisibly would read as the library having lost something.
-        guard !folders.isEmpty else { return }
-        let pages = folderPages
-        let current = pages.firstIndex(of: folderFilter ?? Self.allPage) ?? 0
-        let next = current + delta
-        guard pages.indices.contains(next) else { return }
-        select(pages[next] == Self.allPage ? nil : pages[next])
-    }
-
-    static let allPage = "all"
     /// Recordings with no folder — the same value the desktop's root filter uses.
     static let unfiledPage = "root"
 
-    /// Tap or swipe, the selection is the same state, so the underline follows
-    /// either one. The chip row scrolls itself so the selected chip is on screen:
-    /// paging past the fourth folder would otherwise move the underline to a chip
-    /// that had scrolled out of the row.
-    private var folderChips: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    // With no folders, `All` and `Unfiled` are the same list
-                    // (see `step`), so the row is only the "+".
-                    if !folders.isEmpty {
-                        chip(String(localized: "All"), selected: folderFilter == nil) {
-                            select(nil)
-                        }
-                        .id(Self.allPage)
-                        chip(
-                            String(localized: "Unfiled"),
-                            selected: folderFilter == Self.unfiledPage
-                        ) {
-                            select(Self.unfiledPage)
-                        }
-                        .id(Self.unfiledPage)
-                    }
-                    ForEach(folders) { f in
-                        chip(f.name, selected: folderFilter == f.id) { select(f.id) }
-                            .id(f.id)
-                            // Long-press, the platform's door to "more about this
-                            // one", so the row itself stays chips and nothing
-                            // else. Real folders only: `All` and `Unfiled` are
-                            // views of the library, not things anyone made.
-                            .contextMenu {
-                                Button("Rename", systemImage: "pencil") { requestRename(f) }
-                                Button("Delete", systemImage: "trash", role: .destructive) {
-                                    confirmingFolderDelete = f
-                                }
-                            }
-                    }
-                    newFolderButton
-                }
-                .padding(.vertical, 4)
-                .padding(.horizontal, 2)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-                    swipeGeometry.chipsWidth = $0
-                }
-            }
-            // While the chips fit, a swipe across them is a folder switch (see
-            // `SwipeGeometry.scrollingChipStrip`), and the strip rubber-banding
-            // under the finger at the same time would read as a scroll that
-            // went nowhere. Once they overflow, the strip scrolls as it always
-            // has and the switch is left to the rest of the page.
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .onGeometryChange(for: CGRect.self) { proxy in
-                proxy.frame(in: .global)
-            } action: {
-                swipeGeometry.chipStrip = $0
-            }
-            .onChange(of: folderFilter) { _, _ in
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    proxy.scrollTo(folderFilter ?? Self.allPage, anchor: .center)
-                }
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-        // The padding round the strip is page too, so a swipe that misses the
-        // chips still switches folder.
-        .contentShape(Rectangle())
-        // Carries the underline and the semibold to the new chip instead of
-        // snapping them across.
-        .animation(.easeInOut(duration: 0.2), value: folderFilter)
-    }
-
-    /// A tap on a chip is the same move as a swipe, animated the same way, so
-    /// the two cannot look like different features.
+    /// A folder chosen from the title menu: the list changes under it, animated.
     private func select(_ page: String?) {
         withAnimation(.easeInOut(duration: 0.25)) { folderFilter = page }
     }
 
-    /// `label` is either an already-localized chip name or a user-created folder
-    /// name, so it renders verbatim either way.
-    ///
-    /// Selection is a blue label over a 1pt blue rule, not a filled pill. The
-    /// pill was a fill behind content and it made the folder row the loudest
-    /// thing above the list; an underline says "this one" using the same signal
-    /// colour and no area at all. The rule is always laid out, transparent when
-    /// unselected, so a chip does not change height on tap.
-    private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Text(verbatim: label)
-                    .font(.parley.caption.weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? Theme.primary : Color(.secondaryLabel))
-                Rectangle()
-                    .fill(selected ? Theme.primary : Color.clear)
-                    .frame(height: 1)
-            }
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    /// The trailing "+": a new folder in whatever scope is showing.
-    ///
-    /// Drawn like an unselected chip — caption size, secondary label, no fill —
-    /// so it reads as the end of the row rather than a button laid on top of it.
-    /// The glyph is small, so the tap target is the platform's 44pt minimum
-    /// around it. Inside the scrolling strip, after the last folder, so it
-    /// counts toward `chipsWidth` (an overflowing row still scrolls to reach
-    /// it) and takes no part in `folderPages` or the selected-chip scroll.
-    private var newFolderButton: some View {
-        Button {
-            folderNameDraft = ""
-            namingFolder = .create
-        } label: {
-            // Laid out like a chip — glyph over the transparent 1pt rule — so it
-            // sits on the chips' baseline and the row keeps its height. The
-            // 44pt target comes from the content shape instead of the frame:
-            // a 44pt-tall "+" would have made the whole row taller for it.
-            VStack(spacing: 5) {
-                Image(systemName: "plus")
-                    .font(.parley.caption.weight(.semibold))
-                    .foregroundStyle(Color(.secondaryLabel))
-                Color.clear.frame(height: 1)
-            }
-            .frame(minWidth: 44)
-            .contentShape(Rectangle().inset(by: -11))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("New folder")
-    }
-
-    // MARK: folder management (chip row)
+    // MARK: folder management
 
     private var trimmedFolderName: String {
         folderNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1337,6 +1293,24 @@ struct LibraryView: View {
         guard !name.isEmpty else { return }
         let orgId = scope
         error = nil
+        #if DEBUG
+            // The demo has no cloud to ask: the folder is made or renamed on
+            // screen, so the flow can be walked through end to end.
+            if ScreenshotDemo.servesFixtures {
+                switch naming {
+                case .create:
+                    folders.append(
+                        CloudFolder(
+                            id: "demo-\(UUID().uuidString)", name: name, orgId: orgId,
+                            createdAt: Date().timeIntervalSince1970 * 1000, updatedAt: nil))
+                case .rename(let folder):
+                    if let index = folders.firstIndex(where: { $0.id == folder.id }) {
+                        folders[index].name = name
+                    }
+                }
+                return
+            }
+        #endif
         do {
             switch naming {
             case .create:
@@ -1392,7 +1366,15 @@ struct LibraryView: View {
         let orgId = scope
         error = nil
         do {
-            if let orgId {
+            #if DEBUG
+                // The demo has no cloud: the folder goes on screen only.
+                let local = ScreenshotDemo.servesFixtures
+            #else
+                let local = false
+            #endif
+            if local {
+                // Nothing to ask.
+            } else if let orgId {
                 try await app.cloud.deleteOrgFolder(orgId: orgId, id: folder.id)
             } else {
                 try await app.cloud.deleteFolder(id: folder.id)
@@ -1429,7 +1411,7 @@ struct LibraryView: View {
     ///
     /// The search text is deliberately not a parameter: it is one query across
     /// the whole library, so a search with the folder filter on "All" and the
-    /// same search two chips over are the same search, narrowed.
+    /// same search on a folder are the same search, narrowed.
     private func filtered(_ folderFilter: String?) -> [CloudRecordingSummary] {
         var items = allRecordings
         if let folderFilter {
@@ -1524,7 +1506,7 @@ struct LibraryView: View {
 
     /// Personal scope can create a folder, and can share into an
     /// organization's, so it always has somewhere to go; an org scope's
-    /// picker does neither (its folders are made from the chip row's "+"),
+    /// picker does neither (its folders are made from the overview's "+"),
     /// so it needs folders.
     private var canMove: Bool { scope == nil || !folders.isEmpty }
 
@@ -1982,29 +1964,7 @@ private struct LibrarySectionTabs: View {
     }
 }
 
-/// The frames the folder swipe hit-tests against, in `.global` coordinates.
-///
-/// A class held in `@State` rather than state itself: every visible row writes
-/// its frame on every frame of a scroll, and a write here must not rebuild the
-/// Library. Nothing draws from it — it is read once, when a drag ends.
-private final class SwipeGeometry {
-    /// Recording id → that row's frame. A row leaving the screen takes its
-    /// entry with it.
-    var rows: [String: CGRect] = [:]
-    /// The list's visible bounds, which the rows are clipped to.
-    var list: CGRect = .zero
-    var chipStrip: CGRect?
-    var chipsWidth: CGFloat = 0
-
-    /// The chip strip, while it has more chips than width and so scrolls on a
-    /// horizontal drag of its own. A fitting strip is just more of the page.
-    var scrollingChipStrip: CGRect? {
-        guard let chipStrip, chipsWidth > chipStrip.width + 0.5 else { return nil }
-        return chipStrip
-    }
-}
-
-/// The chip row's name alert: a new folder, or a new name for one that exists.
+/// The folder name alert: a new folder, or a new name for one that exists.
 private enum FolderNaming {
     case create
     case rename(CloudFolder)
@@ -2040,7 +2000,7 @@ private struct PendingOrgMove {
 /// A page on the Library's stack over the overview.
 private enum LibraryRoute: Hashable {
     /// The full list, opened on a folder (`nil` = everything). The page shown
-    /// is `folderFilter`, which the chips go on changing; the folder here is
+    /// is `folderFilter`, which the title menu goes on changing; the folder here is
     /// only where it was opened.
     case recordings(folder: String?)
     case recording(OpenedRecording)
@@ -2048,6 +2008,8 @@ private enum LibraryRoute: Hashable {
     case draft(String)
     /// Every 會議草稿, from the overview's 查看全部.
     case drafts
+    /// Every folder in the scope, from 資料夾's 查看全部.
+    case folders
 
     var isFullList: Bool {
         if case .recordings = self { return true }
@@ -2194,7 +2156,7 @@ struct GettingStartedList: View {
 ///
 /// So all this modifier does is set the gutter and take the system furniture
 /// away. The gap is `spacing`, below; the horizontal inset lines the row up with
-/// the folder chips and the navigation title above it.
+/// the navigation title above it.
 private struct RecordingRow: ViewModifier {
     /// The gap between two rows. It is the list's row spacing and not the
     /// rows' vertical insets, because a cell's insets are part of the cell: a
@@ -2438,6 +2400,18 @@ private struct SplitConfirmation: ViewModifier {
             Button("Cancel", role: .cancel) {}
         } message: { picked in
             Text(verbatim: message(picked))
+        }
+    }
+}
+
+/// A search field folded into a toolbar button until tapped (iOS 26); before
+/// that, the field as it always was.
+private struct MinimizedSearch: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.searchToolbarBehavior(.minimize)
+        } else {
+            content
         }
     }
 }
