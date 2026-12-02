@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Copy, Pencil, Sparkles } from "lucide-react";
-import { AskYourAi } from "./AskYourAi";
 import { toast } from "sonner";
 import { transcriptAsText, useStore } from "../../lib/store";
 import { displayLabelerOf } from "../../lib/speakers/useRelabel";
@@ -63,7 +62,6 @@ export function StudyHeader({
       <div className="flex items-center gap-2">
         {/* Keyed by recording: the title types itself in once per recording. */}
         <RecordingTitle key={entryId ?? "unsaved"} />
-        <AskYourAi />
         <StudyCopyMenu tab={tab} />
       </div>
       <div className="mt-1.5">

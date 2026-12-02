@@ -15,7 +15,7 @@ import { claudeCodeCommand, useMcpEndpoint, useMcpTarget } from "../../lib/mcp/c
 import { modChordCap } from "../../lib/commands/format";
 import { confettiBurst } from "../../lib/onboarding/motion";
 import { CopyButton } from "../CopyButton";
-import { CloudMcpConnector } from "../CloudMcpConnector";
+import { ConnectAiPanel } from "../CloudMcpConnector";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -326,7 +326,7 @@ function HandoffStep() {
   return (
     <div className="mt-2 flex flex-col gap-2">
       {target === "cloud" ? (
-        <CloudMcpConnector lead={false} />
+        <ConnectAiPanel />
       ) : (
         <>
           <div className="flex items-center gap-1 rounded-md bg-muted/60 py-0.5 pl-3 pr-0.5">
