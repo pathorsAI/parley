@@ -280,7 +280,7 @@ fun HomeScreen(
     val language = LocalConfiguration.current.locales[0].language
     val walkingThrough by viewModel.walkingThrough.collectAsState()
     val searchHint = stringResource(R.string.home_search_hint)
-    val content = LibraryContent(state = state, library = library, meetingLive = meetingLive, callbacks = callbacks)
+    val content = LibraryContent(state = state, library = library, callbacks = callbacks)
     val pageModel = LibraryPageModel(
         checklist = checklist,
         recentEmpty = RecentEmpty(
@@ -342,12 +342,16 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .weight(1f),
             )
-            // While a meeting runs, the active-meeting card is the way back
-            // to it; a Start button beside it would only start nothing. A
+            // While a meeting runs, the return bar is the way back to it, on
+            // every page (#803); a Start button would only start nothing. A
             // draft's page has its own Start, which starts from the draft —
             // a second one below it would start a blank meeting instead; on
             // the drafts list it would read as starting one of them.
-            if (!meetingLive && !page.isDraftPage) HomeBottomBar(onStart = onStartRecording)
+            if (meetingLive) {
+                RecordingReturnBar(onReturn = onRecord)
+            } else if (!page.isDraftPage) {
+                HomeBottomBar(onStart = onStartRecording)
+            }
         }
     }
 
@@ -626,7 +630,6 @@ private fun LibraryPageBody(
             state = content.state,
             library = content.library,
             query = query,
-            meetingLive = content.meetingLive,
             callbacks = content.callbacks,
             modifier = modifier,
         )
@@ -636,7 +639,6 @@ private fun LibraryPageBody(
             state = content.state,
             library = content.library,
             query = query,
-            meetingLive = content.meetingLive,
             callbacks = content.callbacks,
             modifier = modifier,
         )
@@ -823,12 +825,11 @@ private class RecentEmpty(val offersSample: Boolean, val transcribing: Boolean, 
 
 /**
  * What every page of recordings draws from: the library state, the rows (the
- * sample merged in), whether a meeting is running, and the callbacks.
+ * sample merged in), and the callbacks.
  */
 private class LibraryContent(
     val state: HomeViewModel.UiState,
     val library: List<RecordingSummary>,
-    val meetingLive: Boolean,
     val callbacks: LibraryCallbacks,
 )
 
@@ -1039,11 +1040,9 @@ private fun LibraryOverviewBody(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             libraryHeader(
-                meetingLive = content.meetingLive,
                 state = state,
                 searching = false,
                 importNotice = callbacks.importNotice,
-                onRecord = callbacks.onRecord,
                 onUpload = callbacks.onUpload,
                 syncPrompt = callbacks.syncPrompt,
             )
@@ -1230,7 +1229,6 @@ private fun LibraryBody(
     state: HomeViewModel.UiState,
     library: List<RecordingSummary>,
     query: String,
-    meetingLive: Boolean,
     callbacks: LibraryCallbacks,
     modifier: Modifier = Modifier,
 ) {
@@ -1282,7 +1280,6 @@ private fun LibraryBody(
                     visible = visible,
                     filter = filter,
                     query = query,
-                    meetingLive = meetingLive,
                     callbacks = callbacks,
                     listState = rememberLazyListState(),
                 )
@@ -1303,7 +1300,6 @@ private fun FolderBody(
     state: HomeViewModel.UiState,
     library: List<RecordingSummary>,
     query: String,
-    meetingLive: Boolean,
     callbacks: LibraryCallbacks,
     modifier: Modifier = Modifier,
 ) {
@@ -1322,7 +1318,6 @@ private fun FolderBody(
             visible = visible,
             filter = filter,
             query = query,
-            meetingLive = meetingLive,
             callbacks = callbacks,
             listState = rememberLazyListState(),
         )
@@ -1342,7 +1337,6 @@ private fun LibraryList(
     visible: List<RecordingSummary>,
     filter: FolderFilter,
     query: String,
-    meetingLive: Boolean,
     callbacks: LibraryCallbacks,
     listState: LazyListState,
 ) {
@@ -1358,11 +1352,9 @@ private fun LibraryList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         libraryHeader(
-            meetingLive = meetingLive,
             state = state,
             searching = query.isNotBlank(),
             importNotice = callbacks.importNotice,
-            onRecord = callbacks.onRecord,
             onUpload = callbacks.onUpload,
             syncPrompt = callbacks.syncPrompt,
         )
@@ -1871,21 +1863,20 @@ private fun LibraryActionErrorDialog(error: LibraryActionError, onDismiss: () ->
 }
 
 /**
- * The rows pinned above the cloud library: a meeting that is still running, the
- * last refresh error, and whatever is still queued on the device.
+ * The rows pinned above the cloud library: the last refresh error, and
+ * whatever is still queued on the device. A meeting still running is the
+ * return bar along the bottom ([RecordingReturnBar]), not a row.
  *
- * The running meeting and the upload queue stand down while a search is live.
- * Neither is a search result — the queue has not reached the cloud and so was
- * never searched at all — and leaving them above a "No matches." line would have
+ * The upload queue stands down while a search is live. It is not a search
+ * result — the queue has not reached the cloud and so was
+ * never searched at all — and leaving it above a "No matches." line would have
  * the screen contradicting itself. The error banner stays: an unreachable cloud
  * is exactly why a search might come back empty, and that is worth reading.
  */
 private fun LazyListScope.libraryHeader(
-    meetingLive: Boolean,
     state: HomeViewModel.UiState,
     searching: Boolean,
     importNotice: ImportNoticeText?,
-    onRecord: () -> Unit,
     onUpload: () -> Unit,
     syncPrompt: SyncPromptActions,
 ) {
@@ -1893,11 +1884,6 @@ private fun LazyListScope.libraryHeader(
     // answer to "did my import work" belongs where the eye lands on return.
     importNotice?.let { notice ->
         item(key = "import-notice") { ImportNoticeLine(notice) }
-    }
-    if (meetingLive && !searching) {
-        item {
-            ActiveMeetingCard(onClick = onRecord)
-        }
     }
     state.error?.let { error ->
         item { ErrorBanner(error) }
@@ -1991,32 +1977,6 @@ private fun ImportNoticeLine(notice: ImportNoticeText) {
         color = ParleyTheme.colors.success,
         modifier = Modifier.padding(vertical = 4.dp),
     )
-}
-
-/**
- * A meeting still running behind the library. Words, not a tinted card: the
- * red of the running recording is the whole signal, and it is the one place on
- * this screen that colour is allowed.
- */
-@Composable
-private fun ActiveMeetingCard(onClick: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.home_recording_in_progress),
-            style = MaterialTheme.typography.titleSmall,
-            color = ParleyTheme.colors.recording,
-        )
-        Text(
-            text = stringResource(R.string.home_recording_in_progress_action),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 @Composable

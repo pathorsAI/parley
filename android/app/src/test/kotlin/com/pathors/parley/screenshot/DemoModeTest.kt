@@ -1,5 +1,6 @@
 package com.pathors.parley.screenshot
 
+import com.pathors.parley.kit.LiveSuggest
 import com.pathors.parley.kit.MeetingDraftSchedule
 import com.pathors.parley.ui.LibraryRules
 import com.pathors.parley.ui.RecordingDetailViewModel
@@ -275,6 +276,15 @@ class DemoModeTest {
         assertFalse(DemoMode.MeetingScenario.INTERRUPTED.isSettled)
         assertEquals(DemoMode.MeetingScenario.ADJUST, DemoMode.MeetingScenario.fromRoute("adjust"))
         assertEquals(DemoMode.MeetingScenario.SETTLED, DemoMode.MeetingScenario.fromRoute("settled"))
+    }
+
+    @Test
+    fun `the coach tab's cards are a turn, a lull's three directions, and the line on screen, in both languages`() {
+        val english = DemoMode.coachCards(en)
+        val chinese = DemoMode.coachCards(zh)
+        assertEquals(listOf(1, 3, 1), LiveSuggest.shownGroups(english).map { it.items.size })
+        assertEquals(english.map { it.id }, chinese.map { it.id })
+        english.zip(chinese).forEach { (e, c) -> assertNotEquals(e.text, c.text) }
     }
 
     private fun assertNotEquals(a: Any?, b: Any?) {

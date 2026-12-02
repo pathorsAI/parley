@@ -41,6 +41,10 @@ final class TabRouter: ObservableObject {
 
     /// The tab bar's own selection: a tap on Library also asks for its root.
     func selectFromTabBar(_ tab: AppTab) {
+        // While a meeting records from another tab, the way back is the
+        // 錄音中 bar over it (#803); the Record tab is off, so the two
+        // can't disagree about where the meeting is.
+        if tab == .record, self.tab != .record, LiveMeetingStatus.shared.active { return }
         if tab == .library { libraryRootRequest += 1 }
         self.tab = tab
     }

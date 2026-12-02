@@ -916,6 +916,34 @@ class CloudClient(
             .build()
     }
 
+    // ── live suggestions ─────────────────────────────────────────────────────
+
+    /**
+     * `POST v1/live/suggest` — one live-suggestion request (即時建議), the body
+     * built by `LiveSuggest.buildRequest`, the raw answer handed back for
+     * `LiveSuggest.parseSuggestions`; iOS `liveSuggest`. Tagged
+     * `X-Parley-Feature: live_suggestions` like the desktop's
+     * `liveSuggestRun.ts`. Not routed through the chat gate or a retry: a
+     * suggestion that has to wait or retry is already stale, and
+     * `LiveSuggestEngine` backs off on failure. A whole-call bound of
+     * [LIVE_SUGGEST_TIMEOUT_SECONDS] (the desktop's `REQUEST_TIMEOUT_MS`).
+     * Non-2xx throws [CloudException] with the status, as every call does.
+     */
+    suspend fun liveSuggest(body: String): String =
+        execute(
+            Request.Builder()
+                .url(url("v1", "live", "suggest"))
+                .header(CloudChat.FEATURE_HEADER, LIVE_SUGGESTIONS_FEATURE)
+                .post(body.toRequestBody(APPLICATION_JSON)),
+            client = liveSuggestHttp,
+        ) { response -> bodyText(response) }
+
+    private val liveSuggestHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .callTimeout(LIVE_SUGGEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
+
     // ── feedback ─────────────────────────────────────────────────────────────
 
     /**
@@ -1043,6 +1071,12 @@ class CloudClient(
         private const val STUDY_READ_TIMEOUT_SECONDS = 260L
 
         private const val RETRY_AFTER = "Retry-After"
+
+        /** See [liveSuggest]. */
+        private const val LIVE_SUGGEST_TIMEOUT_SECONDS = 6L
+
+        /** The `X-Parley-Feature` value live suggestions bill to, as the desktop's. */
+        private const val LIVE_SUGGESTIONS_FEATURE = "live_suggestions"
 
         private val APPLICATION_JSON = "application/json".toMediaType()
         private val AUDIO_OGG = "audio/ogg".toMediaType()

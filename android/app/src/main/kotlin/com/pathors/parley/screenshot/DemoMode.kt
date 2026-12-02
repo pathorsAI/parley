@@ -19,6 +19,8 @@ import com.pathors.parley.kit.GettingStartedState
 import com.pathors.parley.kit.Lexicon
 import com.pathors.parley.kit.LexiconPair
 import com.pathors.parley.kit.LexiconTerm
+import com.pathors.parley.kit.LiveSuggest
+import com.pathors.parley.kit.LiveSuggestCard
 import com.pathors.parley.kit.SampleManifest
 import com.pathors.parley.kit.StageStatus
 import com.pathors.parley.kit.StudyArtifact
@@ -82,7 +84,8 @@ import kotlinx.serialization.json.putJsonObject
  * a draft's read-only page), `transcript`,
  * `record` (alias `meeting`; a meeting in progress), `record-idle` (the record
  * screen before a meeting), `record-paused`, `record-draft` (a meeting started
- * from the 北風 draft, its draft open in the sheet), `settled` (the result page an
+ * from the 北風 draft, its draft open in the sheet), `record-coach` (the same
+ * meeting on its 教練 tab, with made-up suggestions), `settled` (the result page an
  * ended meeting opens, filing card on top), `adjust` (the same, its folder
  * picker open), Settings (`settings`, alias `account`: the sheet's main page;
  * `settings-account`, its Account page; `settings-orgs`, the same with three
@@ -397,6 +400,8 @@ object DemoMode {
         val draftSheet: Boolean = false,
         /** [MeetingScenario.DRAFT] started from a draft's 開始 ([startDraft]); null = the 北風 draft. */
         val draftChoices: MeetingChoices? = null,
+        /** [MeetingScenario.DRAFT] on its 教練 tab, with [coachCards] (`record-coach`). */
+        val coachTab: Boolean = false,
         /** [Screen.ACCOUNT]: which frame of the Settings sheet. */
         val settings: SettingsScenario? = null,
     )
@@ -467,6 +472,7 @@ object DemoMode {
             library = LIBRARY_ROUTES[route] ?: LibraryPage.OVERVIEW,
             result = RESULT_ROUTES[route],
             draftSheet = route == ROUTE_RECORD_DRAFT,
+            coachTab = route == ROUTE_RECORD_COACH,
             settings = SETTINGS_ROUTES[route]
                 ?: if (route == ROUTE_ACCOUNT) SettingsScenario.MAIN else null,
         )
@@ -1632,6 +1638,7 @@ object DemoMode {
         "record-paused" to MeetingScenario.PAUSED,
         ROUTE_RECORD_FROM_DRAFT to MeetingScenario.DRAFT,
         ROUTE_RECORD_DRAFT to MeetingScenario.DRAFT,
+        ROUTE_RECORD_COACH to MeetingScenario.DRAFT,
         MeetingScenario.SETTLED.route to MeetingScenario.SETTLED,
         MeetingScenario.ADJUST.route to MeetingScenario.ADJUST,
     )
@@ -1669,6 +1676,57 @@ object DemoMode {
             },
         )
     }
+
+    /**
+     * The coach tab's made-up cards for the 北風 renewal meeting (#804), iOS
+     * `ScreenshotDemo.coachCards`: a line to say after the customer's
+     * question, a lull's three directions, and the line on screen now.
+     */
+    fun coachCards(locale: Locale = Locale.getDefault()): List<LiveSuggestCard> = listOf(
+        LiveSuggestCard(
+            id = "demo-1",
+            kind = "generated",
+            text = t(
+                locale,
+                "Ask whether two years would let them lock this year's price at 40 seats.",
+                "可以問：如果簽兩年約，四十席能不能鎖今年的價格？",
+            ),
+            mode = LiveSuggest.Mode.TURN,
+            atMs = 27_000,
+        ),
+        LiveSuggestCard(
+            id = "demo-2",
+            kind = "question",
+            text = t(locale, "Confirm what the Q3 delivery delay changes for them", "確認交期延到第三季後對他們的影響"),
+            mode = LiveSuggest.Mode.LULL,
+            atMs = 65_000,
+        ),
+        LiveSuggestCard(
+            id = "demo-3",
+            kind = "topic",
+            text = t(locale, "Ask when finance signs off", "問財務核准的時程"),
+            mode = LiveSuggest.Mode.LULL,
+            atMs = 65_000,
+        ),
+        LiveSuggestCard(
+            id = "demo-4",
+            kind = "branch",
+            text = t(locale, "Bring up the two-year discount ceiling", "提出兩年約的折扣上限"),
+            mode = LiveSuggest.Mode.LULL,
+            atMs = 65_000,
+        ),
+        LiveSuggestCard(
+            id = "demo-5",
+            kind = "branch",
+            text = t(
+                locale,
+                "Say 4% is the most for two years, in exchange for flexible delivery.",
+                "回應價格：兩年約最多 4%，換取交期的彈性。",
+            ),
+            mode = LiveSuggest.Mode.TURN,
+            atMs = 92_000,
+        ),
+    )
 
     /**
      * The meeting that has just landed, as the record screen hands it to its
@@ -1768,6 +1826,9 @@ object DemoMode {
 
     /** The same meeting as [ROUTE_RECORD_DRAFT], its sheet closed: the record screen itself. */
     private const val ROUTE_RECORD_FROM_DRAFT = "record-from-draft"
+
+    /** The same meeting on its 教練 tab, with [coachCards]. */
+    private const val ROUTE_RECORD_COACH = "record-coach"
 
     /** A fixed clock, so a re-capture months later produces identical frames. */
     private const val EPOCH_MS = 1_786_498_800_000.0

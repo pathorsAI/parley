@@ -26,6 +26,19 @@ struct LiveView: View {
     /// "am I recording?" — see `MeetingRecorder` for why that cannot be a flag
     /// this view sets once the microphone is finally up.
     @StateObject private var recorder = MeetingRecorder()
+    /// 逐字稿 or 教練, over the meeting panel.
+    @State private var panelTab: LivePanelTab = .transcript
+    /// The control dock folded to one line (clock + waveform, End).
+    @State private var dockCollapsed = false
+    /// How far the meeting screen is being pulled down (the fold-away gesture).
+    @State private var pullDown: CGFloat = 0
+    /// A pull that starts in the top this many points (the top bar) folds the
+    /// screen; anywhere lower it is the transcript's scroll.
+    private static let pullZone: CGFloat = 80
+    /// The live suggestions for the meeting on screen (`LiveSuggestEngine`,
+    /// the desktop's liveSuggestRun), asked of Parley Cloud through
+    /// `CoachTransport`, which `app.cloud` is handed to on appear.
+    @StateObject private var coach = LiveSuggestEngine(send: CoachTransport.send)
     /// Only for the microphone-window bar below. The keyboard's window is not
     /// this screen's business, but the orange dot it lights is: someone who
     /// notices that dot opens Parley and lands *here*, and a record screen that
@@ -178,12 +191,16 @@ struct LiveView: View {
                 Task { await loadFolders() }
             }
             .sheet(isPresented: $choosingFolder) { folderPicker }
+            .sheet(isPresented: $showingDraft) { draftSheet }
             #if DEBUG
                 .task {
                     ScreenshotDemo.seedRecordScreen(recorder)
                     if recorder.isInMeeting { await loadFolders() }
                     // `record-draft` opens the draft sheet with nobody tapping.
-                    if ScreenshotDemo.shared.showDraftMeeting, !demoOpenedDraft,
+                    if ScreenshotDemo.shared.showCoach {
+                        panelTab = .coach
+                        coach.showForDemo(log: ScreenshotDemo.coachCards, currentCount: 1)
+                    } else if ScreenshotDemo.shared.showDraftMeeting, !demoOpenedDraft,
                         recorder.meetingDraft != nil
                     {
                         demoOpenedDraft = true
@@ -276,10 +293,34 @@ struct LiveView: View {
     private var meetingScreen: some View {
         VStack(spacing: 0) {
             warningStrip
-            meetingHeading
+            meetingTopBar
             transcriptPanel
             controlDock
         }
+        // Pulled down from the top, the screen follows the finger and, far
+        // enough, folds away to the Library — the back button's move as a
+        // gesture, the way a card is swiped down (#803). Only a drag that
+        // starts on the top bar counts, so the transcript still scrolls.
+        .offset(y: pullDown)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                .onChanged { drag in
+                    guard drag.startLocation.y < Self.pullZone else { return }
+                    pullDown = max(0, drag.translation.height) * 0.6
+                }
+                .onEnded { drag in
+                    guard drag.startLocation.y < Self.pullZone else { return }
+                    let far = drag.translation.height > 120 || drag.predictedEndTranslation.height > 260
+                    withAnimation(.spring(duration: 0.3)) { pullDown = 0 }
+                    if far { router.tab = .library }
+                })
+        // Recording is its own full-screen mode (#803): no tab bar under it.
+        // The back button leaves for the Library while the meeting runs on,
+        // and the bar over the other tabs brings it back.
+        // Only while this tab is the one showing: the modifier reaches the
+        // shared tab bar, and a meeting recording from another tab must not
+        // take the bar away from the Library under it.
+        .toolbar(router.tab == .record ? .hidden : .visible, for: .tabBar)
         .confirmationDialog(
             "Cancel this meeting?", isPresented: $showDiscardConfirm, titleVisibility: .visible
         ) {
@@ -302,26 +343,65 @@ struct LiveView: View {
     /// at a glance — and the three actions. Discard sits apart from End on the
     /// left, so the two ways out are never side by side under a thumb.
     private var controlDock: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                clockPill
-                Spacer(minLength: 8)
-                micChip
-            }
-            WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
-                .frame(height: 30)
-                .accessibilityHidden(true)
-            HStack(spacing: 8) {
-                discardButton
-                pauseButton
-                Spacer(minLength: 8)
-                endButton
+        VStack(spacing: 0) {
+            // The grabber: drag the dock down to fold it to one line, up to
+            // open it again (a tap toggles).
+            Capsule()
+                .fill(Color(.tertiaryLabel))
+                .frame(width: 36, height: 5)
+                .frame(maxWidth: .infinity, minHeight: 18)
+                .contentShape(Rectangle())
+                .onTapGesture { setDock(collapsed: !dockCollapsed) }
+                .accessibilityElement()
+                .accessibilityLabel(dockCollapsed ? Text("Show controls") : Text("Hide controls"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { setDock(collapsed: !dockCollapsed) }
+            if dockCollapsed {
+                // Folded: the clock and the waveform on one line, and End.
+                HStack(spacing: 10) {
+                    clockPill
+                    WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
+                        .frame(height: 28)
+                        .accessibilityHidden(true)
+                    endButton
+                }
+                .padding(.bottom, 8)
+                .transition(.opacity)
+            } else {
+                // No input picker here (#803): a phone records from the one
+                // microphone it has; trouble with it shows in the warning strip.
+                VStack(spacing: 12) {
+                    // The clock, centred over the waveform.
+                    clockPill
+                        .frame(maxWidth: .infinity)
+                    WaveformView(level: recorder.micLevel, sample: recorder.micSample, isActive: isHearing)
+                        .frame(height: 34)
+                        .accessibilityHidden(true)
+                    HStack(spacing: 8) {
+                        discardButton
+                        pauseButton
+                        Spacer(minLength: 8)
+                        endButton
+                    }
+                }
+                .padding(.top, 2)
+                .padding(.bottom, 10)
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 6)
         .overlay(alignment: .top) { hairline }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 12)
+                .onEnded { drag in
+                    let dy = drag.translation.height
+                    if dy > 30 { setDock(collapsed: true) } else if dy < -30 { setDock(collapsed: false) }
+                })
+    }
+
+    private func setDock(collapsed: Bool) {
+        withAnimation(.spring(duration: 0.3)) { dockCollapsed = collapsed }
     }
 
     /// The recording clock: a pulsing red dot and the elapsed time on a grey
@@ -519,6 +599,79 @@ struct LiveView: View {
     /// The meeting's name, day and folder, as under the desktop's title bar.
     /// The name and the folder are the recording's: `MeetingRecorder` saves
     /// it under them when it ends.
+    /// The top of a meeting in progress (#803): a way back to the Library,
+    /// with the meeting still recording, and on the right what is at hand —
+    /// the draft it started from, and a copy of the transcript so far. No
+    /// name, no date, no folder: a meeting is named and filed when it ends,
+    /// and nobody types a title mid-call.
+    private var meetingTopBar: some View {
+        HStack(spacing: 4) {
+            Button {
+                router.tab = .library
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.parley.body.weight(.semibold))
+                    .foregroundStyle(Color(.label))
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color(.tertiarySystemFill)).frame(width: 36, height: 36))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Library"))
+            .accessibilityHint(Text("The meeting keeps recording."))
+            Spacer(minLength: 8)
+            // The draft and the copy at the same size; the draft is a link
+            // (blue), the copy stays the grey it is everywhere else.
+            if recorder.meetingDraft != nil {
+                Button {
+                    showingDraft = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.text")
+                            .accessibilityHidden(true)
+                        Text("Meeting draft")
+                            .lineLimit(1)
+                    }
+                    .font(.parley.subheadline)
+                    .fixedSize()
+                    .foregroundStyle(Theme.primary)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text("View meeting draft"))
+            }
+            copyButton
+                .font(.parley.subheadline)
+                .tint(Color(.label).opacity(0.8))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .contentShape(Rectangle())
+    }
+
+    /// 查看會議草稿, from the top bar.
+    @ViewBuilder
+    private var draftSheet: some View {
+        if let meetingDraft = recorder.meetingDraft {
+            NavigationStack {
+                // The agenda is the meeting's, tickable; the rest is the draft.
+                MeetingDraftDetailView(
+                    draft: meetingDraft.draft, folder: meetingDraft.folder,
+                    agenda: $recorder.agenda)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingDraft = false }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
     private var meetingHeading: some View {
         VStack(alignment: .leading, spacing: 4) {
             TextField(
@@ -552,22 +705,6 @@ struct LiveView: View {
                 folderChip
                 Spacer(minLength: 0)
                 if recorder.meetingDraft != nil { draftLink }
-            }
-        }
-        .sheet(isPresented: $showingDraft) {
-            if let meetingDraft = recorder.meetingDraft {
-                NavigationStack {
-                    // The agenda is the meeting's, tickable; the rest is the draft.
-                    MeetingDraftDetailView(
-                        draft: meetingDraft.draft, folder: meetingDraft.folder,
-                        agenda: $recorder.agenda)
-                        .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { showingDraft = false }
-                            }
-                        }
-                }
-                .presentationDetents([.medium, .large])
             }
         }
         .padding(.horizontal, 20)
@@ -737,15 +874,67 @@ struct LiveView: View {
     /// else, so a lone 逐字稿 tab only named what is plainly there. When Notes
     /// or Coach come to the phone, the desktop's tabs come back above it.
     private var transcriptPanel: some View {
-        transcript(inPanel: true)
+        // The selected tab is the panel's own fill, so the panel's corner
+        // under it is square and the two read as one shape.
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: panelTab == .transcript ? 0 : 12,
+            bottomLeadingRadius: 12, bottomTrailingRadius: 12,
+            topTrailingRadius: panelTab == .coach ? 0 : 12, style: .continuous)
+        return VStack(spacing: 0) {
+            LivePanelTabs(selection: $panelTab)
+            Group {
+                switch panelTab {
+                case .transcript:
+                    transcript(inPanel: true)
+                case .coach:
+                    LiveCoachFeed(
+                        engine: coach, hasDraft: recorder.meetingDraft != nil,
+                        signedIn: app.signedIn)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(.quaternarySystemFill)))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
+            .background(shape.fill(Color(.quaternarySystemFill)))
+            .clipShape(shape)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        // Once a second, as the desktop's engine ticks: it decides whether
+        // this moment asks for a suggestion, and lets old ones go.
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { now in
+            tickCoach(at: now)
+        }
+        .onAppear { CoachTransport.cloud = app.cloud }
+        .onChange(of: recorder.clock, initial: true) { _, clock in LiveMeetingStatus.shared.clock = clock }
+        .onChange(of: recorder.isInMeeting, initial: true) { _, on in LiveMeetingStatus.shared.active = on }
+        .onChange(of: recorder.isPaused, initial: true) { _, paused in LiveMeetingStatus.shared.paused = paused }
+        // A new meeting starts the coach afresh — and on it, when the meeting
+        // came from a draft: the phone propped beside the laptop is the cheat
+        // sheet (#804).
+        .onChange(of: recorder.startedAt, initial: true) { _, started in
+            guard started != nil else { return }
+            #if DEBUG
+                if ScreenshotDemo.shared.showCoach { return }
+            #endif
+            coach.reset()
+            panelTab = recorder.meetingDraft != nil ? .coach : .transcript
+        }
+    }
+
+    private func tickCoach(at now: Date) {
+        #if DEBUG
+            // The demo has no cloud; its coach tab is seeded instead.
+            if ScreenshotDemo.servesFixtures { return }
+        #endif
+        guard let clock = recorder.clock else { return }
+        coach.tick(LiveSuggestInput(
+            segments: recorder.segments,
+            nowMs: clock.elapsed(at: now) * 1000,
+            recording: recorder.phase == .recording,
+            draft: app.signedIn ? recorder.meetingDraft?.draft : nil,
+            agendaOpen: recorder.agenda.filter { !$0.done }.map(\.text),
+            agendaAll: recorder.agenda.map { ($0.id, $0.text, $0.done) },
+            language: Locale.preferredLanguages.first?.hasPrefix("zh") == true ? "zh-TW" : "en"))
     }
 
     // MARK: Pause and End
@@ -1459,3 +1648,18 @@ struct SegmentRow: View {
         .background(Theme.background)
     }
 #endif
+
+/// Where the live suggestions are sent: Parley Cloud, through the app's
+/// signed-in client. A static rather than an environment value because the
+/// engine is a `@StateObject`, built before the environment is readable.
+@MainActor
+enum CoachTransport {
+    static var cloud: CloudClient?
+
+    @Sendable static func send(_ body: Data) async throws -> Data {
+        guard let cloud = await MainActor.run(body: { Self.cloud }) else {
+            throw CloudError(status: 401, message: "Not signed in")
+        }
+        return try await cloud.liveSuggest(body)
+    }
+}

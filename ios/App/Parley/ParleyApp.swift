@@ -186,21 +186,73 @@ struct MainTabs: View {
     #if DEBUG
         @ObservedObject private var demo = ScreenshotDemo.shared
     #endif
+    @ObservedObject private var meeting = LiveMeetingStatus.shared
+
+    /// The three tabs. While a meeting records from another tab the Record
+    /// tab is disabled — glyph and word greyed by the system — since the
+    /// 錄音中 bar is the way back (#803). `Tab(…).disabled` is iOS 18.4; before it
+    /// the tap is refused (`TabRouter.selectFromTabBar`) without the grey.
+    @ViewBuilder
+    private var tabs: some View {
+        let selection = Binding(get: { router.tab }, set: { router.selectFromTabBar($0) })
+        let recordOff = meeting.active && router.tab != .record
+        if #available(iOS 18.4, *) {
+            TabView(selection: selection) {
+                Tab("Record", systemImage: "record.circle", value: AppTab.record) {
+                    LiveView()
+                }
+                .disabled(recordOff)
+                Tab("Library", systemImage: "rectangle.stack", value: AppTab.library) {
+                    // A meeting still recording follows the user here, as a
+                    // bar to tap back into it (#803).
+                    LibraryView()
+                        .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                }
+                Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                    SettingsView()
+                        .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                }
+            }
+        } else {
+            TabView(selection: selection) {
+                LiveView()
+                    .tabItem { Label("Record", systemImage: "record.circle") }
+                    .tag(AppTab.record)
+                LibraryView()
+                    .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                    .tabItem { Label("Library", systemImage: "rectangle.stack") }
+                    .tag(AppTab.library)
+                SettingsView()
+                    .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                    .tabItem { Label("Settings", systemImage: "gearshape") }
+                    .tag(AppTab.settings)
+            }
+        }
+    }
+
+    /// A disabled tab (Record, while a meeting runs from elsewhere) a shade
+    /// lighter than the system's grey, so it reads as off rather than dim.
+    private static let tabBarAppearance: Void = {
+        let disabled = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor.white.withAlphaComponent(0.22) : UIColor.black.withAlphaComponent(0.18)
+        }
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        for layout in [
+            appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
+            appearance.compactInlineLayoutAppearance,
+        ] {
+            layout.disabled.iconColor = disabled
+            layout.disabled.titleTextAttributes = [.foregroundColor: disabled]
+        }
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+    }()
 
     var body: some View {
-        TabView(
-            selection: Binding(get: { router.tab }, set: { router.selectFromTabBar($0) })
-        ) {
-            LiveView()
-                .tabItem { Label("Record", systemImage: "record.circle") }
-                .tag(AppTab.record)
-            LibraryView()
-                .tabItem { Label("Library", systemImage: "rectangle.stack") }
-                .tag(AppTab.library)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
-        }
+        let _ = Self.tabBarAppearance
+        tabs
         .environmentObject(router)
         // A lock-screen "start recording" lands on the Record tab whatever tab
         // was up when the app was last left.
