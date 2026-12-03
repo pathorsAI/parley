@@ -412,6 +412,68 @@ impl ChunkSink for BridgeSink {
 /// recording tee) then runs until `rx` closes, i.e. until `stop_meeting`
 /// clears the capture gate. Transcription dying must never stop the capture
 /// behind it (pathorsAI/parley#570).
+/// Snapshot the pre-release queue the instant the cutoff is observed.
+fn note_cutoff_backlog(
+    cutoff: &Option<Arc<AtomicBool>>,
+    backlog: &mut Option<usize>,
+    rx: &UnboundedReceiver<Vec<i16>>,
+) {
+    // Voice-typing release: stop forwarding (and billing) audio captured
+    // after the key is let go. But the cutoff flips while chunks recorded
+    // BEFORE it are still sitting in this channel, and dropping those
+    // truncated the last words of a dictation — worst exactly when the
+    // runtime was busy enough for a backlog to build. So snapshot the queue
+    // depth the instant the cutoff is observed and forward that much more:
+    // everything already queued is pre-release speech, everything arriving
+    // afterwards is not. Draining to empty instead would race the mic
+    // thread, which keeps capturing until it sees the cleared gate (~100 ms
+    // later) — that is the audio we do want to drop.
+    if backlog.is_none() && cutoff.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
+        *backlog = Some(rx.len());
+    }
+}
+
+fn tee_recording(recorder: &Option<RecorderBuf>, chunk: &[i16]) {
+    if let Some(rec) = recorder {
+        if let Some(recording) = rec.lock().unwrap().as_mut() {
+            recording.push(chunk);
+        }
+    }
+}
+
+/// Forward to the STT sink, or only into the recording once the sink is gone.
+/// Returns true when the meter should stop (no recorder and the sink refused).
+fn forward_or_record_only<S: ChunkSink>(
+    sink: &mut S,
+    chunk: Vec<i16>,
+    recorder: &Option<RecorderBuf>,
+    sink_gone: &mut bool,
+) -> bool {
+    if *sink_gone {
+        sink.recorded_only(&chunk);
+        return false;
+    }
+    if sink.deliver(chunk) {
+        return false;
+    }
+    if recorder.is_none() {
+        return true;
+    }
+    *sink_gone = true;
+    false
+}
+
+fn cutoff_backlog_exhausted(backlog: &mut Option<usize>) -> bool {
+    match backlog {
+        Some(0) => true,
+        Some(n) => {
+            *backlog = Some(*n - 1);
+            false
+        }
+        None => false,
+    }
+}
+
 async fn meter_chunks<S: ChunkSink>(
     mut rx: UnboundedReceiver<Vec<i16>>,
     mut sink: S,
@@ -431,19 +493,7 @@ async fn meter_chunks<S: ChunkSink>(
     // over. Nothing past this point is billed: it never reached the provider.
     let mut sink_gone = false;
     while let Some(chunk) = rx.recv().await {
-        // Voice-typing release: stop forwarding (and billing) audio captured
-        // after the key is let go. But the cutoff flips while chunks recorded
-        // BEFORE it are still sitting in this channel, and dropping those
-        // truncated the last words of a dictation — worst exactly when the
-        // runtime was busy enough for a backlog to build. So snapshot the queue
-        // depth the instant the cutoff is observed and forward that much more:
-        // everything already queued is pre-release speech, everything arriving
-        // afterwards is not. Draining to empty instead would race the mic
-        // thread, which keeps capturing until it sees the cleared gate (~100 ms
-        // later) — that is the audio we do want to drop.
-        if backlog.is_none() && cutoff.as_ref().is_some_and(|c| c.load(Ordering::SeqCst)) {
-            backlog = Some(rx.len());
-        }
+        note_cutoff_backlog(&cutoff, &mut backlog, &rx);
         if paused.as_ref().is_some_and(|p| p.load(Ordering::SeqCst)) {
             continue;
         }
@@ -451,26 +501,15 @@ async fn meter_chunks<S: ChunkSink>(
             streamed.fetch_add(chunk.len() as u64, Ordering::SeqCst);
         }
         // Tee into the recording buffer (kept while the meeting is armed).
-        if let Some(rec) = &recorder {
-            if let Some(recording) = rec.lock().unwrap().as_mut() {
-                recording.push(&chunk);
-            }
-        }
-        if sink_gone {
-            sink.recorded_only(&chunk);
-        } else if !sink.deliver(chunk) {
-            if recorder.is_none() {
-                break;
-            }
-            sink_gone = true;
+        tee_recording(&recorder, &chunk);
+        if forward_or_record_only(&mut sink, chunk, &recorder, &mut sink_gone) {
+            break;
         }
         // Past the cutoff this chunk was one of the queued ones. Leaving the
         // loop finishes (and drops) the sink, which closes the STT input,
         // triggering its final flush of only the pre-release speech.
-        match backlog {
-            Some(0) => break,
-            Some(n) => backlog = Some(n - 1),
-            None => {}
+        if cutoff_backlog_exhausted(&mut backlog) {
+            break;
         }
     }
     sink.finish();

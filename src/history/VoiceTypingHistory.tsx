@@ -25,6 +25,17 @@ import { type UnlistenFn } from "../lib/ipc/events";
  * word is left to wherever the text is pasted; the overlay still learns from a
  * correction made in place.
  */
+function polishStyleMessageKey(
+  style: string,
+):
+  | "history.voiceTyping.polishedConcise"
+  | "history.voiceTyping.polishedFaithful"
+  | "history.voiceTyping.polished" {
+  if (style === "concise") return "history.voiceTyping.polishedConcise";
+  if (style === "faithful") return "history.voiceTyping.polishedFaithful";
+  return "history.voiceTyping.polished";
+}
+
 export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
   const { t } = useI18n();
   const voiceTypingShortcut = useStore((s) => s.settings.voiceTypingShortcut);
@@ -207,13 +218,7 @@ export function VoiceTypingHistory({ locale }: Readonly<{ locale: string }>) {
                     no style and get no label. */}
                 {e.polishStyle && (
                   <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">
-                    {t(
-                      e.polishStyle === "concise"
-                        ? "history.voiceTyping.polishedConcise"
-                        : e.polishStyle === "faithful"
-                          ? "history.voiceTyping.polishedFaithful"
-                          : "history.voiceTyping.polished",
-                    )}
+                    {t(polishStyleMessageKey(e.polishStyle))}
                   </span>
                 )}
                 {/* Esc cancelled it and no Undo brought it back: the text
