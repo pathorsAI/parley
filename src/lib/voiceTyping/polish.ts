@@ -612,7 +612,14 @@ function failedPolish(
 ): { text: null; outcome: PolishOutcome } {
   const provider = settings.llmProviders.realtime;
   const regionBlocked = hostedLlmErrorCode(error, provider) === "region";
-  const outcome = regionBlocked ? "regionBlocked" : at.timedOut ? "timedOut" : "failed";
+  let outcome: PolishOutcome;
+  if (regionBlocked) {
+    outcome = "regionBlocked";
+  } else if (at.timedOut) {
+    outcome = "timedOut";
+  } else {
+    outcome = "failed";
+  }
   logAiError(
     "voice-typing.polish",
     { rawChars: at.rawChars, ms: at.ms, provider, model: settings.models[provider]?.realtime, outcome },

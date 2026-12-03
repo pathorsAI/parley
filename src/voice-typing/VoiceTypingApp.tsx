@@ -123,6 +123,33 @@ function instantWaveform(level: number): number[] {
   });
 }
 
+function bubbleText(
+  error: string | null,
+  showRegionNotice: boolean,
+  text: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  // The host's start blocks ("no-key", …) and the backend's failure codes
+  // share this channel; anything else gets the generic line.
+  if (error) return t(failureMessageKey("voiceTyping", error));
+  if (showRegionNotice) return t("ai.error.regionBlocked");
+  return text;
+}
+
+function bubbleClassName(error: string | null, showRegionNotice: boolean): string {
+  if (error) return "bg-destructive text-white";
+  if (showRegionNotice) return "bg-warning text-warning-foreground";
+  return "bg-foreground text-background";
+}
+
+function iconForPhase(phase: Phase) {
+  if (phase === "polishing") return <Sparkles className="size-2.5 animate-pulse" />;
+  if (phase === "finalizing") return <Loader2 className="size-2.5 animate-spin" />;
+  if (phase === "cancelled") return <X className="size-2.5" strokeWidth={3} />;
+  if (phase === "done") return <Check className="size-2.5" strokeWidth={3} />;
+  return <Mic className="size-2.5" />;
+}
+
 /**
  * The floating dictation overlay. Listens to the same realtime transcription
  * events as a meeting (tagged source "voice-typing") and normalizes them for
@@ -427,25 +454,12 @@ export const VoiceTypingApp = () => {
     };
   }, [phase, undoMs]);
 
-  // The host's start blocks ("no-key", …) and the backend's failure codes
-  // share this channel; anything else gets the generic line.
-  const errorKey = failureMessageKey("voiceTyping", error);
   const showRegionNotice = phase === "done" && regionBlocked;
-  const bubble = error ? t(errorKey) : showRegionNotice ? t("ai.error.regionBlocked") : text;
+  const bubble = bubbleText(error, showRegionNotice, text, t);
 
   // The "done" confirmation, when the verdict has one.
   const pill = phase === "done" && !error ? donePill(verdict) : null;
 
-  let phaseIcon = <Mic className="size-2.5" />;
-  if (phase === "polishing") {
-    phaseIcon = <Sparkles className="size-2.5 animate-pulse" />;
-  } else if (phase === "finalizing") {
-    phaseIcon = <Loader2 className="size-2.5 animate-spin" />;
-  } else if (phase === "cancelled") {
-    phaseIcon = <X className="size-2.5" strokeWidth={3} />;
-  } else if (phase === "done") {
-    phaseIcon = <Check className="size-2.5" strokeWidth={3} />;
-  }
   let indicatorTone = "bg-primary text-primary-foreground";
   let barTone = "bg-primary";
   if (phase === "listening") {
@@ -483,8 +497,7 @@ export const VoiceTypingApp = () => {
         <div
           data-overlay-hit
           className={`flex max-h-[84px] max-w-[420px] flex-col justify-end overflow-hidden rounded-[14px] px-3.5 py-1.5 text-center text-[14px] font-medium leading-snug shadow-md ${
-            error ? "bg-destructive text-white" :
-              showRegionNotice ? "bg-warning text-warning-foreground" : "bg-foreground text-background"
+            bubbleClassName(error, showRegionNotice)
           } ${phase === "cancelled" ? "opacity-50" : ""}`}
         >
           {/* Bottom-anchored + clipped: the newest words stay visible while a
@@ -651,7 +664,7 @@ export const VoiceTypingApp = () => {
         <div
           className={`grid size-4 place-items-center rounded-full transition-colors ${indicatorTone}`}
         >
-          {phaseIcon}
+          {iconForPhase(phase)}
         </div>
         <div className="flex h-6 items-center gap-[2px]">
           {bars.map((b, i) => (

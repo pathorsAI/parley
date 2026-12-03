@@ -75,15 +75,18 @@ export function hostedLlmErrorCode(err: unknown, provider: string): "credits" | 
     const e = cur as Record<string, unknown>;
     const status = e.statusCode;
     if (status === 451 || parseJson(e.responseBody)?.error === "region_blocked") return "region";
-    if (!code) {
-      const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
-      if (status === 402 || msg.includes("402")) code = "credits";
-      else if (status === 401 || msg.includes("401") || msg.includes("unauthorized")) code = "auth";
-    }
+    if (!code) code = creditsOrAuthCode(status, e);
     cur = RetryError.isInstance(cur) ? cur.lastError : e.cause;
     depth++;
   }
   return code;
+}
+
+function creditsOrAuthCode(status: unknown, e: Record<string, unknown>): "credits" | "auth" | null {
+  const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
+  if (status === 402 || msg.includes("402")) return "credits";
+  if (status === 401 || msg.includes("401") || msg.includes("unauthorized")) return "auth";
+  return null;
 }
 
 /**

@@ -24,6 +24,11 @@ import org.w3c.dom.Element
  */
 class HandoffStringsParityTest {
 
+    private companion object {
+        const val ANDROID_ZH_VALUES = "values-zh-rTW"
+        const val IOS_ZH = "zh-Hant"
+    }
+
     /**
      * Android key → the iOS catalogue key (which is also the English text).
      *
@@ -260,7 +265,7 @@ class HandoffStringsParityTest {
 
     @Test
     fun `traditional chinese matches the iOS catalogue`() {
-        assertEquals(emptyList<Pair<String, String?>>(), mismatches("values-zh-rTW", "zh-Hant", shared, catalogue))
+        assertEquals(emptyList<Pair<String, String?>>(), mismatches(ANDROID_ZH_VALUES, IOS_ZH, shared, catalogue))
     }
 
     @Test
@@ -268,7 +273,7 @@ class HandoffStringsParityTest {
         assertEquals(emptyList<Pair<String, String?>>(), mismatches("values", "en", kitShared, kitCatalogue))
         assertEquals(
             emptyList<Pair<String, String?>>(),
-            mismatches("values-zh-rTW", "zh-Hant", kitShared, kitCatalogue),
+            mismatches(ANDROID_ZH_VALUES, IOS_ZH, kitShared, kitCatalogue),
         )
     }
 
@@ -280,7 +285,7 @@ class HandoffStringsParityTest {
                 "We've reported this to the Parley team and are working on a fix.",
         )
         assertEquals(emptyList<Pair<String, String?>>(), mismatches("values", "en", region, catalogue))
-        assertEquals(emptyList<Pair<String, String?>>(), mismatches("values-zh-rTW", "zh-Hant", region, catalogue))
+        assertEquals(emptyList<Pair<String, String?>>(), mismatches(ANDROID_ZH_VALUES, IOS_ZH, region, catalogue))
     }
 
     /**
