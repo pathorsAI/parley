@@ -15,7 +15,7 @@ describe("displaySpeakerLabel", () => {
     [line("me", 1), "我", "Me"],
     [line("me", 2), "我 2", "Me 2"],
     [line("them", 0), "對方", "Them"],
-    [line("them", 2), "遠端 2", "Remote 2"],
+    [line("them", 2), "說話者 2", "Remote 2"],
   ];
 
   it.each(cases)("%o → %s / %s", (seg, zh, en) => {
@@ -31,6 +31,6 @@ describe("displaySpeakerLabel", () => {
     // Several voices on the mic: the first one is numbered too.
     const ctx = labelContextOf([line("me", 1), line("me", 2)]);
     expect(displaySpeakerLabel(line("me", 1), {}, tOf("zh-TW"), ctx)).toBe("我 1");
-    expect(displaySpeakerLabel(line("them", 2), {}, tOf("zh-TW"), ctx)).toBe("遠端 2");
+    expect(displaySpeakerLabel(line("them", 2), {}, tOf("zh-TW"), ctx)).toBe("說話者 2");
   });
 });

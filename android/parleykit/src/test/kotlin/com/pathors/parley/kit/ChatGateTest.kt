@@ -14,13 +14,38 @@ import org.junit.Test
 
 class ChatGateTest {
 
-    private class HttpFailure(override val httpStatus: Int, override val retryAfterMs: Long? = null) :
-        IOException("http $httpStatus"), HttpStatusFailure
+    private class HttpFailure(
+        override val httpStatus: Int,
+        override val retryAfterMs: Long? = null,
+        override val errorCode: String? = null,
+    ) : IOException("http $httpStatus"), HttpStatusFailure
 
     /** Jitter pinned to its midpoint, so delays are exact. */
     private val policy = ChatRetryPolicy(baseDelayMs = 1_000, maxDelayMs = 8_000, random = { 0.5 })
 
     // ── the policy ───────────────────────────────────────────────────────────
+
+    @Test
+    fun `a spent daily task budget is not retried, whatever Retry-After says`() {
+        assertNull(policy.delayBeforeRetry(HttpFailure(429, retryAfterMs = 0, errorCode = "task_daily_limit"), 0))
+        assertNull(policy.delayBeforeRetry(HttpFailure(429, errorCode = "task_daily_limit"), 0))
+        assertTrue(
+            "a plain rate limit still is",
+            policy.delayBeforeRetry(HttpFailure(429, retryAfterMs = 0, errorCode = "rate_limited"), 0) != null,
+        )
+    }
+
+    @Test
+    fun `the task API's other refusals are not retried`() {
+        for ((status, code) in listOf(
+            404 to "unknown_task",
+            410 to "task_version_retired",
+            400 to "invalid_task_params",
+            413 to "payload_too_large",
+        )) {
+            assertNull(code, policy.delayBeforeRetry(HttpFailure(status, errorCode = code), 0))
+        }
+    }
 
     @Test
     fun `a 429 waits what Retry-After asked for`() {
@@ -63,6 +88,8 @@ class ChatGateTest {
     fun `client errors and transport failures are not retried`() {
         assertNull(policy.delayBeforeRetry(HttpFailure(400), 0))
         assertNull(policy.delayBeforeRetry(HttpFailure(402), 0))
+        assertNull(policy.delayBeforeRetry(HttpFailure(451), 0))
+        assertNull(policy.delayBeforeRetry(HttpFailure(502, errorCode = ChatRetryPolicy.REGION_BLOCKED), 0))
         assertNull(policy.delayBeforeRetry(HttpFailure(504), 0))
         assertNull(policy.delayBeforeRetry(IOException("reset"), 0))
     }

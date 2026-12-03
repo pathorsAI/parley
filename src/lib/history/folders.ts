@@ -61,6 +61,34 @@ export interface Folder {
    * Archiving clears it — a folder on the shelf has no business at the top.
    */
   pinnedAt?: number;
+  /**
+   * The user's own line about what goes in this folder ("看影集練英文"), shown
+   * to the filing suggestion so it can judge the folder by more than its name.
+   * Absent when the user wrote none. Synced: the cloud folder carries it as
+   * `note` (string | null), and {@link writeLocalFolders} keeps the local one
+   * when a server too old to know the field sends none at all.
+   */
+  note?: string;
+}
+
+/** The longest folder note the cloud accepts, in code points. */
+export const FOLDER_NOTE_MAX = 200;
+
+/** A folder as it comes down from the cloud: `note` null means the cloud
+ *  cleared it, absent means the server does not know the field. */
+export type MirroredFolder = Omit<Folder, "note"> & { note?: string | null };
+
+/** The registry's copy of a note: trimmed, capped, and absent when blank. */
+export function cleanFolderNote(note: string | null | undefined): string | undefined {
+  const clean = Array.from((note ?? "").trim()).slice(0, FOLDER_NOTE_MAX).join("").trim();
+  return clean || undefined;
+}
+
+/** The fields a folder keeps through archive / pin changes. */
+function identity(f: Folder): Folder {
+  const base: Folder = { id: f.id, name: f.name, createdAt: f.createdAt };
+  if (f.note) base.note = f.note;
+  return base;
 }
 
 /** Is this folder pinned to the top of the sidebar? */
@@ -199,7 +227,12 @@ export async function initFolderRegistry(): Promise<void> {
       const { listCloudFolders } = await import("../cloud/folders");
       const cloud = await listCloudFolders();
       if (cloud.length) {
-        seed = cloud.map((f) => ({ id: f.id, name: f.name, createdAt: f.createdAt }));
+        seed = cloud.map((f) => {
+          const folder: Folder = { id: f.id, name: f.name, createdAt: f.createdAt };
+          const note = cleanFolderNote(f.note);
+          if (note) folder.note = note;
+          return folder;
+        });
       }
     }
   } catch (e) {
@@ -234,13 +267,17 @@ export async function listFoldersFresh(): Promise<Folder[]> {
  *  Does NOT bump the mutation generation: this is the mirror coming down, not
  *  an edit the user made, and counting it would have every reload invalidate
  *  the next one. */
-export function writeLocalFolders(folders: Folder[]): void {
+export function writeLocalFolders(folders: MirroredFolder[]): void {
   const local = new Map(read().map((f) => [f.id, f]));
   persist(
     folders.map((f) => {
       const archivedAt = f.archivedAt ?? local.get(f.id)?.archivedAt;
       const pinnedAt = f.pinnedAt ?? local.get(f.id)?.pinnedAt;
+      // null = the cloud cleared it; undefined = a server that predates notes,
+      // which must not wipe the one written here.
+      const note = f.note === undefined ? local.get(f.id)?.note : cleanFolderNote(f.note);
       const out: Folder = { id: f.id, name: f.name, createdAt: f.createdAt };
+      if (note) out.note = note;
       if (typeof archivedAt === "number") out.archivedAt = archivedAt;
       if (typeof pinnedAt === "number") out.pinnedAt = pinnedAt;
       return out;
@@ -262,7 +299,7 @@ export function writeLocalFolders(folders: Folder[]): void {
  * back down over the registry. The folder reappears on disk and on screen, and
  * deleting looks like it did nothing at all.
  */
-export function mirrorCloudFolders(cloud: readonly Folder[], since: number): Folder[] {
+export function mirrorCloudFolders(cloud: readonly MirroredFolder[], since: number): Folder[] {
   if (generation !== since) {
     log.debug("folders: dropped a cloud snapshot older than a local edit", {
       since,
@@ -288,7 +325,7 @@ export function createLocalFolder(name: string): Folder {
   const revived = read().find((f) => isArchived(f) && f.name === clean);
   if (revived) {
     setLocalFolderArchived(revived.id, false);
-    return { id: revived.id, name: revived.name, createdAt: revived.createdAt };
+    return identity(revived);
   }
   const f: Folder = { id: crypto.randomUUID(), name: clean, createdAt: Date.now() };
   generation += 1;
@@ -305,7 +342,7 @@ export function setLocalFolderArchived(id: string, archived: boolean): void {
   persist(
     read().map((f) => {
       if (f.id !== id) return f;
-      const base: Folder = { id: f.id, name: f.name, createdAt: f.createdAt };
+      const base = identity(f);
       if (!archived) return base;
       return { ...base, archivedAt: f.archivedAt ?? Date.now() };
     })
@@ -323,7 +360,7 @@ export function setLocalFolderPinned(id: string, pinned: boolean): void {
     read().map((f) => {
       if (f.id !== id) return f;
       // Only a live folder gets here, so there is no archive stamp to keep.
-      const base: Folder = { id: f.id, name: f.name, createdAt: f.createdAt };
+      const base = identity(f);
       return pinned ? { ...base, pinnedAt: Date.now() } : base;
     })
   );
@@ -333,6 +370,19 @@ export function setLocalFolderPinned(id: string, pinned: boolean): void {
 export function renameLocalFolder(id: string, name: string): void {
   generation += 1;
   persist(read().map((f) => (f.id === id ? { ...f, name: name.trim() } : f)));
+}
+
+/** Set or clear (blank) a personal folder's note (no-op if missing). */
+export function setLocalFolderNote(id: string, note: string): void {
+  generation += 1;
+  const clean = cleanFolderNote(note);
+  persist(
+    read().map((f) => {
+      if (f.id !== id) return f;
+      const { note: _old, ...rest } = f;
+      return clean ? { ...rest, note: clean } : rest;
+    })
+  );
 }
 
 /** Delete a personal folder (the recordings it held fall to the root). */

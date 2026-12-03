@@ -6,10 +6,10 @@ import Foundation
 /// - `off`: the transcript is inserted as it was recognised.
 /// - `tidy`: the rewrite that shipped before this choice existed — filler and
 ///   false starts out, clauses reordered, lists laid out, nothing dropped
-///   (`TranscriptPolisher.systemPrompt`). The default.
+///   (the `polish` task's `style=tidy` variant). The default.
 /// - `concise`: tidy, and then the verbal tics, hedges and pleasantries go as
 ///   well, down to the shortest wording that keeps every fact
-///   (`TranscriptPolisher.conciseSystemPrompt`), on a larger model.
+///   (`style=concise`), on a larger model.
 ///
 /// **The raw values are stored** — in `UserDefaults` under `storageKey`, and in
 /// the on-device dictation history (`DictationHistoryEntry.polishStyle`) — so

@@ -449,7 +449,11 @@ class ParleyInputMethodService :
                 commit(state.text)
                 finish(
                     failure = null,
-                    notice = if (state.reachedLimit) DictationNotice.LIMIT_REACHED else null,
+                    notice = when {
+                        state.regionBlocked -> DictationNotice.REGION_BLOCKED
+                        state.reachedLimit -> DictationNotice.LIMIT_REACHED
+                        else -> null
+                    },
                 )
             }
 

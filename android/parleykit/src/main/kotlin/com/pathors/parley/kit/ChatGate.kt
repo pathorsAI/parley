@@ -17,6 +17,11 @@ interface HttpStatusFailure {
 
     /** The response's `Retry-After`, in milliseconds from when it arrived, if it sent one. */
     val retryAfterMs: Long?
+
+    /** The backend's own error code (`task_daily_limit`, `rate_limited`…), when it sent one. */
+    val errorCode: String? get() = null
+
+    val isRegionBlocked: Boolean get() = httpStatus == 451 || errorCode == ChatRetryPolicy.REGION_BLOCKED
 }
 
 /** `Retry-After` in either of its two forms: delta-seconds or an HTTP-date. */
@@ -38,7 +43,9 @@ object RetryAfter {
  *
  * - **429** (`rate_limited`): up to [maxRateLimitRetries] times, after the
  *   server's `Retry-After` when it sent one (capped at [maxRetryAfterMs]),
- *   otherwise after an exponential backoff.
+ *   otherwise after an exponential backoff. Not a 429 `task_daily_limit`: the
+ *   task's per-user daily budget is spent, and no wait shorter than a day
+ *   changes that.
  * - **502 / 503**: up to [maxGatewayRetries] times, exponential backoff.
  * - Anything else: never — a 4xx fails the same way forever, a timeout has
  *   already cost its wait, and a transport failure is the caller's to judge.
@@ -57,6 +64,7 @@ class ChatRetryPolicy(
     /** How long to wait before retry number [retriesSoFar] + 1, or null to give up. */
     fun delayBeforeRetry(failure: Throwable, retriesSoFar: Int): Long? {
         val http = failure as? HttpStatusFailure ?: return null
+        if (http.isRegionBlocked) return null
         return when (http.httpStatus) {
             TOO_MANY_REQUESTS -> rateLimitDelay(http, retriesSoFar)
             BAD_GATEWAY, SERVICE_UNAVAILABLE -> backoff(retriesSoFar).takeIf { retriesSoFar < maxGatewayRetries }
@@ -66,6 +74,7 @@ class ChatRetryPolicy(
 
     private fun rateLimitDelay(http: HttpStatusFailure, retriesSoFar: Int): Long? {
         if (retriesSoFar >= maxRateLimitRetries) return null
+        if (http.errorCode == TASK_DAILY_LIMIT) return null
         val asked = http.retryAfterMs ?: return backoff(retriesSoFar)
         return asked.coerceIn(0, maxRetryAfterMs) + (random() * baseDelayMs / 2).toLong()
     }
@@ -81,6 +90,11 @@ class ChatRetryPolicy(
         const val TOO_MANY_REQUESTS = 429
         const val BAD_GATEWAY = 502
         const val SERVICE_UNAVAILABLE = 503
+
+        /** The 429 code for a task's per-user daily call budget being spent. */
+        const val TASK_DAILY_LIMIT = "task_daily_limit"
+        const val REGION_BLOCKED = "region_blocked"
+
         private const val MAX_SHIFT = 16
     }
 }
@@ -125,6 +139,6 @@ class ChatGate(
 }
 
 /** [this], with every call passed through [gate]. */
-fun ChatCompletions.gated(gate: ChatGate): ChatCompletions = ChatCompletions { requestJson, feature ->
-    gate.run { chatCompletion(requestJson, feature) }
+fun ChatCompletions.gated(gate: ChatGate): ChatCompletions = ChatCompletions { task, userMessage ->
+    gate.run { chatCompletion(task, userMessage) }
 }

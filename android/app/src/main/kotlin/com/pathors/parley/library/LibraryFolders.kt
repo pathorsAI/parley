@@ -6,7 +6,7 @@ import com.pathors.parley.cloud.RecordingSummary
 
 /**
  * Which page of the library is showing: everything, the recordings in no
- * folder, or one folder's. The chip row above the list is this, drawn.
+ * folder, or one folder's. The recordings list's title menu is this, drawn.
  */
 sealed interface FolderFilter {
     /** Every recording in the scope. */
@@ -48,9 +48,9 @@ object LibraryFolders {
     }
 
     /**
-     * The library's pages, in the order the chip row draws them and the pager
-     * lays them out: All, Unfiled, then the folders in the server's order. With
-     * no folders there is no chip row, and so only All — the same rule as
+     * The library's pages, in the order the folder menu lists them: All,
+     * Unfiled, then the folders in the server's order. With no folders there
+     * is nothing to file into, and so only All — the same rule as
      * [reconcile], so the selected page is always one of these.
      */
     fun pages(folders: List<CloudFolder>): List<FolderFilter> =
@@ -64,7 +64,7 @@ object LibraryFolders {
     fun newestFirst(recordings: List<RecordingSummary>): List<RecordingSummary> =
         recordings.sortedByDescending { it.createdAt }
 
-    /** [recordings] narrowed to one page of the chip row. */
+    /** [recordings] narrowed to one page of the library. */
     fun filter(
         recordings: List<RecordingSummary>,
         folders: List<CloudFolder>,
@@ -78,9 +78,9 @@ object LibraryFolders {
     /**
      * The selected page after the folder list changed under it. A folder that
      * has gone (deleted on another device) falls back to All rather than to an
-     * empty page named after nothing; a library with no folders at all has no
-     * chip row, so it is All too — "Unfiled" with no chips to explain it would
-     * read as the library having lost something.
+     * empty page named after nothing; a library with no folders at all offers
+     * only All in its folder menu, so it is All too — "Unfiled" with no
+     * folders beside it would read as the library having lost something.
      */
     fun reconcile(filter: FolderFilter, folders: List<CloudFolder>): FolderFilter = when {
         folders.isEmpty() -> FolderFilter.All

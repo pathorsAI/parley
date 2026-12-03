@@ -84,11 +84,27 @@ final class FilingPassTests: XCTestCase {
                     200,
                     json([
                         "folders": [
-                            ["id": "f-acme", "name": "Acme Corp", "orgId": NSNull()],
+                            ["id": "f-acme", "name": "Acme Corp", "orgId": NSNull(), "note": "customer calls"],
                             ["id": "f-org", "name": "Shared", "orgId": "org-1"],
                         ]
                     ]))
-            case ("POST", "/v1/chat/completions"):
+            case ("GET", "/recordings"):
+                // The library, so each folder is described by what it holds —
+                // the recording being filed excluded.
+                func row(_ id: String, _ title: String, _ at: Double) -> [String: Any] {
+                    [
+                        "id": id, "title": title, "source": "live", "createdAt": at,
+                        "durationMs": 0.0, "hasAudio": false, "folderId": "f-acme",
+                    ]
+                }
+                return (
+                    200,
+                    json([
+                        "recordings": [
+                            row("r-1", "Meeting Sep 7, 3:20 PM", 1_000), row("r-2", "Acme QBR", 900),
+                        ]
+                    ]))
+            case ("POST", "/v1/ai/filing/chat/completions"):
                 return (
                     200,
                     chatReply(
@@ -107,17 +123,20 @@ final class FilingPassTests: XCTestCase {
         XCTAssertEqual(result?.folders, [FilingFolderSuggestion(folderId: "f-acme", name: "Acme Corp", reason: "customer")])
 
         // The model was given the meta's context, names and the shared prompt.
-        let chat = try XCTUnwrap(FilingStubProtocol.requests.first { $0.url!.path == "/v1/chat/completions" })
+        let chat = try XCTUnwrap(FilingStubProtocol.requests.first { $0.url!.path == "/v1/ai/filing/chat/completions" })
         XCTAssertEqual(chat.feature, "meeting")
         let chatBody = try XCTUnwrap(
             try JSONSerialization.jsonObject(with: chat.body) as? [String: Any])
         let messages = try XCTUnwrap(chatBody["messages"] as? [[String: Any]])
-        XCTAssertEqual(
-            messages[0]["content"] as? String,
-            FilingSuggester.systemPrompt(language: .traditionalChinese))
-        let user = try XCTUnwrap(messages[1]["content"] as? String)
+        XCTAssertEqual(messages.map { $0["role"] as? String }, ["user"], "the server owns the system prompt")
+        let task = try XCTUnwrap(chatBody["parley_task"] as? [String: Any])
+        XCTAssertEqual(task["params"] as? [String: String], ["language": "zh-TW"])
+        let user = try XCTUnwrap(messages[0]["content"] as? String)
         XCTAssertTrue(user.hasPrefix(FilingPrompt.meetingContextPrefix + "Acme renewal\n\n"))
-        XCTAssertTrue(user.contains("- Acme Corp"))
+        XCTAssertTrue(
+            user.contains(
+                "- Acme Corp" + FilingPrompt.folderNoteSeparator + "customer calls\n"
+                    + FilingPrompt.folderRecentPrefix + "Acme QBR\n"))
         XCTAssertFalse(user.contains("Shared"), "org folders are not filing targets")
         XCTAssertTrue(user.hasSuffix("[0:00] [Mei] Let's talk renewal."))
 
@@ -155,7 +174,10 @@ final class FilingPassTests: XCTestCase {
                     ])))
             case ("GET", "/folders"):
                 return (200, json(["folders": []]))
-            case ("POST", "/v1/chat/completions"):
+            case ("GET", "/recordings"):
+                // A failed library list costs the examples, not the pass.
+                return (500, Data())
+            case ("POST", "/v1/ai/filing/chat/completions"):
                 return (200, chatReply(#"{"title":"From the phone","folders":[]}"#))
             default:
                 XCTFail("unexpected request \(request.httpMethod ?? "") \(request.url!.path)")
@@ -164,6 +186,98 @@ final class FilingPassTests: XCTestCase {
         }
         let result = await FilingPass().run(id: "r-1", cloud: stubbedCloud(), language: .english)
         XCTAssertEqual(result?.title, "From the Mac")
+    }
+
+    // MARK: halves the user answered while recording
+
+    /// A name typed during the meeting is never proposed over, and a folder
+    /// picked then is never second-guessed; nothing left is nil.
+    func testAnsweringStripsTheHalvesTheUserGave() {
+        let full = FilingSuggestion(
+            title: "Acme renewal terms",
+            folders: [FilingFolderSuggestion(folderId: "f-acme", name: "Acme", reason: "customer")])
+        XCTAssertEqual(full.answering(named: false, filed: false), full)
+        XCTAssertEqual(full.answering(named: true, filed: false)?.title, "")
+        XCTAssertEqual(full.answering(named: true, filed: false)?.folders, full.folders)
+        XCTAssertEqual(full.answering(named: false, filed: true)?.title, "Acme renewal terms")
+        XCTAssertEqual(full.answering(named: false, filed: true)?.folders, [])
+        XCTAssertNil(full.answering(named: true, filed: true))
+        XCTAssertNil(FilingSuggestion(title: "Acme", folders: []).answering(named: true, filed: false))
+    }
+
+    /// The task API refusing the call (a retired version, a used-up daily
+    /// budget, …) leaves the recording as it is and pushes nothing.
+    func testATaskAPIRefusalLeavesTheRecordingAlone() async {
+        for (status, code) in [(410, "task_version_retired"), (429, "task_daily_limit"), (404, "unknown_task")] {
+            FilingStubProtocol.requests = []
+            FilingStubProtocol.handler = { [self] request in
+                switch (request.httpMethod ?? "GET", request.url!.path) {
+                case ("GET", "/recordings/r-1/meta"):
+                    return (200, json(meta()))
+                case ("GET", "/folders"):
+                    return (200, json(["folders": []]))
+                case ("GET", "/recordings"):
+                    return (200, json(["recordings": []]))
+                case ("POST", "/v1/ai/filing/chat/completions"):
+                    return (status, Data(#"{"error":"\#(code)"}"#.utf8))
+                default:
+                    XCTFail("unexpected request \(request.httpMethod ?? "") \(request.url!.path)")
+                    return (500, Data())
+                }
+            }
+            let result = await FilingPass().run(id: "r-1", cloud: stubbedCloud(), language: .english)
+            XCTAssertNil(result, code)
+            XCTAssertFalse(
+                FilingStubProtocol.requests.contains { $0.httpMethod == "POST" && $0.url!.path == "/recordings/r-1" },
+                code)
+        }
+    }
+
+    /// Named during the meeting: the model is still asked for a folder, and
+    /// what is persisted carries no title for any device to offer later.
+    func testANamedRecordingPersistsNoTitle() async throws {
+        FilingStubProtocol.handler = { [self] request in
+            switch (request.httpMethod ?? "GET", request.url!.path) {
+            case ("GET", "/recordings/r-1/meta"):
+                return (200, json(meta(title: "Acme QBR")))
+            case ("GET", "/folders"):
+                return (200, json(["folders": [["id": "f-acme", "name": "Acme Corp", "orgId": NSNull()]]]))
+            case ("GET", "/recordings"):
+                return (200, json(["recordings": []]))
+            case ("POST", "/v1/ai/filing/chat/completions"):
+                return (
+                    200,
+                    chatReply(
+                        #"{"title":"Acme renewal terms","folders":[{"name":"Acme Corp","isNew":false,"reason":"customer"}]}"#
+                    ))
+            case ("POST", "/recordings/r-1"):
+                return (200, json(["ok": true]))
+            default:
+                XCTFail("unexpected request \(request.httpMethod ?? "") \(request.url!.path)")
+                return (500, Data())
+            }
+        }
+        let result = await FilingPass().run(
+            id: "r-1", cloud: stubbedCloud(), language: .english, named: true)
+        XCTAssertEqual(result?.title, "")
+        XCTAssertEqual(result?.folders.map(\.folderId), ["f-acme"])
+        let push = try XCTUnwrap(FilingStubProtocol.requests.first { $0.httpMethod == "POST" && $0.url!.path == "/recordings/r-1" })
+        let pushBody = try XCTUnwrap(try JSONSerialization.jsonObject(with: push.body) as? [String: Any])
+        let pushedMeta = try XCTUnwrap(pushBody["meta"] as? [String: Any])
+        XCTAssertEqual(pushedMeta["title"] as? String, "Acme QBR")
+        let suggestion = try XCTUnwrap(pushedMeta["filingSuggestion"] as? [String: Any])
+        XCTAssertEqual(suggestion["title"] as? String, "")
+    }
+
+    /// Named and filed while recording: nothing left to ask, so nothing is.
+    func testANamedAndFiledRecordingAsksNothing() async {
+        FilingStubProtocol.handler = { request in
+            XCTFail("unexpected request \(request.httpMethod ?? "") \(request.url!.path)")
+            return (500, Data())
+        }
+        let result = await FilingPass().run(
+            id: "r-1", cloud: stubbedCloud(), language: .english, named: true, filed: true)
+        XCTAssertNil(result)
     }
 
     // MARK: the summary pushed beside a meta

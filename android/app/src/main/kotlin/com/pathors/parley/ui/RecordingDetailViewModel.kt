@@ -31,12 +31,15 @@ import com.pathors.parley.library.LibraryFolders
 import com.pathors.parley.library.MovePlan
 import com.pathors.parley.library.MoveRules
 import com.pathors.parley.library.SaveDestination
+import com.pathors.parley.meeting.EndedMeeting
+import com.pathors.parley.meeting.EndedMeetings
 import com.pathors.parley.onboarding.SampleRecordingStore
 import com.pathors.parley.playback.PlaybackController
 import com.pathors.parley.playback.PlaybackPhase
 import com.pathors.parley.playback.PlaybackState
 import com.pathors.parley.screenshot.DemoMode
 import com.pathors.parley.kit.DeliveryAssessment
+import com.pathors.parley.kit.SpeakerLabel
 import com.pathors.parley.kit.StudyArtifact
 import com.pathors.parley.study.RecordingStudy
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,6 +102,10 @@ data class ActionItemRow(
     val done: Boolean,
     /** Where on the recording it came from, when the analysis could say. */
     val atMs: Long?,
+    /** Who should do it, by the name the meeting used; null when the transcript did not say. */
+    val owner: String? = null,
+    /** The speaker key [owner] is, once tied to one — so a rename of that speaker renames the owner. */
+    val ownerKey: String? = null,
 )
 
 /**
@@ -597,6 +604,154 @@ class RecordingDetailViewModel(
     /** An edge of the transcript is held (2×) or let go. See [PlaybackController.holdTwoX]. */
     fun holdTwoX(holding: Boolean) = playback.holdTwoX(holding)
 
+    fun pause() {
+        if (playback.state.value.isPlaying) playback.togglePlayPause()
+    }
+
+    // ── edits on the result page: the name, the speakers, who is the user ──
+
+    /**
+     * Whether a write from this page reaches the cloud: a personal recording
+     * outside a screenshot run. The sample, the demo and an organization's
+     * recordings keep a speaker name or a self mark on the screen only, as on
+     * iOS.
+     */
+    private val writesCloudMeta: Boolean get() = orgId == null && !isSample && !DemoMode.isActive
+
+    /** Whether the name can be edited here: not an organization's recording, which is read-only. */
+    val canRename: Boolean get() = orgId == null
+
+    /**
+     * Rename the recording from the header. On the screen at once; a personal
+     * recording writes it (one read-modify-write), the sample to its store.
+     * Returns whether it landed, so the header can say when it did not.
+     */
+    suspend fun renameTitle(title: String): Boolean {
+        val clean = title.trim()
+        val meta = _state.value.meta ?: return false
+        if (!canRename || clean.isEmpty() || clean == meta.title) return true
+        // On the app's scope, awaited: the header calls this from the
+        // composition's scope, and leaving the page right after Done must not
+        // cancel a write that is already under way.
+        return container.appScope.async {
+            val landed = when {
+                DemoMode.isActive -> true
+                isSample -> succeeds { container.sample.setTitle(clean) }
+                else -> succeeds { container.cloud.editRecording(recordingId) { it.withTitle(clean) } }
+            }
+            if (landed) _state.update { state -> state.meta?.let { state.copy(meta = it.withTitle(clean)) } ?: state }
+            landed
+        }.await()
+    }
+
+    /**
+     * Name speaker [key] (an empty name goes back to the default label) — the
+     * desktop's `setSpeakerName`. Every line of theirs, the 評分 switch and
+     * the 後續行動 headings follow at once, since they all read this meta; a
+     * personal recording also writes it back (`speakerNames`,
+     * `speakerAliases`), re-reading the cloud's meta first so nothing another
+     * device changed meanwhile is lost.
+     */
+    fun renameSpeaker(key: String, name: String, strings: SpeakerLabel.Strings) {
+        val meta = _state.value.meta ?: return
+        val renamed = meta.withSpeakerName(key, name, strings) ?: return
+        _state.update { it.withMeta(renamed) }
+        if (!writesCloudMeta) return
+        container.appScope.launch {
+            succeeds {
+                container.cloud.editRecordingIf(recordingId) { fresh -> fresh.withSpeakerName(key, name, strings) }
+            }
+        }
+    }
+
+    /**
+     * 標記為我 on 評分 (null clears the mark) — the desktop's
+     * `markSelfSpeaker`. When the mark moves, the tone read goes with it: it
+     * judged whoever was the user before. Written back the same way as a
+     * speaker name.
+     */
+    fun markSelf(key: String?) {
+        val meta = _state.value.meta ?: return
+        val marked = meta.withSelfSpeaker(key) ?: return
+        _state.update { it.withMeta(marked) }
+        if (!writesCloudMeta) return
+        container.appScope.launch {
+            succeeds { container.cloud.editRecordingIf(recordingId) { fresh -> fresh.withSelfSpeaker(key) } }
+        }
+    }
+
+    /** The same state over an edited meta, everything read from it again. */
+    private fun UiState.withMeta(meta: RecordingMeta): UiState = fromMeta(meta).copy(loading = loading)
+
+    // ── deleting ─────────────────────────────────────────────────────────────
+
+    /** Delete from the ⋯ menu: asked, under way, failed, or done (the screen leaves). */
+    data class DeleteState(
+        val confirming: Boolean = false,
+        val deleting: Boolean = false,
+        val failed: Boolean = false,
+        val deleted: Boolean = false,
+    )
+
+    private val _autoNamed = MutableStateFlow(false)
+
+    /**
+     * The filing pass named the recording while this page was open — the
+     * header types the name in. iOS `AutoNamedTitles`.
+     */
+    val autoNamed: StateFlow<Boolean> = _autoNamed.asStateFlow()
+
+    private val _delete = MutableStateFlow(DeleteState())
+    val delete: StateFlow<DeleteState> = _delete.asStateFlow()
+
+    /** Delete is offered on the user's own recordings, never an organization's. */
+    val canDelete: Boolean get() = orgId == null
+
+    fun askToDelete() = _delete.update { if (it.deleting) it else it.copy(confirming = true, failed = false) }
+
+    fun dismissDelete() = _delete.update { it.copy(confirming = false, failed = false) }
+
+    /**
+     * Delete it everywhere — the Library's row action, from the page. The
+     * sample leaves the library (it can be loaded again); a screenshot run
+     * writes nothing and simply leaves. A 404 counts as deleted.
+     */
+    fun confirmDelete() {
+        if (!canDelete || _delete.value.deleting) return
+        _delete.value = DeleteState(deleting = true)
+        viewModelScope.launch {
+            val gone = when {
+                DemoMode.isActive -> true
+                isSample -> succeeds { container.sample.remove() }
+                else -> try {
+                    container.cloud.deleteRecording(recordingId)
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    (e as? CloudException)?.isNotFound == true
+                }
+            }
+            if (gone && !isSample && !DemoMode.isActive) {
+                withContext(Dispatchers.IO) {
+                    container.localAudio.remove(recordingId)
+                    container.backfiller.forget(recordingId)
+                }
+                container.audioDownloads.refresh()
+            }
+            _delete.value = DeleteState(deleted = gone, failed = !gone)
+        }
+    }
+
+    private suspend fun succeeds(block: suspend () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        false
+    }
+
     /**
      * "Move to…" from the header's folder chip or the overflow menu: the
      * places the picker offers, where an org recording is filed, and how the
@@ -651,8 +806,10 @@ class RecordingDetailViewModel(
         FilingCardController(
             model = FilingSuggestionModel(
                 cloud = container.cloud,
-                // No pass: the meeting screen and the import run one, and
-                // persist it; this page presents what they left on the meta.
+                // Run only for a meeting the record screen just handed over
+                // ([endedMeeting]); opened any other way, this page presents
+                // what a pass left on the meta.
+                pass = container.filingPass,
                 onFiled = { container.gettingStarted.mark(GettingStartedStep.FILED) },
                 makeFolder = if (DemoMode.isActive) {
                     { name -> demoFolder(name) }
@@ -674,6 +831,18 @@ class RecordingDetailViewModel(
     } else {
         null
     }
+
+    /**
+     * The meeting that ended on the record screen and opened this page — End's
+     * result page, as on the desktop. Taken once, when the page is made, so a
+     * rotation does not ask again and the same recording opened later from the
+     * Library is an ordinary read. iOS `RecordingDetailView.endedMeeting`.
+     *
+     * For it the page runs the filing pass itself (keeping what the user named
+     * or filed while recording) and shows the card on top, with the
+     * `mic_recovery` prompt under it when the microphone kept dropping.
+     */
+    val endedMeeting: EndedMeeting? = EndedMeetings.take(recordingId)
 
     /** GuideBar hook: wash the filing card for 1.2 s. A no-op when there is no card. */
     fun washFilingCard() {
@@ -851,6 +1020,7 @@ class RecordingDetailViewModel(
             viewModelScope.launch { syncRetranscribe() }
             if (orgId == null) {
                 _filing.update { it.copy(folders = DemoMode.pickerFolders()) }
+                seedDemoEndedMeeting()
             } else {
                 viewModelScope.launch { loadOrgPlacement(orgId) }
             }
@@ -866,7 +1036,7 @@ class RecordingDetailViewModel(
                 UiState(loading = false, failure = classifyLoadFailure(e))
             }
             openPlayer()
-            presentFiling()
+            if (endedMeeting != null) considerEndedMeeting(endedMeeting) else presentFiling()
             openStudy()
             syncRetranscribe()
             decidePrompts()
@@ -933,6 +1103,8 @@ class RecordingDetailViewModel(
      */
     private suspend fun presentFiling() {
         val card = filingCard ?: return
+        // The ended meeting's pass owns the card on this visit.
+        if (endedMeeting != null && !isSample) return
         if (DemoMode.isActive && !isSample) return
         val meta = _state.value.meta ?: return
         val (offer, target) = pendingOffer(
@@ -941,7 +1113,60 @@ class RecordingDetailViewModel(
             folders = _filing.value.folders,
             sample = container.sampleFiling.takeIf { isSample },
         ) ?: return
-        card.model.present(offer, target)
+        if (card.model.present(offer, target)) card.nameNow(::noteAutoNamed)
+    }
+
+    private fun noteAutoNamed(named: Boolean) {
+        if (named) _autoNamed.value = true
+    }
+
+    /**
+     * The filing pass for the meeting the record screen just handed over, with
+     * the same rules the record screen used to apply: only a recording in the
+     * personal library with something said in it, and never asking again what
+     * the user named or filed while it recorded. iOS
+     * `FilingSuggestionModel.consider`.
+     */
+    private suspend fun considerEndedMeeting(meeting: EndedMeeting) {
+        val card = filingCard ?: return
+        val finished = meeting.finished
+        val spoken = FilingSuggestionModel.spoken(meeting.segments)
+        // Where it was saved: the folder picked on the record screen, else the
+        // default save location — an organization copy is not this page's to file.
+        val destination = finished.chosenDestination ?: runCatching { container.saveLocation.current() }
+            .getOrElse { error ->
+                if (error is CancellationException) throw error
+                SaveDestination.PERSONAL_ROOT
+            }
+        val skip = FilingSuggestionModel.skipReason(finished, destination, spoken, DemoMode.isActive)
+        if (card.model.claim(recordingId, skip)) {
+            card.model.run(recordingId, spoken, named = finished.namedByUser, filed = finished.filedByUser)
+            card.nameNow(::noteAutoNamed)
+        }
+    }
+
+    /**
+     * The screenshot demo's `settled` and `adjust`: the ended meeting's card,
+     * seeded straight into its model rather than through the pass, which would
+     * need the network the demo exists to avoid. Named on the record screen, so
+     * the card opens on that name with the folders to confirm.
+     */
+    private fun seedDemoEndedMeeting() {
+        val card = filingCard ?: return
+        val meeting = endedMeeting ?: return
+        // Just landed, so not filed yet: the row under the name offers the folder.
+        _state.update { state -> state.meta?.let { state.copy(meta = it.withFolderId(null)) } ?: state }
+        val suggestion = DemoMode.filingSuggestion()
+        card.model.seedDemo(
+            recordingId = recordingId,
+            suggestion = suggestion.answering(
+                named = meeting.finished.namedByUser,
+                filed = meeting.finished.filedByUser,
+            ) ?: suggestion,
+            currentTitle = _state.value.meta?.title.orEmpty(),
+            folders = DemoMode.pickerFolders(),
+        )
+        if (DemoMode.navigation.value?.scenario == DemoMode.MeetingScenario.ADJUST) card.openPicker()
     }
 
     /**
@@ -957,7 +1182,7 @@ class RecordingDetailViewModel(
         if (offer.folderAnswered && offer.currentFolderId != currentFolderId()) {
             shown = shown.withFolderId(offer.currentFolderId)
             offer.existingFolders.firstOrNull { it.id == offer.currentFolderId }?.let {
-                _lastFiling.value = FiledNote(it.name, renamed)
+                _lastFiling.value = FiledNote(it.name, renamed || _autoNamed.value)
             }
         }
         if (shown !== meta) _state.update { it.copy(meta = shown) }
@@ -1143,6 +1368,8 @@ class RecordingDetailViewModel(
     /** The move landed: the meta on screen follows, and filing into a folder ticks the checklist. */
     private fun showFiled(meta: RecordingMeta, folderId: String?) {
         _state.update { it.copy(meta = meta) }
+        // Filed through the picker: the suggestion under the name is spent.
+        filingCard?.retire()
         if (folderId == null) return
         _filing.value.folders.firstOrNull { it.id == folderId }?.let { _lastFiling.value = FiledNote(it.name, false) }
         container.gettingStarted.mark(GettingStartedStep.FILED)
@@ -1590,6 +1817,8 @@ class RecordingDetailViewModel(
                     text = text,
                     done = obj.bool("done") ?: false,
                     atMs = obj.number("atMs")?.toLong()?.coerceAtLeast(0L),
+                    owner = obj.text("owner")?.trim()?.takeIf { it.isNotEmpty() },
+                    ownerKey = obj.text("ownerKey"),
                 )
             }
 

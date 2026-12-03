@@ -129,7 +129,7 @@ class SampleFilingTest {
             runBlocking { RecordingDetailViewModel.pendingOffer(manifest.id, meta, folders, sample) },
         )
         assertTrue(model.present(fuller, target))
-        assertEquals(listOf(CUSTOMER, "Acme"), model.state.value.proposedFolders.map { it.name })
+        assertEquals("one folder on the phone: the best", listOf(CUSTOMER), model.state.value.proposedFolders.map { it.name })
     }
 
     @Test

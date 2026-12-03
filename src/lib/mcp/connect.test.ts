@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CLOUD_MCP_URL, DEFAULT_MCP_ENDPOINT, claudeCodeCommand, mcpClientConfigJson, mcpTarget } from "./connect";
+import { CLOUD_MCP_URL, DEFAULT_MCP_ENDPOINT, claudeCodeCommand, claudeConnectorUrl, mcpClientConfigJson, mcpTarget } from "./connect";
 import { hasSuccessfulCall } from "./activity";
 
 describe("MCP connect strings", () => {
@@ -41,5 +41,15 @@ describe("hasSuccessfulCall", () => {
     const call = { at: 1, tool: "list_recordings", kind: "read" as const, ok: false };
     expect(hasSuccessfulCall({ client: null, lastRequestAt: 1, recent: [call] })).toBe(false);
     expect(hasSuccessfulCall({ client: null, lastRequestAt: 1, recent: [call, { ...call, ok: true }] })).toBe(true);
+  });
+});
+
+describe("claudeConnectorUrl", () => {
+  it("opens claude.ai's add-connector form with Parley's name and the cloud server", () => {
+    const url = new URL(claudeConnectorUrl());
+    expect(url.origin + url.pathname).toBe("https://claude.ai/customize/connectors");
+    expect(url.searchParams.get("modal")).toBe("add-custom-connector");
+    expect(url.searchParams.get("connectorName")).toBe("Parley");
+    expect(url.searchParams.get("connectorUrl")).toBe("https://api.parley.tw/mcp");
   });
 });

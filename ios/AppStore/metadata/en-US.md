@@ -92,6 +92,26 @@ Account → Delete Account. The privacy policy has the full detail.
 
 Parley is Apache-2.0 licensed. Source: github.com/pathorsAI/parley
 
+## What's New — 1.44
+
+Folders, the recording screen, Settings and 後續行動 are reworked. Long-press a folder to give it a colour: blue, teal, green, yellow, purple or rose. A coloured folder shows a dot beside its name, and 資料夾 has 查看全部, a page with every folder as icons or a list. While you record, Parley is a full-screen mode with its own 錄音中 bar, and its 教練 tab shows the desktop's live suggestions: what to open with, a line to say when the other side finishes, and directions during a lull. Settings is four grouped cards, with 連接 AI inside it. 後續行動 items are small cards with the time at the right. Unnamed speakers are now called 說話者 1, 說話者 2 everywhere.
+
+## What's New — 1.43
+
+Filing suggestions, voice-typing cleanup and the microphone-check intro summary now get their prompt and output format from Parley Cloud, so results are steadier. The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
+
+## What's New — 1.42
+
+The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
+
+## What's New — 1.41
+
+The Library and the meeting screens now match the desktop app. The Library opens on an overview: your folders, recent recordings, and the meeting drafts you set up on your computer, with Start to record from a draft's name, folder and agenda. On the Record tab you can name the meeting and pick its folder before you start, and End opens that meeting's result page. The result page has Summary, Actions, Delivery and Replay: see your speaking pace, filler words and share of the talk, tap a speaker's name to rename them, and find action items grouped by owner. Settings can re-run onboarding.
+
+## What's New — 1.40
+
+Very long recordings now reach the cloud: meetings longer than about 9 hours upload in parts instead of staying stuck on the phone. Importing a file longer than 5 h 50 min asks first, then splits it into equal parts, each saved as its own recording. Locking the phone right after Stop no longer pauses the upload. Also fixes a crash some devices hit when starting a meeting.
+
 ## What's New — 1.39
 
 The first-run setup is redesigned to match the desktop app. The welcome demo shows recording, the transcript and folders on the phone app's own screens. In the microphone check, introduce yourself in one sentence: Parley adds your company and name to your dictionary, so later transcripts get them right.

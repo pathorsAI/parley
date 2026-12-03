@@ -20,6 +20,7 @@ import { useStudyPipeline } from "../../lib/analysis/studyPipeline";
 import { log } from "../../lib/log";
 import type { TranscriptSegment } from "../../lib/types";
 import { RegenAllSheet } from "../study/StudyGenerationChip";
+import { SpeakerNameInput } from "./SpeakerNameInput";
 
 interface ReplayTranscriptProps {
   segments: TranscriptSegment[];
@@ -62,6 +63,12 @@ interface ReplayTranscriptProps {
  */
 /** How long the guide bar's first-line pulse runs. */
 const FIRST_LINE_PULSE_MS = 2000;
+
+/** The find bar's "current/total" counter; 0/0 when nothing matches. */
+function matchCounter(matchIdx: number, total: number): string {
+  const current = total === 0 ? 0 : Math.min(matchIdx, total - 1) + 1;
+  return `${current}/${total}`;
+}
 
 export function ReplayTranscript({
   segments,
@@ -448,9 +455,7 @@ export function ReplayTranscript({
                     trimmedQuery && matchIds.length === 0 ? "text-destructive" : "text-muted-foreground"
                   )}
                 >
-                  {trimmedQuery
-                    ? `${matchIds.length === 0 ? 0 : Math.min(matchIdx, matchIds.length - 1) + 1}/${matchIds.length}`
-                    : ""}
+                  {trimmedQuery ? matchCounter(matchIdx, matchIds.length) : ""}
                 </span>
                 <FindIconButton
                   label={t("replay.searchPrev")}
@@ -701,44 +706,6 @@ function highlightMatches(text: string, query: string, current: boolean): ReactN
   if (parts.length === 0) return text;
   if (from < text.length) parts.push(text.slice(from));
   return parts;
-}
-
-/**
- * Inline editor for a speaker's name. Commits on Enter or blur, cancels on Escape.
- * Stops click/keydown from bubbling so editing never triggers a row seek.
- */
-function SpeakerNameInput({
-  defaultValue,
-  placeholder,
-  onCommit,
-  onCancel,
-}: Readonly<{
-  defaultValue: string;
-  placeholder: string;
-  onCommit: (name: string) => void;
-  onCancel: () => void;
-}>) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    ref.current?.select();
-  }, []);
-  return (
-    <input
-      ref={ref}
-      type="text"
-      defaultValue={defaultValue}
-      placeholder={placeholder}
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Enter") onCommit(e.currentTarget.value);
-        else if (e.key === "Escape") onCancel();
-      }}
-      onBlur={(e) => onCommit(e.currentTarget.value)}
-      className="mb-0.5 h-5 w-28 rounded-md border border-input bg-background px-1.5 text-[11px] focus:outline-none focus:ring-1 focus:ring-ring"
-    />
-  );
 }
 
 /** A find/replace query field: bordered like VS Code's, so the two rows read

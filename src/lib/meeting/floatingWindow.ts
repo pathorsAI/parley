@@ -9,7 +9,6 @@ import {
   glideRemainingMs,
   screenArea,
   type Frame,
-  type ScreenArea,
 } from "../window/frame";
 import { isOnControl, pressTitleBar } from "../window/press";
 
@@ -25,16 +24,17 @@ export const COMPACT_BELOW = { width: 360, height: 400 } as const;
 /** The mini window ("小窗"): one row — clock, tab icons, expand — over what
  *  the tab it shrank from shows. Its width is fixed; its height follows that. */
 export const MINI_WIDTH = 440;
-/** The mini window's height per tab: the coach's suggestions so far and the
- *  transcript's last lines are the same small list, the notes a small box. */
-export const MINI_HEIGHT = { coach: 176, transcript: 176, notes: 200 } as const;
+/** The mini window's height per tab: the suggestions so far and the
+ *  transcript's last lines are the same small list, the notes a small box,
+ *  the coach its answers over the ask box. */
+export const MINI_HEIGHT = { coach: 240, suggest: 176, transcript: 176, notes: 200 } as const;
 /** One line of the mini window's transcript and notes. */
 export const MINI_LINE = 22;
 /** The least the mini window may be dragged to per tab: every tab keeps one
  *  whole line under the row (row 48 + border 1 + 8px padding above and
  *  below). */
 const MINI_MIN = 48 + 1 + 16 + MINI_LINE;
-export const MINI_MIN_HEIGHT = { coach: MINI_MIN, transcript: MINI_MIN, notes: MINI_MIN } as const;
+export const MINI_MIN_HEIGHT = { coach: MINI_MIN + 36, suggest: MINI_MIN, transcript: MINI_MIN, notes: MINI_MIN } as const;
 /** Docking, like a magnet: a mini window brought this close to the screen's
  *  top edge — anywhere along it — snaps to the nearest of its three spots:
  *  the top-left corner, the middle (under the notch by the camera), or the
@@ -93,7 +93,6 @@ export function useMainWindowRepair(): void {
 }
 
 type Area = { x: number; y: number; width: number };
-type FullArea = ScreenArea;
 
 /** Gap a grown window keeps from the screen's edges. */
 const FIT_GAP = 8;
@@ -105,14 +104,14 @@ const FIT_GAP = 8;
  * the way a window grown near an edge (a mini window docked in the corner,
  * say) opens up without running off it.
  */
-export function fitToArea(frame: Frame, area: FullArea): Frame {
+export function fitToArea(frame: Frame, area: Frame): Frame {
   return clampToArea(frame, area, FIT_GAP, maxFullWidth(area.width));
 }
 
 /** Pure: the mini window's `frame` kept inside `area` — the same gap as a
  *  grown window, without the full window's width cap — so shrinking near an
  *  edge, or the mini window growing for its tab, never runs off screen. */
-export function fitMiniToArea(frame: Frame, area: ScreenArea): Frame {
+export function fitMiniToArea(frame: Frame, area: Frame): Frame {
   return clampToArea(frame, area, FIT_GAP);
 }
 
@@ -142,12 +141,10 @@ export function dockTarget(win: { x: number; y: number; width: number }, area: A
 
 /** Pure: the top-left corner of a window `width` wide docked at `spot`. */
 export function dockPosition(spot: DockSpot, area: Area, width: number): { x: number; y: number } {
-  const x =
-    spot === "left"
-      ? area.x + DOCK_GAP
-      : spot === "notch"
-        ? area.x + (area.width - width) / 2
-        : area.x + area.width - width - DOCK_GAP;
+  let x: number;
+  if (spot === "left") x = area.x + DOCK_GAP;
+  else if (spot === "notch") x = area.x + (area.width - width) / 2;
+  else x = area.x + area.width - width - DOCK_GAP;
   return { x: Math.round(x), y: Math.round(area.y + DOCK_GAP) };
 }
 
@@ -233,14 +230,17 @@ export async function minimizeMeetingWindow(): Promise<void> {
     let unlisten: (() => void) | null = null;
     unlisten = await win.onFocusChanged(({ payload: focused }) => {
       if (!focused) return;
-      void win.isMinimized().then((minimized) => {
-        if (minimized) return;
-        unlisten?.();
-        unlisten = null;
-        void refitMeetingWindow().catch((error: unknown) =>
-          log.warn("meeting: floating window refit failed", { error: String(error) }),
-        );
-      });
+      win
+        .isMinimized()
+        .then((minimized) => {
+          if (minimized) return;
+          unlisten?.();
+          unlisten = null;
+          void refitMeetingWindow().catch((error: unknown) =>
+            log.warn("meeting: floating window refit failed", { error: String(error) }),
+          );
+        })
+        .catch((error: unknown) => log.warn("meeting: minimized check failed", { error: String(error) }));
     });
     await win.minimize();
   } catch (error) {

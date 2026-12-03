@@ -1,8 +1,15 @@
 package com.pathors.parley.cloud
 
+import com.pathors.parley.kit.ActionOwners
 import com.pathors.parley.kit.FilingFolderSuggestion
 import com.pathors.parley.kit.FilingSuggestion
+import com.pathors.parley.kit.SpeakerLabel
+import com.pathors.parley.kit.SpeakerNames
 import com.pathors.parley.kit.TranscriptSegment
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.util.Locale
+import java.util.UUID
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -164,6 +171,40 @@ data class PushResponse(
 )
 
 /**
+ * `POST /recordings/{id}/audio/multipart` → `{ uploadId, partSize }`: an open
+ * multipart upload of the recording's audio, and the part size the server
+ * expects every part but the last to have.
+ */
+@Serializable
+data class AudioMultipartStart(
+    val uploadId: String,
+    val partSize: Long,
+)
+
+/**
+ * One uploaded part — what `PUT …/multipart/{uploadId}/{partNumber}` answers
+ * and what `…/complete` takes back, in a list, as `{ parts: [...] }`.
+ */
+@Serializable
+data class AudioPart(
+    val partNumber: Int,
+    val etag: String,
+)
+
+/** `POST …/multipart/{uploadId}/complete` → `{ ok, size }`. */
+@Serializable
+data class AudioMultipartComplete(
+    val ok: Boolean = false,
+    val size: Long? = null,
+)
+
+/** The `complete` request body. */
+@Serializable
+internal data class AudioMultipartParts(
+    val parts: List<AudioPart>,
+)
+
+/**
  * A folder, personal or an organization's — iOS `CloudFolder`, desktop
  * `CloudFolder` (`src/lib/cloud/types.ts`).
  *
@@ -179,6 +220,12 @@ data class CloudFolder(
     val orgId: String? = null,
     @Serializable(with = EpochMillisSerializer::class) val createdAt: Double? = null,
     @Serializable(with = EpochMillisSerializer::class) val updatedAt: Double? = null,
+    /**
+     * The user's own note about what goes in the folder — `"note": string |
+     * null`, absent on servers older than the field. The filing pass shows it
+     * to the model beside the name. Personal folders only.
+     */
+    val note: String? = null,
 )
 
 /** `GET /folders` and `GET /orgs/{orgId}/folders` → `{ folders: [...] }`. */
@@ -213,6 +260,102 @@ object OrgRole {
     const val OWNER = "owner"
     const val ADMIN = "admin"
     const val MEMBER = "member"
+}
+
+/**
+ * An invitation into an organization, as `GET /auth/organization/list-user-invitations`
+ * returns it (better-auth's organization plugin). Mirrors iOS `CloudInvitation`;
+ * the desktop's `CloudInvitation` in `src/lib/cloud/types.ts` is the same shape.
+ *
+ * Read by hand with [fromJson] rather than through a generated serializer,
+ * because `expiresAt` arrives as an ISO string from the server and is tolerated
+ * as epoch milliseconds too, as on the desktop and iOS.
+ */
+data class CloudInvitation(
+    val id: String,
+    val organizationId: String,
+    /**
+     * The org's display name. Present on `list-user-invitations`, which is the
+     * only list the phone reads.
+     */
+    val organizationName: String? = null,
+    /** [OrgRole.MEMBER] or [OrgRole.ADMIN], as the inviter chose. */
+    val role: String? = null,
+    /** [PENDING] while it can still be answered; `accepted`, `rejected`, `canceled` after. */
+    val status: String,
+    /**
+     * When it expires, in milliseconds since the epoch; null when the server
+     * sent none. Invitations expire 48 hours after they are sent or renewed.
+     */
+    val expiresAtMs: Double? = null,
+) {
+    /**
+     * Whether this can still be accepted: pending and not past its expiry. An
+     * expired invitation is refused by the server, so it is not offered.
+     */
+    fun isLive(now: Instant = Instant.now()): Boolean {
+        if (status != PENDING) return false
+        val expires = expiresAtMs ?: return true
+        return expires > now.toEpochMilli().toDouble()
+    }
+
+    companion object {
+        const val PENDING = "pending"
+
+        /**
+         * One invitation from the server's JSON, or null when a required field
+         * (`id`, `organizationId`, `status`) is missing — a malformed row is
+         * dropped rather than failing the whole list.
+         */
+        fun fromJson(obj: JsonObject): CloudInvitation? {
+            val id = obj.stringOrNull("id") ?: return null
+            val organizationId = obj.stringOrNull("organizationId") ?: return null
+            val status = obj.stringOrNull("status") ?: return null
+            val expiresAtMs = obj.numberOrNull("expiresAt")
+                ?: obj.stringOrNull("expiresAt")?.let { parseIsoMs(it) }
+            return CloudInvitation(
+                id = id,
+                organizationId = organizationId,
+                organizationName = obj.stringOrNull("organizationName"),
+                role = obj.stringOrNull("role"),
+                status = status,
+                expiresAtMs = expiresAtMs,
+            )
+        }
+
+        /** An ISO-8601 instant (`Z` or an offset, fractional seconds optional) as epoch ms. */
+        private fun parseIsoMs(text: String): Double? =
+            runCatching { OffsetDateTime.parse(text).toInstant() }
+                .recoverCatching { Instant.parse(text) }
+                .getOrNull()
+                ?.toEpochMilli()
+                ?.toDouble()
+    }
+}
+
+/**
+ * The URL slug better-auth requires when an organization is created. Same rule
+ * as the desktop's `toSlug` in `src/lib/cloud/orgs.ts` and iOS `OrgSlug`:
+ * lower-case ASCII words joined by hyphens, at most 32 characters, then a short
+ * random suffix so two orgs with the same name never collide. A name with no
+ * ASCII letters or digits (a Chinese company name, say) falls back to `org`.
+ */
+object OrgSlug {
+    private const val MAX_BASE_LENGTH = 32
+    private const val SUFFIX_LENGTH = 6
+    private val NON_ALPHANUMERIC = Regex("[^a-z0-9]+")
+
+    fun make(name: String, suffix: String = randomSuffix()): String {
+        val base = name.lowercase(Locale.ROOT)
+            .split(NON_ALPHANUMERIC)
+            .filter { it.isNotEmpty() }
+            .joinToString("-")
+            .take(MAX_BASE_LENGTH)
+        return "${base.ifEmpty { "org" }}-$suffix"
+    }
+
+    fun randomSuffix(): String =
+        UUID.randomUUID().toString().lowercase(Locale.ROOT).take(SUFFIX_LENGTH)
 }
 
 /** `POST /stt/batch` → `{ id }`, the hosted transcription job to poll. */
@@ -330,6 +473,94 @@ class RecordingMeta(val raw: JsonObject) {
      */
     fun speakerName(segment: TranscriptSegmentDto): String? =
         speakerNames[speakerKey(segment)]?.takeIf { it.isNotEmpty() }
+
+    /** Speaker key → names the speaker had before a rename, most recent last (`speakerAliases`). */
+    val speakerAliases: Map<String, List<String>>
+        get() = (raw[SPEAKER_ALIASES] as? JsonObject)
+            ?.mapNotNull { (key, value) ->
+                val names = (value as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+                    ?: return@mapNotNull null
+                key to names
+            }
+            ?.toMap()
+            .orEmpty()
+
+    /** The speaker the user marked as themselves (`HistoryEntry.selfSpeaker`), or null. */
+    val selfSpeaker: String? get() = raw.stringOrNull(SELF_SPEAKER)?.takeIf { it.isNotEmpty() }
+
+    /** The transcript in ParleyKit's shape, for the pure rules (owners, delivery stats). */
+    val kitSegments: List<TranscriptSegment> get() = segments.map { it.toKitSegment() }
+
+    /** The speakers as [ActionOwners] reads them, labelled with [strings]. */
+    fun ownerSpeakers(strings: SpeakerLabel.Strings): ActionOwners.Speakers =
+        ActionOwners.Speakers(kitSegments, speakerNames, speakerAliases, selfSpeaker, strings)
+
+    /**
+     * A copy with each action item tied to its speaker (`ownerKey`) while the
+     * owner the model wrote still matches a speaker's name — the desktop's
+     * `withOwnerKeys`, iOS `stampActionOwnerKeys`. Run before a rename: once
+     * the speaker is renamed, an owner written as their old label no longer
+     * matches anyone. Items already keyed, or naming nobody who spoke, are left
+     * as they are. Returns this same instance when nothing was stamped.
+     */
+    fun withActionOwnerKeys(strings: SpeakerLabel.Strings): RecordingMeta {
+        val items = raw[ACTION_ITEMS] as? JsonArray ?: return this
+        val speakers = ownerSpeakers(strings)
+        val lines = ActionOwners.firstLines(speakers.segments)
+        var changed = false
+        val stamped = JsonArray(
+            items.map { element ->
+                val obj = element as? JsonObject ?: return@map element
+                if (!obj.stringOrNull("ownerKey").isNullOrEmpty()) return@map element
+                val owner = obj.stringOrNull("owner")?.trim()?.takeIf { it.isNotEmpty() } ?: return@map element
+                val key = ActionOwners.ownerSpeakerKey(ActionOwners.Owner(owner, null), lines, speakers)
+                    ?: return@map element
+                changed = true
+                JsonObject(obj + ("ownerKey" to JsonPrimitive(key)))
+            },
+        )
+        return if (changed) replacing(ACTION_ITEMS, stamped) else this
+    }
+
+    /**
+     * A copy with the speaker [key] named [name] — the desktop's
+     * `setSpeakerName`, iOS `RecordingMeta.setSpeakerName`: the name is
+     * trimmed, an empty one goes back to the default label, the name it
+     * replaces is kept in `speakerAliases`, and the action items are tied to
+     * their speakers first so 後續行動 follows the new name. Null when the name
+     * is the one the speaker already has.
+     */
+    fun withSpeakerName(key: String, name: String, strings: SpeakerLabel.Strings): RecordingMeta? {
+        val now = name.trim()
+        val previous = speakerNames[key]
+        if ((previous ?: "") == now) return null
+        val base = withActionOwnerKeys(strings)
+        val names = LinkedHashMap(base.speakerNames).apply { if (now.isEmpty()) remove(key) else put(key, now) }
+        val aliases = LinkedHashMap(base.speakerAliases)
+        val next = SpeakerNames.nextAliases(aliases[key], previous, now)
+        if (next.isEmpty()) aliases.remove(key) else aliases[key] = next
+        return base.replacingAll(
+            SPEAKER_NAMES to buildJsonObject { names.forEach { (k, v) -> put(k, v) } },
+            SPEAKER_ALIASES to buildJsonObject {
+                aliases.forEach { (k, v) -> putJsonArray(k) { v.forEach { add(JsonPrimitive(it)) } } }
+            },
+        )
+    }
+
+    /**
+     * A copy with [key] marked as the user (null clears the mark) — the
+     * desktop's `markSelfSpeaker`, iOS `markSelf`: when the mark changes, the
+     * tone read goes too, because it judged whoever was the user before. Null
+     * when the mark is already that.
+     */
+    fun withSelfSpeaker(key: String?): RecordingMeta? {
+        if (selfSpeaker == key) return null
+        return replacingAll(
+            SELF_SPEAKER to (key?.let(::JsonPrimitive) ?: JsonNull),
+            DELIVERY_ASSESSMENT to JsonNull,
+        )
+    }
 
     /**
      * What the meeting is about, in the user's words (`HistoryEntry.meetingContext`,
@@ -593,6 +824,9 @@ class RecordingMeta(val raw: JsonObject) {
         private const val BRIEF_FAILED = "briefFailed"
         private const val MEETING_KIND = "meetingKind"
         private const val DELIVERY_ASSESSMENT = "deliveryAssessment"
+        private const val SPEAKER_NAMES = "speakerNames"
+        private const val SPEAKER_ALIASES = "speakerAliases"
+        private const val SELF_SPEAKER = "selfSpeaker"
 
         /**
          * The `segments` array as every Parley client writes it.
@@ -636,6 +870,17 @@ fun TranscriptSegment.toDto(): TranscriptSegmentDto = TranscriptSegmentDto(
 )
 
 fun List<TranscriptSegment>.toDtos(): List<TranscriptSegmentDto> = map { it.toDto() }
+
+/** The other way: a stored segment in ParleyKit's shape. */
+fun TranscriptSegmentDto.toKitSegment(): TranscriptSegment = TranscriptSegment(
+    id = id,
+    source = source,
+    speaker = speaker,
+    text = text,
+    isFinal = isFinal,
+    startMs = startMs,
+    endMs = endMs,
+)
 
 // ── JsonObject readers ────────────────────────────────────────────────────────
 // Tolerant on purpose: a field the desktop wrote with an unexpected type must

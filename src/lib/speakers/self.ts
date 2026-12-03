@@ -131,7 +131,7 @@ export function resolveSelf(
   spans: readonly MicSpan[] | undefined,
   voice: string | null = null,
 ): SelfSpeaker | null {
-  if (memo && memo.segments === segments && memo.marked === marked && memo.spans === spans && memo.voice === voice) {
+  if (memo?.segments === segments && memo.marked === marked && memo.spans === spans && memo.voice === voice) {
     return memo.result;
   }
   const result = resolve(segments, marked, spans, voice);

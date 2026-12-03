@@ -3,23 +3,21 @@ package com.pathors.parley.kit
 import java.util.Locale
 
 /**
- * The study stages' prompts, assembled exactly as the desktop assembles them
- * (`src/lib/ai/meetingKind.ts`, `timeline.ts`, `actionItems.ts`, `report.ts`,
- * `delivery.ts`) out of the same text — `shared/prompts/study.json`, through
- * the generated [StudyPrompts]. Nothing prompt-shaped is written here: this
- * file only knows the ORDER the pieces go in, and that order is checked
+ * The study stages' user messages, assembled exactly as the desktop assembles
+ * them (`src/lib/ai/meetingKind.ts`, `timeline.ts`, `actionItems.ts`,
+ * `report.ts`, `delivery.ts`) out of the same text — `shared/prompts/study.json`,
+ * through the generated [StudyPrompts]. Nothing prompt-shaped is written here:
+ * this file only knows the ORDER the pieces go in, and that order is checked
  * against what the desktop really builds (`shared/prompts/study.golden.json`,
  * `StudyPromptsGoldenTest`).
+ *
+ * The system prompts are not here at all: Parley Cloud's task endpoint builds
+ * them (and the output schema) itself from the stage's [AiTask] — the lens,
+ * the mode, the UI language — so the phone sends only the user message.
  *
  * The phone has no "about me" profile, so the desktop's `profileContext` is
  * always empty here, and it only ever analyses a finished recording, so only
  * the replay / post-call variants exist.
- *
- * Each `…System` function is the desktop's system prompt verbatim. The request
- * the phone sends appends one more block ([phoneSchema]): the desktop gets the
- * JSON shape from its schema-constrained request, the phone asks for it in
- * words (see [FilingSuggester.systemPrompt] for why it sends no
- * `response_format`).
  */
 object StudyPromptBuilder {
 
@@ -31,21 +29,6 @@ object StudyPromptBuilder {
             val key = match.groupValues[1]
             requireNotNull(vars[key]) { "no value for {{$key}}" }
         }
-
-    /** The desktop's `outputLanguageInstruction`: prose in the app's UI language. */
-    fun outputLanguage(language: FilingLanguage): String = fill(
-        StudyPrompts.OUTPUT_LANGUAGE_TEMPLATE,
-        mapOf(
-            "language" to if (language == FilingLanguage.ZH_TW) {
-                StudyPrompts.OUTPUT_LANGUAGE_NAME_ZH_TW
-            } else {
-                StudyPrompts.OUTPUT_LANGUAGE_NAME_EN
-            },
-        ),
-    )
-
-    /** "Here is the JSON shape" — the one block the phone adds to a desktop system prompt. */
-    fun phoneSchema(shape: String): String = StudyPrompts.SCHEMA_PREFIX + shape
 
     // ── shared inputs ────────────────────────────────────────────────────────
 
@@ -84,34 +67,10 @@ object StudyPromptBuilder {
 
     // ── meeting kind ─────────────────────────────────────────────────────────
 
-    fun meetingKindSystem(): String = StudyPrompts.MEETING_KIND_SYSTEM + StudyPrompts.JSON_MODE_INSTRUCTION
-
     fun meetingKindPrompt(meetingBrief: String, transcript: String): String =
         contextBlock(meetingBrief) + StudyPrompts.MEETING_KIND_TRANSCRIPT_HEADER + "\n" + transcript
 
     // ── findings (the timeline) ──────────────────────────────────────────────
-
-    /** The desktop's `buildSystem(lens, "replay")` plus the JSON and language instructions. */
-    fun timelineSystem(lens: AnalysisLens, language: FilingLanguage): String {
-        val key = lens.wire
-        val body = fill(
-            StudyPrompts.TIMELINE_SYSTEM_TEMPLATE,
-            mapOf(
-                "intro" to fill(
-                    StudyPrompts.TIMELINE_INTRO.getValue(key),
-                    mapOf("tense" to StudyPrompts.TIMELINE_TENSE_REPLAY),
-                ),
-                "selectionRule" to StudyPrompts.TIMELINE_SELECTION_RULE.getValue(key),
-                "fieldGuide" to StudyPrompts.TIMELINE_FIELD_GUIDE.getValue(key),
-                "severityRule" to StudyPrompts.TIMELINE_SEVERITY_RULE.getValue(key),
-                "resolvedFields" to if (lens.hasResolution) StudyPrompts.TIMELINE_RESOLVED_FIELDS else "",
-                "interpretation" to StudyPrompts.TIMELINE_INTERPRETATION.getValue(key),
-                "resolvedBlock" to if (lens.hasResolution) StudyPrompts.TIMELINE_RESOLVED_BLOCK else "",
-                "modeBlock" to StudyPrompts.TIMELINE_MODE_REPLAY.getValue(key),
-            ),
-        )
-        return body + StudyPrompts.JSON_MODE_INSTRUCTION + outputLanguage(language)
-    }
 
     fun timelinePrompt(meetingBrief: String, evals: List<EvalDef>, transcript: String): String {
         val list = if (evals.isEmpty()) {
@@ -127,21 +86,6 @@ object StudyPromptBuilder {
     }
 
     // ── action items ─────────────────────────────────────────────────────────
-
-    fun actionItemsSystem(lens: AnalysisLens, language: FilingLanguage): String {
-        val body = fill(
-            StudyPrompts.ACTION_ITEMS_SYSTEM_TEMPLATE,
-            mapOf(
-                "intro" to StudyPrompts.ACTION_ITEMS_INTRO.getValue(lens.wire),
-                "flavour" to if (lens == AnalysisLens.DECISION) {
-                    StudyPrompts.ACTION_ITEMS_FLAVOUR_DECISION
-                } else {
-                    StudyPrompts.ACTION_ITEMS_FLAVOUR_DEFAULT
-                },
-            ),
-        )
-        return body + StudyPrompts.JSON_MODE_INSTRUCTION + outputLanguage(language)
-    }
 
     fun actionItemsPrompt(meetingBrief: String, findings: List<TimelineEvent>, transcript: String): String {
         val list = if (findings.isEmpty()) {
@@ -165,16 +109,6 @@ object StudyPromptBuilder {
     }
 
     // ── brief ────────────────────────────────────────────────────────────────
-
-    /** The brief is markdown, not JSON: no JSON instruction and no schema. */
-    fun briefSystem(lens: AnalysisLens, language: FilingLanguage): String =
-        fill(
-            StudyPrompts.BRIEF_SYSTEM_TEMPLATE,
-            mapOf(
-                "intro" to StudyPrompts.BRIEF_INTRO.getValue(lens.wire),
-                "sections" to StudyPrompts.BRIEF_SECTIONS.getValue(lens.wire),
-            ),
-        ) + outputLanguage(language)
 
     /**
      * The brief's user message: the context, the evaluation rubric, the action
@@ -200,10 +134,6 @@ object StudyPromptBuilder {
     }
 
     // ── delivery ─────────────────────────────────────────────────────────────
-
-    fun deliverySystem(language: FilingLanguage): String =
-        fill(StudyPrompts.DELIVERY_SYSTEM_TEMPLATE, mapOf("setting" to StudyPrompts.DELIVERY_SETTING_POST)) +
-            StudyPrompts.JSON_MODE_INSTRUCTION + outputLanguage(language)
 
     /**
      * The delivery pass's user message. [measuredRateHz] is the desktop's
@@ -235,23 +165,6 @@ object StudyPromptBuilder {
         val ctx = (if (mc.isNotEmpty()) StudyPrompts.MEETING_CONTEXT_PREFIX + mc + "\n\n" else "") + rate + watchlist
         return ctx + StudyPrompts.DELIVERY_TRANSCRIPT_LABEL_POST + ":\n" + transcript
     }
-
-    // ── requests ─────────────────────────────────────────────────────────────
-
-    /**
-     * One request on the hosted endpoint. No temperature and no `max_tokens`:
-     * the desktop sends neither for these stages (the provider default, and
-     * the cloud's own output cap), and the phone asks the same question.
-     */
-    fun request(model: String, system: String, user: String): CloudChat.Request = CloudChat.Request(
-        model = model,
-        temperature = null,
-        maxTokens = null,
-        messages = listOf(
-            CloudChat.Message(role = "system", content = system),
-            CloudChat.Message(role = "user", content = user),
-        ),
-    )
 
     private const val SECONDS_PER_MINUTE = 60
 }

@@ -14,14 +14,15 @@
 import { z } from "zod";
 import { generateObjectResilient } from "../ai/generate";
 import { JSON_MODE_INSTRUCTION } from "../ai/provider";
-import { outputLanguageInstruction } from "../ai/profile";
+import { outputLanguageFor } from "../ai/profile";
+import { aiTask, taskLanguage } from "../ai/tasks/catalog";
 import { recordLlmUsage } from "../usage/log";
 import { isProviderReady } from "../ai/settings";
-import { describeAiError } from "../ai/errors";
+import { describeAiError, hostedLlmErrorCode } from "../ai/errors";
 import { log } from "../log";
 import * as ipc from "../ipc/commands";
 import type { MemoryFile } from "../ipc/commands";
-import type { Settings } from "../types";
+import type { AppLanguage, Settings } from "../types";
 // Type-only: micCheck imports this module, so its addTerms comes in as a
 // dependency (see refreshAiMemory) rather than as a runtime import.
 import type { AddedTerm } from "./micCheck";
@@ -63,6 +64,11 @@ export interface BackgroundDraft {
   background: string[];
   /** Company, people and product names, for the dictionary. */
   terms: string[];
+}
+
+/** The whole system prompt a memory import sends, for the user's language. */
+export function draftBackgroundSystem(language: AppLanguage): string {
+  return system(BACKGROUND_TEMPLATE[language]) + JSON_MODE_INSTRUCTION + outputLanguageFor(language);
 }
 
 function system(labels: readonly string[]): string {
@@ -138,9 +144,9 @@ export async function draftBackground(opts: {
   const { object, usage } = await generateObjectResilient({
     settings,
     workload: "realtime",
-    feature: "meeting",
+    task: aiTask("draft_background", { language: taskLanguage(settings) }),
     schema: backgroundDraftSchema,
-    system: system(labels) + JSON_MODE_INSTRUCTION + outputLanguageInstruction(settings),
+    system: draftBackgroundSystem(taskLanguage(settings)),
     prompt: `CURRENT:\n${redactSecrets(current.trim()) || "(empty)"}\n\nNOTES:\n${body}`,
     signal,
   });
@@ -243,7 +249,7 @@ export function appendBackground(
   const have = new Set(cleanLines(backgroundLines(background)));
   const fresh = cleanLines(add).filter((l) => !have.has(l));
   if (fresh.length === 0) return { text: background, added: 0, lines: [] };
-  const base = background.replace(/\s+$/u, "");
+  const base = background.trimEnd();
   return { text: (base ? `${base}\n` : "") + fresh.join("\n"), added: fresh.length, lines: fresh };
 }
 
@@ -258,14 +264,14 @@ export function removeBackgroundLines(background: string, lines: readonly string
       return !line || !drop.has(line);
     })
     .join("\n")
-    .replace(/\s+$/u, "");
+    .trimEnd();
 }
 
 // ── 語境庫's 重新讀取 ───────────────────────────────────────────────────────
 
 /** Why memory that WAS found couldn't be written in: no AI provider set up,
  *  or the call failed (the error, described for the user). */
-export type MemoryNotCondensed = "needLlm" | { failed: string };
+export type MemoryNotCondensed = "needLlm" | "regionBlocked" | { failed: string };
 
 /** What one {@link refreshAiMemory} run ended in. */
 export type AiMemoryOutcome =
@@ -329,7 +335,10 @@ export async function refreshAiMemory(deps: AiMemoryDeps): Promise<AiMemoryOutco
     return { kind: "condensed", empty: false, added };
   } catch (e) {
     log.warn("memory: writing the background from memory failed", { error: String(e) });
-    return { kind: "notCondensed", why: { failed: describeAiError(e) }, excerpt: false };
+    const why = hostedLlmErrorCode(e, settings.llmProviders.realtime) === "region"
+      ? "regionBlocked"
+      : { failed: describeAiError(e) };
+    return { kind: "notCondensed", why, excerpt: false };
   }
 }
 

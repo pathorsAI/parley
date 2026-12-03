@@ -99,6 +99,31 @@ class FolderManagementTest {
         assertEquals(NEW_NAME, LibraryRules.folderNameToCommit(NEW_NAME, current = ACME_NAME))
     }
 
+    // ── the note a dialog sends ─────────────────────────────────────────────
+
+    @Test
+    fun `a note is sent only when it changed, and an emptied one clears`() {
+        assertNull(LibraryRules.folderNoteToCommit("  看影集練英文 ", current = "看影集練英文"))
+        assertNull(LibraryRules.folderNoteToCommit("   ", current = null))
+        assertEquals("看影集練英文", LibraryRules.folderNoteToCommit(" 看影集練英文\n", current = null))
+        assertEquals("", LibraryRules.folderNoteToCommit("  ", current = "old"))
+    }
+
+    @Test
+    fun `a note draft is capped at the server's length in code points`() {
+        assertEquals("n".repeat(200), LibraryRules.clipFolderNoteDraft("n".repeat(250)))
+        assertEquals("😀".repeat(200), LibraryRules.clipFolderNoteDraft("😀".repeat(201)))
+        assertEquals("short", LibraryRules.clipFolderNoteDraft("short"))
+    }
+
+    @Test
+    fun `a note change touches that folder's note only`() {
+        val noted = HomeViewModel.withFolderNote(state, ACME, "Customer renewals")
+        assertEquals(listOf("Customer renewals", null), noted.folders.map { it.note })
+        assertEquals(state.folders.map { it.name }, noted.folders.map { it.name })
+        assertEquals(listOf(null, null), HomeViewModel.withFolderNote(noted, ACME, null).folders.map { it.note })
+    }
+
     // ── failures ────────────────────────────────────────────────────────────
 
     @Test

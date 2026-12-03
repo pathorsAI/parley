@@ -9,6 +9,12 @@
 import type { TranscriptSegment } from "../types";
 import { containment, SAID_IT_THRESHOLD } from "./suggestMatch";
 
+/** Live suggestions run for this meeting: it came from a draft (the draft is
+ *  what they suggest from) and its switch is on. */
+export function liveSuggestOn(s: Readonly<{ meetingDraftId: string | null; meetingLiveSuggest: boolean }>): boolean {
+  return s.meetingDraftId != null && s.meetingLiveSuggest;
+}
+
 export type SuggestMode = "turn" | "lull";
 export type SuggestKind = "question" | "branch" | "topic" | "generated";
 

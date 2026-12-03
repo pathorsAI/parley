@@ -46,9 +46,9 @@ final class SpeakerLetterTests: XCTestCase {
         }
     }
 
-    /// The one thing the app actually renders: a `mix` segment with no assigned
-    /// name comes back as the letter form, and an undecided one as the ellipsis.
-    func testSpeakerLabelUsesLetters() {
+    /// A `mix` segment with no assigned name comes back numbered, and an
+    /// undecided one as the ellipsis.
+    func testSpeakerLabelUsesTheDesktopsNumbers() {
         func label(speaker: Int, names: [String: String] = [:]) -> String {
             RecordingMeta.speakerLabel(
                 for: TranscriptSegment(
@@ -57,10 +57,11 @@ final class SpeakerLetterTests: XCTestCase {
                 names: names)
         }
 
-        XCTAssertTrue(label(speaker: 1).hasSuffix("A"), label(speaker: 1))
-        XCTAssertTrue(label(speaker: 2).hasSuffix("B"), label(speaker: 2))
+        // 說話者 N / Speaker N, as the desktop labels the same recording (#809).
+        XCTAssertTrue(label(speaker: 1).hasSuffix(" 1"), label(speaker: 1))
+        XCTAssertTrue(label(speaker: 2).hasSuffix(" 2"), label(speaker: 2))
         XCTAssertEqual(label(speaker: 0), "…")
-        // A name always wins over the letter.
+        // A name always wins over the default.
         XCTAssertEqual(label(speaker: 1, names: ["mix-1": "Anna"]), "Anna")
     }
 }

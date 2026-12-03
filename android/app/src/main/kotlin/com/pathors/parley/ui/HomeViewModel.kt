@@ -1,5 +1,6 @@
 package com.pathors.parley.ui
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -15,9 +16,11 @@ import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.feedback.FeedbackTrigger
 import com.pathors.parley.feedback.ProblemSignals
 import com.pathors.parley.feedback.RecordingContext
+import com.pathors.parley.kit.CloudMeetingDraft
 import com.pathors.parley.kit.GettingStartedState
 import com.pathors.parley.kit.GettingStartedStep
 import com.pathors.parley.kit.LapMotion
+import com.pathors.parley.kit.MeetingDraftSchedule
 import com.pathors.parley.kit.SampleManifest
 import com.pathors.parley.kit.TranscriptSearch
 import com.pathors.parley.library.FolderDirectory
@@ -170,6 +173,13 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
          * diagnostics?" is showing. See [considerSyncPrompts].
          */
         val syncPrompts: Set<String> = emptySet(),
+        /**
+         * The account's meeting drafts, read-only (#774). Personal only: the
+         * cloud keeps drafts per account, not per organization, so an
+         * organization's scope has none. Empty when they could not be loaded —
+         * a draft list that failed is not worth an error over the library.
+         */
+        val drafts: List<CloudMeetingDraft> = emptyList(),
     ) {
         val isPersonal: Boolean get() = scopeOrgId == null
 
@@ -283,84 +293,126 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         // passing through the downloader, so the rows re-read it on every load.
         viewModelScope.launch { container.audioDownloads.refresh() }
         if (DemoMode.isActive) {
-            // Fixtures, not the cloud — and deliberately not the pending queue
-            // either: demo mode never reads or writes a real user's disk state.
-            val orgs = DemoMode.orgs()
-            val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
-            val folders = demoFoldersFor(scope)
-            _state.update {
-                it.copy(
-                    loading = false,
-                    recordings = demoRecordingsFor(scope),
-                    pending = emptyList(),
-                    error = null,
-                    scopeOrgId = scope,
-                    orgs = orgs,
-                    folders = folders,
-                    folderFilter = LibraryFolders.reconcile(it.folderFilter, folders),
-                    personalLoaded = true,
-                )
-            }
+            refreshDemo()
             return
         }
-        loadJob = viewModelScope.launch {
-            _state.update { it.copy(loading = true) }
-            val pending = withContext(Dispatchers.IO) { container.uploadQueue.list() }
-            val orgs = runCatchingCancellable { container.cloud.myOrgs() }.getOrNull()
-            val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
-            val previous = _state.value
-            val keptFolders = if (previous.scopeOrgId == scope) previous.folders else emptyList()
-            val result = runCatchingCancellable {
-                coroutineScope {
-                    val recordings = async { recordingsFor(scope) }
-                    val folders = async { runCatchingCancellable { foldersFor(scope) }.getOrNull() }
-                    recordings.await() to folders.await()
-                }
-            }
-            _state.update { current ->
-                val base = current.copy(
-                    loading = false,
-                    pending = pending,
-                    orgs = orgs ?: current.orgs,
-                    scopeOrgId = scope,
-                )
-                result.fold(
-                    onSuccess = { (recordings, folders) ->
-                        val live = folders ?: keptFolders
-                        base.copy(
-                            recordings = recordings,
-                            folders = live,
-                            folderFilter = LibraryFolders.reconcile(current.folderFilter, live),
-                            error = null,
-                            personalLoaded = current.personalLoaded || scope == null,
-                        )
-                    },
-                    onFailure = { error ->
-                        base.copy(
-                            // A scope that failed to load must not keep showing
-                            // the rows of the scope it replaced.
-                            recordings = if (previous.scopeOrgId == scope) {
-                                current.recordings
-                            } else {
-                                emptyList()
-                            },
-                            folders = keptFolders,
-                            error = classify(error, orgScope = scope != null),
-                        )
-                    },
-                )
-            }
-            // The checklist's second existing-user check, once per install:
-            // a personal library that arrives full of recordings nobody on
-            // this phone made.
-            if (scope == null) {
-                result.getOrNull()?.let { (recordings, _) ->
-                    container.gettingStarted.noteLibraryLoaded(recordings.size)
-                }
-            }
-            considerSyncPrompts(pending)
+        loadJob = viewModelScope.launch { load() }
+    }
+
+    /**
+     * Demo mode's [refresh]: fixtures, not the cloud — and deliberately not the
+     * pending queue either: demo mode never reads or writes a real user's disk
+     * state.
+     */
+    private fun refreshDemo() {
+        val orgs = DemoMode.orgs()
+        val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
+        val folders = demoFoldersFor(scope)
+        _state.update {
+            it.copy(
+                loading = false,
+                recordings = demoRecordingsFor(scope),
+                pending = emptyList(),
+                error = null,
+                scopeOrgId = scope,
+                orgs = orgs,
+                folders = folders,
+                folderFilter = LibraryFolders.reconcile(it.folderFilter, folders),
+                personalLoaded = true,
+                drafts = if (scope == null) DemoMode.drafts() else emptyList(),
+            )
         }
     }
+
+    /** One scope's recordings, folders (null: didn't load) and drafts (null: didn't load). */
+    private data class ScopeLoad(
+        val recordings: List<RecordingSummary>,
+        val folders: List<CloudFolder>?,
+        val drafts: List<CloudMeetingDraft>?,
+    )
+
+    /** The cloud half of [refresh]. */
+    private suspend fun load() {
+        _state.update { it.copy(loading = true) }
+        val pending = withContext(Dispatchers.IO) { container.uploadQueue.list() }
+        val orgs = runCatchingCancellable { container.cloud.myOrgs() }.getOrNull()
+        val scope = LibraryFolders.resolveScope(_state.value.scopeOrgId, orgs)
+        val previous = _state.value
+        val result = runCatchingCancellable {
+            coroutineScope {
+                val recordings = async { recordingsFor(scope) }
+                val folders = async { runCatchingCancellable { foldersFor(scope) }.getOrNull() }
+                val drafts = async { draftsFor(scope) }
+                ScopeLoad(recordings.await(), folders.await(), drafts.await())
+            }
+        }
+        _state.update { current ->
+            val base = current.copy(
+                loading = false,
+                pending = pending,
+                orgs = orgs ?: current.orgs,
+                scopeOrgId = scope,
+            )
+            val sameScope = previous.scopeOrgId == scope
+            val keptFolders = if (sameScope) previous.folders else emptyList()
+            result.fold(
+                onSuccess = { loaded -> withLoaded(base, current, loaded, keptFolders, sameScope) },
+                onFailure = { error -> withLoadFailure(base, current, error, keptFolders, sameScope) },
+            )
+        }
+        // The checklist's second existing-user check, once per install:
+        // a personal library that arrives full of recordings nobody on
+        // this phone made.
+        if (scope == null) {
+            result.getOrNull()?.let { loaded ->
+                container.gettingStarted.noteLibraryLoaded(loaded.recordings.size)
+            }
+        }
+        considerSyncPrompts(pending)
+    }
+
+    /**
+     * [base] with a scope that loaded. [sameScope]: the scope is the one that
+     * was showing, so what didn't load this time keeps what was shown.
+     */
+    private fun withLoaded(
+        base: UiState,
+        current: UiState,
+        loaded: ScopeLoad,
+        keptFolders: List<CloudFolder>,
+        sameScope: Boolean,
+    ): UiState {
+        val live = loaded.folders ?: keptFolders
+        val scope = base.scopeOrgId
+        return base.copy(
+            recordings = loaded.recordings,
+            // Drafts that didn't load this time keep what was
+            // shown, as a failed load does (below): a blip must
+            // not empty both draft sections or close a draft's
+            // page.
+            drafts = loaded.drafts ?: if (sameScope) current.drafts else emptyList(),
+            folders = live,
+            folderFilter = LibraryFolders.reconcile(current.folderFilter, live),
+            error = null,
+            personalLoaded = current.personalLoaded || scope == null,
+        )
+    }
+
+    /** [base] with a scope that failed to load; see [withLoaded] for [sameScope]. */
+    private fun withLoadFailure(
+        base: UiState,
+        current: UiState,
+        error: Throwable,
+        keptFolders: List<CloudFolder>,
+        sameScope: Boolean,
+    ): UiState = base.copy(
+        // A scope that failed to load must not keep showing
+        // the rows of the scope it replaced.
+        recordings = if (sameScope) current.recordings else emptyList(),
+        folders = keptFolders,
+        drafts = if (sameScope) current.drafts else emptyList(),
+        error = classify(error, orgScope = base.scopeOrgId != null),
+    )
 
     // ── sync_failed ──────────────────────────────────────────────────────────
 
@@ -430,6 +482,32 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         } else {
             container.cloud.orgFolders(scope)
         }
+
+    /**
+     * The account's drafts for the personal scope, none for an organization's;
+     * null when they could not be loaded. A failure is logged — its status or
+     * its kind, never a draft's content — and the overview goes on without
+     * the two draft sections, as iOS does.
+     */
+    private suspend fun draftsFor(scope: String?): List<CloudMeetingDraft>? {
+        if (scope != null) return emptyList()
+        return try {
+            container.cloud.listDrafts().also { drafts ->
+                // Drafts hidden on this phone (a meeting was started from
+                // them) that the cloud no longer lists are forgotten — only
+                // off a list that loaded, never off a failure's nothing.
+                container.startedDrafts.prune(MeetingDraftSchedule.live(drafts).map { it.id }.toSet())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CloudException) {
+            Log.w(DRAFTS_LOG_TAG, "drafts: load failed, status ${e.status}")
+            null
+        } catch (e: Exception) {
+            Log.w(DRAFTS_LOG_TAG, "drafts: load failed, ${e.javaClass.simpleName}")
+            null
+        }
+    }
 
     private fun demoRecordingsFor(scope: String?): List<RecordingSummary> {
         if (scope == null && DemoMode.isLibraryEmpty) return emptyList()
@@ -611,31 +689,55 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * Rename [folder] to [name], trimmed. Nothing is sent for a blank name or
-     * the name it already has.
+     * Rename [folder] to [name], trimmed, and — for a personal folder — set the
+     * user's [note] about what goes in it. Nothing is sent for a blank name or
+     * the name it already has, nor for a note that did not change; an emptied
+     * note is cleared.
      */
-    fun renameFolder(folder: CloudFolder, name: String) {
-        val newName = LibraryRules.folderNameToCommit(name, current = folder.name) ?: return
+    fun renameFolder(folder: CloudFolder, name: String, note: String = folder.note.orEmpty()) {
+        val newName = LibraryRules.folderNameToCommit(name, current = folder.name)
         val scope = _state.value.scopeOrgId
+        val newNote = noteToCommit(folder, scope, note)
+        if (newName == null && newNote == null) return
+        val storedNote = newNote?.ifEmpty { null }
         if (DemoMode.isActive) {
-            demoFolders[scope] = demoFoldersFor(scope).map { if (it.id == folder.id) it.copy(name = newName) else it }
-            applyFolderRenamed(scope, folder.id, newName)
+            demoFolders[scope] = demoFoldersFor(scope).map {
+                if (it.id == folder.id) it.edited(newName, newNote, storedNote) else it
+            }
+            applyFolderEdited(scope, folder.id, newName, newNote, storedNote)
             return
         }
         viewModelScope.launch {
-            val result = runCatchingCancellable {
-                if (scope == null) {
-                    container.cloud.renameFolder(folder.id, newName)
-                } else {
-                    container.cloud.renameOrgFolder(scope, folder.id, newName)
-                }
-            }
+            val result = runCatchingCancellable { sendFolderEdit(scope, folder.id, newName, newNote, storedNote) }
             when {
                 _state.value.scopeOrgId != scope -> Unit
-                result.isSuccess -> applyFolderRenamed(scope, folder.id, newName)
+                result.isSuccess -> applyFolderEdited(scope, folder.id, newName, newNote, storedNote)
                 else -> reportFolderFailure(result)
             }
         }
+    }
+
+    /** The note edit to send, or null for none: a note is a personal folder's,
+     *  since an org folder's PATCH takes a name only. */
+    private fun noteToCommit(folder: CloudFolder, scope: String?, note: String): String? =
+        if (scope == null && folder.orgId == null) LibraryRules.folderNoteToCommit(note, current = folder.note) else null
+
+    /** The rename (personal or org) and the note change, each only when it changed. */
+    private suspend fun sendFolderEdit(
+        scope: String?,
+        folderId: String,
+        newName: String?,
+        newNote: String?,
+        storedNote: String?,
+    ) {
+        if (newName != null) {
+            if (scope == null) {
+                container.cloud.renameFolder(folderId, newName)
+            } else {
+                container.cloud.renameOrgFolder(scope, folderId, newName)
+            }
+        }
+        if (newNote != null) container.cloud.setFolderNote(folderId, storedNote)
     }
 
     /**
@@ -670,10 +772,30 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun applyFolderRenamed(scope: String?, folderId: String, name: String) {
-        _state.update { if (it.scopeOrgId == scope) withFolderRenamed(it, folderId, name) else it }
-        _account.update { it.copy(directory = it.directory.withFolderRenamed(scope, folderId, name)) }
+    /**
+     * What a confirmed rename dialog leaves on screen: the new name when
+     * [newName] is set, the new note ([storedNote], null = cleared) when
+     * [newNote] is set.
+     */
+    private fun applyFolderEdited(
+        scope: String?,
+        folderId: String,
+        newName: String?,
+        newNote: String?,
+        storedNote: String?,
+    ) {
+        if (newName != null) {
+            _state.update { if (it.scopeOrgId == scope) withFolderRenamed(it, folderId, newName) else it }
+            _account.update { it.copy(directory = it.directory.withFolderRenamed(scope, folderId, newName)) }
+        }
+        if (newNote != null) {
+            _state.update { if (it.scopeOrgId == scope) withFolderNote(it, folderId, storedNote) else it }
+            _account.update { it.copy(directory = it.directory.withFolderNote(scope, folderId, storedNote)) }
+        }
     }
+
+    private fun CloudFolder.edited(newName: String?, newNote: String?, storedNote: String?): CloudFolder =
+        copy(name = newName ?: name, note = if (newNote != null) storedNote else note)
 
     private fun applyFolderDeleted(scope: String?, folderId: String) {
         _state.update { if (it.scopeOrgId == scope) withFolderDeleted(it, folderId) else it }
@@ -806,7 +928,20 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun dismissChecklist() = container.gettingStarted.dismiss()
 
     /**
-     * The account sheet's "Show the getting-started list again": the list
+     * The account sheet's "Re-run onboarding" — the desktop's
+     * `settings.basic.rerunSetup`, iOS `SettingsView.rerunOnboarding`: the
+     * wizard covers the library again from its welcome (the account step shows
+     * the signed-in confirmation), with the checklist and the sample reset
+     * first so the wizard's "Try the sample" starts the lap from the top. The
+     * speaker background and terms are kept for the context step to show.
+     */
+    fun rerunOnboarding() {
+        showChecklistAgain()
+        container.onboarding.startRerun()
+    }
+
+    /**
+     * The checklist reset ([rerunOnboarding] starts with it): the list
      * reset, and everything that would keep it off screen gone — an org scope,
      * a folder page. The screen closes the search and scrolls up.
      *
@@ -1127,6 +1262,10 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         internal fun withFolderRenamed(state: UiState, folderId: String, name: String): UiState =
             state.copy(folders = state.folders.map { if (it.id == folderId) it.copy(name = name) else it })
 
+        /** [state] after folder [folderId]'s note became [note] (null = none). */
+        internal fun withFolderNote(state: UiState, folderId: String, note: String?): UiState =
+            state.copy(folders = state.folders.map { if (it.id == folderId) it.copy(note = note) else it })
+
         /**
          * [state] after folder [folderId] is deleted: the folder gone, every row
          * filed in it moved to the root (Unfiled), and the page back to All if
@@ -1240,6 +1379,8 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 }
+
+private const val DRAFTS_LOG_TAG = "Drafts"
 
 /**
  * [runCatching] that lets cancellation through. A scope switch cancels the load

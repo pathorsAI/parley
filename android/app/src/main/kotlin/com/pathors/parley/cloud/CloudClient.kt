@@ -1,12 +1,15 @@
 package com.pathors.parley.cloud
 
+import com.pathors.parley.kit.AiTask
 import com.pathors.parley.kit.BatchJobStatus
 import com.pathors.parley.kit.BatchTranscriptResponse
 import com.pathors.parley.kit.BatchTranscriptionService
 import com.pathors.parley.kit.ChatCompletions
 import com.pathors.parley.kit.ChatGate
+import com.pathors.parley.kit.CloudMeetingDraft
 import com.pathors.parley.kit.CloudChat
 import com.pathors.parley.kit.HttpStatusFailure
+import com.pathors.parley.kit.MeetingDraftJson
 import com.pathors.parley.kit.CloudDictionaryEntry
 import com.pathors.parley.kit.DictionaryPullResponse
 import com.pathors.parley.kit.DictionaryPushResponse
@@ -19,6 +22,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.Instant
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -110,11 +114,18 @@ class CloudException(
     override val retryAfterMs: Long? = null,
 ) : IOException(message), HttpStatusFailure {
     override val httpStatus: Int get() = status
+    override val errorCode: String? get() = code
 
     val isAuthExpired: Boolean get() = status == 401
     val isForbidden: Boolean get() = status == 403
     val isQuotaExhausted: Boolean get() = status == 402
     val isNotFound: Boolean get() = status == 404
+
+    /** A multipart upload id the server no longer knows (404 `no_such_upload`): start a new upload. */
+    val isNoSuchUpload: Boolean get() = status == 404 && code == NO_SUCH_UPLOAD
+
+    /** A multipart `complete` the server could not assemble (400 `invalid_parts`). */
+    val isInvalidParts: Boolean get() = status == 400 && code == INVALID_PARTS
 
     /**
      * [CloudClient.deleteAccount] was refused because the account still owns at
@@ -142,6 +153,12 @@ class CloudException(
     companion object {
         /** The worker's `{ error }` value behind [ownsOrganizations]. */
         const val OWNED_ORGANIZATIONS = "owned_organizations"
+
+        /** The worker's `{ error }` value behind [isNoSuchUpload]. */
+        const val NO_SUCH_UPLOAD = "no_such_upload"
+
+        /** The worker's `{ error }` value behind [isInvalidParts]. */
+        const val INVALID_PARTS = "invalid_parts"
     }
 }
 
@@ -151,9 +168,11 @@ class CloudException(
  * — the OSS app only ever speaks to the cloud over this public API.
  *
  * Scope note: this is the phone's slice of the contract — identity, usage,
- * personal recordings, folders, and the organization calls the library needs
- * (list, read, delete, re-file, share into). Creating and managing
- * organizations stays on the desktop.
+ * personal recordings, folders, the organization calls the library needs
+ * (list, read, delete, re-file, share into), and the three onboarding needs to
+ * land a new account in a team (create one, list my invitations, accept one).
+ * Managing an organization — inviting, roles, renaming, deleting — stays on
+ * the desktop.
  *
  * @param tokenProvider the current bearer token, re-read per request so a
  *   sign-out mid-flight is honoured. A null token sends no `Authorization`
@@ -324,6 +343,68 @@ class CloudClient(
     suspend fun uploadAudio(id: String, ogg: File) {
         val body = ogg.asRequestBody(AUDIO_OGG)
         execute(Request.Builder().url(url("recordings", id, "audio")).put(body)) { }
+    }
+
+    // ── multipart audio upload (files too big for one PUT) ───────────────────
+    //
+    // Cloudflare's edge refuses a request body over 100 MB with its own HTML 413
+    // before the Worker runs, and a live meeting passes that at about nine hours
+    // (~10.8 MB/h of Ogg/Opus) — a 14 h meeting could never leave the phone
+    // (#755). Bigger files go up in parts instead; see `MeetingUploader`.
+
+    /** `POST /recordings/{id}/audio/multipart` — open a multipart upload of the audio. */
+    suspend fun startAudioMultipart(id: String): AudioMultipartStart {
+        val request = Request.Builder()
+            .url(url("recordings", id, "audio", "multipart"))
+            .post(EMPTY_BODY)
+        val text = execute(request) { response -> bodyText(response) }
+        return CloudJson.decodeFromString(AudioMultipartStart.serializer(), text)
+    }
+
+    /**
+     * `PUT /recordings/{id}/audio/multipart/{uploadId}/{partNumber}` — the bytes
+     * `[offset, offset + length)` of [file], streamed straight from disk (never
+     * buffered whole) with an exact `Content-Length`, which the server requires.
+     *
+     * 408 means the body arrived cut short and is worth sending again; 404 with
+     * `no_such_upload` means the upload id is gone and the upload has to start
+     * over ([CloudException.isNoSuchUpload]).
+     */
+    suspend fun uploadAudioPart(
+        id: String,
+        uploadId: String,
+        partNumber: Int,
+        file: File,
+        offset: Long,
+        length: Long,
+    ): AudioPart {
+        val request = Request.Builder()
+            .url(url("recordings", id, "audio", "multipart", uploadId, partNumber.toString()))
+            .put(FileRangeRequestBody(file, offset, length, OCTET_STREAM))
+        val text = execute(request) { response -> bodyText(response) }
+        return CloudJson.decodeFromString(AudioPart.serializer(), text)
+    }
+
+    /**
+     * `POST /recordings/{id}/audio/multipart/{uploadId}/complete` with
+     * `{ parts }`. Returns the stored object's size when the server says.
+     * 400 `invalid_parts` and 404 `no_such_upload` both mean this upload cannot
+     * be finished and has to start over.
+     */
+    suspend fun completeAudioMultipart(id: String, uploadId: String, parts: List<AudioPart>): Long? {
+        val payload = CloudJson.encodeToString(AudioMultipartParts.serializer(), AudioMultipartParts(parts))
+        val request = Request.Builder()
+            .url(url("recordings", id, "audio", "multipart", uploadId, "complete"))
+            .post(payload.toRequestBody(APPLICATION_JSON))
+        val text = execute(request) { response -> bodyText(response) }
+        return runCatching {
+            CloudJson.decodeFromString(AudioMultipartComplete.serializer(), text).size
+        }.getOrNull()
+    }
+
+    /** `DELETE /recordings/{id}/audio/multipart/{uploadId}` — abort; idempotent server-side. */
+    suspend fun abortAudioMultipart(id: String, uploadId: String) {
+        execute(Request.Builder().url(url("recordings", id, "audio", "multipart", uploadId)).delete()) { }
     }
 
     /**
@@ -509,6 +590,17 @@ class CloudClient(
     }
 
     /**
+     * `PATCH /folders/{id}` with `{ note }` — set the user's note about what
+     * goes in a personal folder, or clear it with a null [note] (sent as JSON
+     * `null`; leaving the key out would mean "unchanged"). The server trims it
+     * and caps it at 200 code points.
+     */
+    suspend fun setFolderNote(id: String, note: String?) {
+        val payload = buildJsonObject { put("note", if (note == null) JsonNull else JsonPrimitive(note)) }
+        execute(Request.Builder().url(url("folders", id)).patch(payload.toString().toRequestBody(APPLICATION_JSON))) { }
+    }
+
+    /**
      * `DELETE /folders/{id}` — the server re-homes the recordings in it to the
      * personal root and tombstones the folder in one batch. No recording is
      * deleted, so the caller only has to move its own rows to Unfiled.
@@ -531,6 +623,55 @@ class CloudClient(
         return array.mapNotNull { item ->
             runCatching { CloudJson.decodeFromJsonElement(CloudOrg.serializer(), item) }.getOrNull()
         }
+    }
+
+    /**
+     * `POST /auth/organization/create` with `{ name, slug }` — the caller
+     * becomes the new organization's owner (better-auth's organization plugin;
+     * iOS `createOrg`, the desktop's `createOrg`). The name is trimmed and the
+     * slug derived from it by [OrgSlug]; the organization comes back as the
+     * plugin answers it, without a `role` (it is the owner's by construction).
+     */
+    suspend fun createOrg(name: String): CloudOrg {
+        val trimmed = name.trim()
+        val payload = buildJsonObject {
+            put(NAME, JsonPrimitive(trimmed))
+            put("slug", JsonPrimitive(OrgSlug.make(trimmed)))
+        }
+        val text = postJson(url("auth", "organization", "create"), payload)
+        return CloudJson.decodeFromString(CloudOrg.serializer(), text)
+    }
+
+    /**
+     * `GET /auth/organization/list-user-invitations` — the signed-in account's
+     * invitations that can still be accepted: pending and not expired at [now]
+     * ([CloudInvitation.isLive]). The server answers either a bare array or
+     * `{ invitations }`; both are read, and anything else reads as none, the
+     * way [myOrgs] treats an unexpected shape. A malformed row is dropped.
+     */
+    suspend fun myInvitations(now: Instant = Instant.now()): List<CloudInvitation> {
+        val text = getText(url("auth", "organization", "list-user-invitations"))
+        val array = when (val element = runCatching { CloudJson.parseToJsonElement(text) }.getOrNull()) {
+            is JsonArray -> element
+            is JsonObject -> element["invitations"] as? JsonArray
+            else -> null
+        } ?: return emptyList()
+        return array
+            .mapNotNull { item -> (item as? JsonObject)?.let { CloudInvitation.fromJson(it) } }
+            .filter { it.isLive(now) }
+    }
+
+    /**
+     * `POST /auth/organization/accept-invitation` with `{ invitationId }` — the
+     * account becomes a member of that organization. The response
+     * (`{ invitation, member }`) is not read; re-list with [myOrgs] for the
+     * organization as the library sees it.
+     */
+    suspend fun acceptInvitation(id: String) {
+        postJson(
+            url("auth", "organization", "accept-invitation"),
+            buildJsonObject { put("invitationId", JsonPrimitive(id)) },
+        )
     }
 
     /** `GET /orgs/{orgId}/recordings` — the organization's shared library. */
@@ -705,17 +846,41 @@ class CloudClient(
         return CloudJson.decodeFromString(DictionaryPushResponse.serializer(), text)
     }
 
+    // ── meeting drafts (read-only) ───────────────────────────────────────────
+
+    /**
+     * `GET /v1/drafts` — the account's meeting drafts, as the desktop's draft
+     * sync (`src/lib/cloud/draftSync.ts`) pulls them with no cursor; iOS
+     * `listDrafts()`. Drafts are the user's own, not an organization's.
+     * Tombstones may be in the list; `MeetingDraftSchedule.live` leaves them
+     * out. Each row is read on its own ([MeetingDraftJson]), so one bad row
+     * costs that row; a body with no `drafts` array at all is an error. The
+     * phone never writes a draft back (#774).
+     */
+    suspend fun listDrafts(): List<CloudMeetingDraft> =
+        MeetingDraftJson.parseList(getText(url("v1", "drafts")))
+            ?: throw CloudException(status = 0, message = "drafts: the response had no drafts list")
+
     // ── chat (the one-shot LLM passes) ───────────────────────────────────────
 
     /**
-     * `POST v1/chat/completions` — the cloud's OpenAI-compatible chat endpoint,
+     * `POST v1/ai/<task>/chat/completions` — Parley Cloud's task endpoint,
      * with the same bearer token as every other call, and `X-Parley-Feature`
-     * naming what the call bills to. The request and response shapes live in
-     * `kit/CloudChat.kt`; this is only the transport, so the passes built on it
-     * (the filing suggestion) are testable without a server.
+     * naming what the task bills to. The server builds the system prompt and
+     * the output schema from the task; the phone sends only the user message
+     * and `parley_task`. The request and response shapes live in
+     * `kit/CloudChat.kt` and `kit/AiTask.kt`; this is only the transport, so
+     * the passes built on it (the filing suggestion) are testable without a
+     * server.
+     *
+     * The task API's own refusals (404 `unknown_task`, 410
+     * `task_version_retired`, 400 `invalid_task_params`, 413
+     * `payload_too_large`, 429 `task_daily_limit`) arrive as a
+     * [CloudException] with that [CloudException.code], like any other error;
+     * none of them is retried.
      */
-    override suspend fun chatCompletion(requestJson: String, feature: CloudChat.Feature): String =
-        chatGate.run { execute(chatRequest(requestJson, feature)) { response -> bodyText(response) } }
+    override suspend fun chatCompletion(task: AiTask, userMessage: String): String =
+        chatGate.run { execute(chatRequest(task, userMessage)) { response -> bodyText(response) } }
 
     /**
      * At most two short chat calls in flight (the filing suggestion, voice
@@ -735,19 +900,47 @@ class CloudClient(
      * is done. The stage's own coroutine timeout bounds the wait; this only
      * stops the socket giving up first.
      */
-    val studyChat: ChatCompletions = ChatCompletions { requestJson, feature ->
-        execute(chatRequest(requestJson, feature), client = studyHttp) { response -> bodyText(response) }
+    val studyChat: ChatCompletions = ChatCompletions { task, userMessage ->
+        execute(chatRequest(task, userMessage), client = studyHttp) { response -> bodyText(response) }
     }
 
-    private fun chatRequest(requestJson: String, feature: CloudChat.Feature): Request.Builder =
+    private fun chatRequest(task: AiTask, userMessage: String): Request.Builder =
         Request.Builder()
-            .url(url(*CloudChat.PATH.split('/').toTypedArray()))
-            .header(CloudChat.FEATURE_HEADER, feature.wire)
-            .post(requestJson.toRequestBody(APPLICATION_JSON))
+            .url(url(*task.path.split('/').toTypedArray()))
+            .header(CloudChat.FEATURE_HEADER, task.feature.wire)
+            .post(CloudChat.requestBody(task, userMessage).toRequestBody(APPLICATION_JSON))
 
     private val studyHttp: OkHttpClient by lazy {
         http.newBuilder()
             .readTimeout(STUDY_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+    }
+
+    // ── live suggestions ─────────────────────────────────────────────────────
+
+    /**
+     * `POST v1/live/suggest` — one live-suggestion request (即時建議), the body
+     * built by `LiveSuggest.buildRequest`, the raw answer handed back for
+     * `LiveSuggest.parseSuggestions`; iOS `liveSuggest`. Tagged
+     * `X-Parley-Feature: live_suggestions` like the desktop's
+     * `liveSuggestRun.ts`. Not routed through the chat gate or a retry: a
+     * suggestion that has to wait or retry is already stale, and
+     * `LiveSuggestEngine` backs off on failure. A whole-call bound of
+     * [LIVE_SUGGEST_TIMEOUT_SECONDS] (the desktop's `REQUEST_TIMEOUT_MS`).
+     * Non-2xx throws [CloudException] with the status, as every call does.
+     */
+    suspend fun liveSuggest(body: String): String =
+        execute(
+            Request.Builder()
+                .url(url("v1", "live", "suggest"))
+                .header(CloudChat.FEATURE_HEADER, LIVE_SUGGESTIONS_FEATURE)
+                .post(body.toRequestBody(APPLICATION_JSON)),
+            client = liveSuggestHttp,
+        ) { response -> bodyText(response) }
+
+    private val liveSuggestHttp: OkHttpClient by lazy {
+        http.newBuilder()
+            .callTimeout(LIVE_SUGGEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .build()
     }
 
@@ -878,6 +1071,12 @@ class CloudClient(
         private const val STUDY_READ_TIMEOUT_SECONDS = 260L
 
         private const val RETRY_AFTER = "Retry-After"
+
+        /** See [liveSuggest]. */
+        private const val LIVE_SUGGEST_TIMEOUT_SECONDS = 6L
+
+        /** The `X-Parley-Feature` value live suggestions bill to, as the desktop's. */
+        private const val LIVE_SUGGESTIONS_FEATURE = "live_suggestions"
 
         private val APPLICATION_JSON = "application/json".toMediaType()
         private val AUDIO_OGG = "audio/ogg".toMediaType()

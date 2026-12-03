@@ -3,8 +3,8 @@ import Foundation
 /// Whether a finished dictation went out AI-polished, and when it did not, why.
 ///
 /// The polish is best-effort by design (`TranscriptPolisher`): every way it can
-/// go wrong resolves to "insert the raw words", silently, because none of them
-/// is news worth interrupting someone's typing for. That silence had a cost.
+/// go wrong resolves to "insert the raw words". Most failures are silent.
+/// That silence had a cost.
 /// "Sometimes the text looks unpolished, or I can't tell whether it was" was a
 /// report nobody could answer — the history kept only the final text, so the
 /// owner could not tell a polish that ran and changed little from one that
@@ -45,6 +45,8 @@ public enum PolishOutcome: String, Codable, Sendable, CaseIterable {
     /// The reply's length was outside the band a rewrite stays inside — the
     /// shape of an answer, a summary, a translation or a truncation.
     case rejectedLength
+    /// The hosted model refused the request because of a region restriction.
+    case regionBlocked
     /// Transport, HTTP or decoding failure, or anything else that threw.
     case failed
     /// The session was still finishing at its safety-net deadline

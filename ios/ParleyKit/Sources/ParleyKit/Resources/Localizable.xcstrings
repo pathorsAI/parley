@@ -200,7 +200,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "對方 %lld"
+            "value": "說話者 %lld"
           }
         }
       }
@@ -222,19 +222,19 @@
         }
       }
     },
-    "Speaker %@": {
+    "Speaker %lld": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Speaker %@"
+            "value": "Speaker %lld"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "講者 %@"
+            "value": "說話者 %lld"
           }
         }
       }

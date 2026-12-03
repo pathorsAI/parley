@@ -1,3 +1,4 @@
+import { aiTask } from "./tasks/catalog";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   abortableSleep,
@@ -42,7 +43,7 @@ describe("retryDelayMs", () => {
   });
 
   it("retries nothing else", () => {
-    for (const status of [200, 400, 401, 402, 404, 500, 503, 504]) {
+    for (const status of [200, 400, 401, 402, 404, 451, 500, 503, 504]) {
       expect(retryDelayMs(P, status, 0, 1_000, 0)).toBeNull();
     }
   });
@@ -177,6 +178,16 @@ describe("createHostedChatFetch", () => {
     expect(err.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("returns a region block unchanged after one request", async () => {
+    const body = '{"error":"region_blocked"}';
+    const { d, fetch, sleep } = deps([response(451, { "Retry-After": "5" }, body)]);
+    const res = await createHostedChatFetch(d)("u", {});
+    expect(res.status).toBe(451);
+    expect(await res.text()).toBe(body);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it("stops waiting when the caller aborts", async () => {
     const ctl = new AbortController();
     const { d, fetch } = deps([response(429, { "Retry-After": "20" })], { sleep: abortableSleep });
@@ -257,13 +268,13 @@ describe("hostedChatFetch lanes", () => {
     vi.stubGlobal("fetch", vi.fn(async () => response(200, {}, "body")));
     // Filing and delivery (realtime model, billed to "meeting") with unread
     // streamed bodies fill the background gate; a findings pass queues.
-    const filing = await hostedChatFetch("meeting")("u", {});
-    const delivery = await hostedChatFetch("meeting")("u", {});
+    const filing = await hostedChatFetch(aiTask("filing"))("u", {});
+    const delivery = await hostedChatFetch(aiTask("filing"))("u", {});
     expect(hostedChatGates.background.inFlight).toBe(2);
-    const findings = hostedChatFetch("meeting")("u", {});
+    const findings = hostedChatFetch(aiTask("filing"))("u", {});
     expect(hostedChatGates.background.queued).toBe(1);
 
-    const polish = await hostedChatFetch("voice_typing")("u", {});
+    const polish = await hostedChatFetch(aiTask("polish", { style: "tidy" }))("u", {});
     expect(await polish.text()).toBe("body");
     expect(hostedChatGates.interactive.inFlight).toBe(0);
 
@@ -278,7 +289,7 @@ describe("hostedChatFetch lanes", () => {
     vi.stubGlobal("fetch", fetch);
     const ctl = new AbortController();
     const started = Date.now();
-    const pending = hostedChatFetch("voice_typing")("u", { signal: ctl.signal });
+    const pending = hostedChatFetch(aiTask("polish", { style: "tidy" }))("u", { signal: ctl.signal });
     setTimeout(() => ctl.abort(new Error("polish deadline")), 20);
     await expect(pending).rejects.toThrow("polish deadline");
     expect(Date.now() - started).toBeLessThan(1_000);
