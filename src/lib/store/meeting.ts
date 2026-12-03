@@ -24,6 +24,15 @@ export interface MeetingSlice {
    *  the store shows by the time the encode finishes. Kept after stop (the
    *  save compares against it); cleared by cancel. */
   liveMeetingId: string | null;
+  /** The saved draft this meeting was started from (null = none). The draft
+   *  stays on the list until the recording is saved; set by the meeting start
+   *  (meeting/liveSession.ts), cleared by the next start. */
+  meetingDraftId: string | null;
+  /** Live suggestions (即時建議) run for THIS meeting. Only a meeting started
+   *  from a draft has them — the draft's agenda and playbook are what they
+   *  suggest from — and there they start on (liveSession.ts); the meeting
+   *  window's switch turns them off for this meeting only. */
+  meetingLiveSuggest: boolean;
   /** When the CURRENT pause began (epoch ms), null while not paused. */
   meetingPausedAt: number | null;
   /** Total paused time (ms) accumulated by PREVIOUS pauses this meeting —
@@ -197,6 +206,8 @@ export const createMeetingSlice: SliceCreator<MeetingSlice> = (set) => ({
   isFinalizingMeeting: false,
   meetingStartedAt: null,
   liveMeetingId: null,
+  meetingDraftId: null,
+  meetingLiveSuggest: false,
   meetingPausedAt: null,
   meetingPausedTotalMs: 0,
   meetingMicMuted: false,
@@ -237,6 +248,8 @@ export const createMeetingSlice: SliceCreator<MeetingSlice> = (set) => ({
       meetingStatus: "recording",
       meetingStartedAt: Date.now(),
       liveMeetingId: crypto.randomUUID(),
+      meetingDraftId: null,
+      meetingLiveSuggest: false,
       meetingPausedAt: null,
       meetingPausedTotalMs: 0,
       meetingMicMuted: false,

@@ -69,7 +69,7 @@ function sharedRelabeler(
   lang: AppLanguage,
 ): (text: string) => string {
   const c = lastRelabeler;
-  if (c && c.segments === segments && c.names === names && c.aliases === aliases && c.lang === lang) return c.fn;
+  if (c?.segments === segments && c.names === names && c.aliases === aliases && c.lang === lang) return c.fn;
   const t = speakerT(lang);
   const ctx = labelContextOf(segments);
   const fn = speakerRelabeler(segments, names, aliases, (seg) => displaySpeakerLabel(seg, names, t, ctx));

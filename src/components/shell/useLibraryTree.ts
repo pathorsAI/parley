@@ -10,8 +10,10 @@ import {
   mirrorCloudFolders,
   renameLocalFolder,
   setLocalFolderArchived,
+  setLocalFolderNote,
   setLocalFolderPinned,
   type Folder as LocalFolder,
+  type MirroredFolder,
 } from "../../lib/history/folders";
 import {
   createCloudFolder,
@@ -23,6 +25,7 @@ import {
   pushUnsyncedFolders,
   renameCloudFolder,
   renameOrgFolder,
+  setCloudFolderNote,
   type CloudFolder,
 } from "../../lib/cloud/folders";
 import { syncEnabled } from "../../lib/cloud/client";
@@ -58,6 +61,8 @@ export interface LibraryTree {
   /** Create a personal folder and return its id (empty string on a blank name). */
   createPersonalFolder: (name: string) => string;
   renamePersonalFolder: (id: string, name: string) => void;
+  /** Set (or, when blank, clear) a personal folder's note. */
+  setPersonalFolderNote: (id: string, note: string) => void;
   /** Put a personal folder away (or bring it back) — nothing moves, nothing is
    *  deleted; it just leaves the tree and the filing pickers. */
   archivePersonalFolder: (id: string, archived: boolean) => void;
@@ -84,7 +89,15 @@ function toLocalFolder(f: CloudFolder): LocalFolder {
   return { id: f.id, name: f.name, createdAt: f.createdAt };
 }
 
-const byCreatedAt = (a: LocalFolder, b: LocalFolder) => a.createdAt - b.createdAt;
+/** A personal cloud folder → what the mirror writes down, note included only
+ *  when the server sent the field (see MirroredFolder). */
+function toMirroredFolder(f: CloudFolder): MirroredFolder {
+  const out: MirroredFolder = toLocalFolder(f);
+  if (f.note !== undefined) out.note = f.note;
+  return out;
+}
+
+const byCreatedAt = (a: { createdAt: number }, b: { createdAt: number }) => a.createdAt - b.createdAt;
 
 export function useLibraryTree(): LibraryTree {
   const { t } = useI18n();
@@ -112,7 +125,7 @@ export function useLibraryTree(): LibraryTree {
         // Push local-only folders FIRST, so mirroring the cloud list down can't
         // drop folders created while sync was off.
         await pushUnsyncedFolders();
-        const cloud = (await listCloudFolders()).map(toLocalFolder).sort(byCreatedAt);
+        const cloud = (await listCloudFolders()).map(toMirroredFolder).sort(byCreatedAt);
         setPersonalFolders(mirrorCloudFolders(cloud, since));
         return;
       } catch (e) {
@@ -213,6 +226,21 @@ export function useLibraryTree(): LibraryTree {
       if (CLOUD_ENABLED && syncEnabled()) {
         renameCloudFolder(id, clean).catch((e) =>
           toast.error(t("history.folder.renameFailed", { error: errText(e) }))
+        );
+      }
+      emitFoldersUpdated().catch(() => {});
+    },
+    [t]
+  );
+
+  const setPersonalFolderNote = useCallback(
+    (id: string, note: string) => {
+      setLocalFolderNote(id, note);
+      setPersonalFolders(listLocalFolders());
+      if (CLOUD_ENABLED && syncEnabled()) {
+        const saved = listLocalFolders().find((f) => f.id === id)?.note ?? null;
+        setCloudFolderNote(id, saved).catch((e) =>
+          toast.error(t("history.folder.noteFailed", { error: errText(e) }))
         );
       }
       emitFoldersUpdated().catch(() => {});
@@ -362,6 +390,7 @@ export function useLibraryTree(): LibraryTree {
     reloadSummaries,
     createPersonalFolder,
     renamePersonalFolder,
+    setPersonalFolderNote,
     archivePersonalFolder,
     pinPersonalFolder,
     deletePersonalFolder,

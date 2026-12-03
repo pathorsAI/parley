@@ -8,10 +8,11 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The glyphs the library needs and the core icon set lacks: folders and
- * organizations, and the row's meta line (clock, findings, audio, on-phone).
+ * organizations, where a recording came from (live, uploaded), and the
+ * row's on-phone mark.
  *
  * The app depends on the core Material icon set only, which has no folder, no
- * tray, no group, no clock and no lightbulb. Pulling in
+ * tray, no group, no waveform and no upload mark. Pulling in
  * `material-icons-extended` for a handful of paths would add thousands of
  * classes for R8 to strip, so these are the Material Symbols
  * paths (Apache 2.0, the same licence as the icon artifact) drawn by hand, at
@@ -46,6 +47,19 @@ internal object LibraryIcons {
         )
     }
 
+    /**
+     * The same tray with two items in it — All recordings, in the recordings
+     * list's folder menu (iOS uses `tray.full`).
+     */
+    val AllRecordings: ImageVector by lazy {
+        icon(
+            "AllRecordings",
+            "M19,3H4.99c-1.11,0 -1.98,0.89 -1.98,2L3,19c0,1.1 0.88,2 1.99,2H19c1.1,0 2,-0.9 2,-2V5" +
+                "c0,-1.11 -0.9,-2 -2,-2zM19,15h-4c0,1.66 -1.35,3 -3,3s-3,-1.34 -3,-3H4.99V5H19v10z" +
+                "M7,7h10v2H7zM7,10.5h10v2H7z",
+        )
+    }
+
     /** Two people — an organization's library (iOS uses `person.2`). */
     val Group: ImageVector by lazy {
         icon(
@@ -67,38 +81,43 @@ internal object LibraryIcons {
         )
     }
 
+
+
+
     /**
-     * A lightbulb, outlined — findings, the same glyph iOS puts on the row and
-     * on the detail screen's findings section.
+     * Vertical bars of a level meter — a recording made live (iOS `waveform`,
+     * Material `graphic_eq`).
      */
-    val Lightbulb: ImageVector by lazy {
+    val Waveform: ImageVector by lazy {
         icon(
-            "Lightbulb",
-            "M9,21c0,0.55 0.45,1 1,1h4c0.55,0 1,-0.45 1,-1v-1L9,20v1zM12,2C8.14,2 5,5.14 5,9" +
-                "c0,2.38 1.19,4.47 3,5.74L8,17c0,0.55 0.45,1 1,1h6c0.55,0 1,-0.45 1,-1v-2.26" +
-                "c1.81,-1.27 3,-3.36 3,-5.74 0,-3.86 -3.14,-7 -7,-7zM14.85,13.1l-0.85,0.6L14,16h-4" +
-                "v-2.3l-0.85,-0.6C7.8,12.16 7,10.63 7,9c0,-2.76 2.24,-5 5,-5s5,2.24 5,5" +
-                "c0,1.63 -0.8,3.16 -2.15,4.1z",
+            "Waveform",
+            "M7,18h2V6H7v12zM11,22h2V2h-2v20zM3,14h2v-4H3v4zM15,18h2V6h-2v12zM19,10v4h2v-4h-2z",
         )
     }
 
-    /** A speaker with sound — the recording has audio (iOS `speaker.wave.2`). */
-    val Speaker: ImageVector by lazy {
+    /**
+     * A document with an arrow going up out of it — a recording that came in as
+     * an uploaded file, and the Library's Import button (iOS `arrow.up.doc`,
+     * Material `upload_file`). One glyph for both, so the button and what it
+     * makes look alike.
+     */
+    val UploadDoc: ImageVector by lazy {
         icon(
-            "Speaker",
-            "M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05" +
-                "c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71" +
-                "s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z",
+            "UploadDoc",
+            "M14,2H6c-1.1,0 -1.99,0.9 -1.99,2L4,20c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8l-6,-6z" +
+                "M18,20H6V4h7v5h5v11zM8,15.01l1.41,1.41L11,14.84V19h2v-4.16l1.59,1.59L16,15.01 12.01,11z",
         )
     }
 
-    /** A clock face — a duration (iOS `clock`). */
-    val Clock: ImageVector by lazy {
+    /**
+     * A page with lines of text — the record screen's "view the meeting
+     * draft" (Material `description`, outlined).
+     */
+    val Description: ImageVector by lazy {
         icon(
-            "Clock",
-            "M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2z" +
-                "M12,20c-4.42,0 -8,-3.58 -8,-8s3.58,-8 8,-8 8,3.58 8,8 -3.58,8 -8,8z" +
-                "M12.5,7H11v6l5.25,3.15 0.75,-1.23 -4.5,-2.67z",
+            "Description",
+            "M8,16h8v2H8zM8,12h8v2H8zM14,2H6c-1.1,0 -1.99,0.9 -1.99,2L4,20c0,1.1 0.89,2 1.99,2H18" +
+                "c1.1,0 2,-0.9 2,-2V8l-6,-6zM18,20H6V4h7v5h5v11z",
         )
     }
 
@@ -114,6 +133,39 @@ internal object LibraryIcons {
             "M14.59,8L12,10.59 9.41,8 8,9.41 10.59,12 8,14.59 9.41,16 12,13.41 14.59,16 16,14.59 " +
                 "13.41,12 16,9.41 14.59,8zM12,2C6.47,2 2,6.47 2,12s4.47,10 10,10 10,-4.47 10,-10" +
                 "S17.53,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z",
+        )
+    }
+
+    /** A painter's palette — a folder's "Color" (iOS `paintpalette`, Material `palette`). */
+    val Palette: ImageVector by lazy {
+        icon(
+            "Palette",
+            "M12,3c-4.97,0 -9,4.03 -9,9s4.03,9 9,9c0.83,0 1.5,-0.67 1.5,-1.5 0,-0.39 -0.15,-0.74 -0.39,-1.01" +
+                "c-0.23,-0.26 -0.38,-0.61 -0.38,-0.99 0,-0.83 0.67,-1.5 1.5,-1.5H16c2.76,0 5,-2.24 5,-5" +
+                "c0,-4.42 -4.03,-8 -9,-8zM6.5,12c-0.83,0 -1.5,-0.67 -1.5,-1.5S5.67,9 6.5,9 8,9.67 8,10.5 7.33,12 6.5,12z" +
+                "M9.5,8C8.67,8 8,7.33 8,6.5S8.67,5 9.5,5s1.5,0.67 1.5,1.5S10.33,8 9.5,8z" +
+                "M14.5,8c-0.83,0 -1.5,-0.67 -1.5,-1.5S13.67,5 14.5,5s1.5,0.67 1.5,1.5S15.33,8 14.5,8z" +
+                "M17.5,12c-0.83,0 -1.5,-0.67 -1.5,-1.5S16.67,9 17.5,9s1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z",
+        )
+    }
+
+    /** Four squares — the folders page "as icons" (iOS `square.grid.2x2`, Material `grid_view`). */
+    val GridView: ImageVector by lazy {
+        icon(
+            "GridView",
+            "M3,3v8h8V3H3zM9,9H5V5h4V9zM3,13v8h8v-8H3zM9,19H5v-4h4V19zM13,3v8h8V3H13zM19,9h-4V5h4V9z" +
+                "M13,13v8h8v-8H13zM19,19h-4v-4h4V19z",
+        )
+    }
+
+    /** Dots and lines — the folders page "as a list" (iOS `list.bullet`, Material `format_list_bulleted`). */
+    val ListView: ImageVector by lazy {
+        icon(
+            "ListView",
+            "M4,10.5c-0.83,0 -1.5,0.67 -1.5,1.5s0.67,1.5 1.5,1.5 1.5,-0.67 1.5,-1.5 -0.67,-1.5 -1.5,-1.5z" +
+                "M4,4.5c-0.83,0 -1.5,0.67 -1.5,1.5S3.17,7.5 4,7.5 5.5,6.83 5.5,6 4.83,4.5 4,4.5z" +
+                "M4,16.67c-0.74,0 -1.33,0.6 -1.33,1.33s0.6,1.33 1.33,1.33 1.33,-0.6 1.33,-1.33 -0.59,-1.33 -1.33,-1.33z" +
+                "M7,19h14v-2H7v2zM7,13h14v-2H7v2zM7,5v2h14V5H7z",
         )
     }
 

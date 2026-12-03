@@ -1,6 +1,6 @@
 import { useStore, isTrimmed, hasSpokenSegment } from "../store";
 import { hasProviderKey } from "../ai/settings";
-import { suggestFiling } from "../ai/filing";
+import { folderExamples, suggestFiling } from "../ai/filing";
 import { filingChoices, listLocalFolders } from "../history/folders";
 import { landStage, makeRunGuard, type RunHandle } from "./runGuard";
 import { runRegistry } from "./runRegistry";
@@ -157,6 +157,33 @@ interface FilingInput {
 }
 
 /**
+ * The folder menu the model chooses from: every live folder with the user's
+ * note and the titles of what it already holds, so a folder is judged by its
+ * contents rather than its name. Archived folders are left out — the user put
+ * them away, and a suggestion to file today's call into one would undo that.
+ *
+ * The examples come from the local library list; when it cannot be read the
+ * menu falls back to names and notes, which is what the pass always had.
+ */
+async function filingFolders(
+  entryId: string | null
+): Promise<{ id: string; name: string; note?: string; recent: string[] }[]> {
+  let examples = new Map<string, string[]>();
+  try {
+    const { listHistory } = await import("../history/history");
+    examples = folderExamples(await listHistory(), entryId);
+  } catch (e) {
+    log.warn("filing: reading folder examples failed", { error: String(e) });
+  }
+  return filingChoices(listLocalFolders()).map((f) => ({
+    id: f.id,
+    name: f.name,
+    note: f.note,
+    recent: examples.get(f.id) ?? [],
+  }));
+}
+
+/**
  * THE filing pass, for one recording: ask for a suggestion, keep the user's
  * answers (a rename mid-pass, a recovered recording's name), land it through
  * runGuard's landStage (store when on screen, the entry when not), then name
@@ -173,9 +200,7 @@ async function filingPass(run: RunHandle, input: FilingInput): Promise<void> {
       // setup meetingBriefText folds in, since the phones have no such fields
       // and the model must see the same inputs on every platform.
       meetingContext: input.meetingContext,
-      // Never propose an archived folder: the user put it away, and a suggestion
-      // to file today's call into it would undo that decision for them.
-      folders: filingChoices(listLocalFolders()).map((f) => ({ id: f.id, name: f.name })),
+      folders: await filingFolders(run.target().entryId ?? null),
       currentTitle: input.currentTitle,
       signal: run.signal,
     });

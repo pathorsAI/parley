@@ -225,8 +225,9 @@ describe("per-tab page text (copy this page)", () => {
     });
     const s = useStore.getState();
     expect(studyPageTextFromState(s, "summary")).toBe("- shipped");
-    // Just the actions: numbered, no done marks, no timestamps.
-    expect(studyPageTextFromState(s, "actions")).toBe("1. Send the quote\n2. Book the demo");
+    // Just the actions, under their owner (none here: 未指定) and numbered —
+    // no done marks, no timestamps.
+    expect(studyPageTextFromState(s, "actions")).toBe("未指定\n1. Send the quote\n2. Book the demo");
     expect(studyPageTextFromState(s, "notes")).toBe("call back Friday");
     expect(studyPageTextFromState(s, "delivery")).toBe("");
     expect(studyPageTextFromState(s, "replay")).toContain("hi");

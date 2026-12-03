@@ -8,8 +8,6 @@ import * as ipc from "../ipc/commands";
  */
 
 export type Frame = { x: number; y: number; width: number; height: number };
-/** A screen's work area (below the menu bar, beside the Dock), logical px. */
-export type ScreenArea = Frame;
 
 /** How long the window glides to a new frame. */
 export const GLIDE_MS = 240;
@@ -24,7 +22,7 @@ export function glideRemainingMs(): number {
 
 /** The work area (below the menu bar) of the screen the window is on, in
  *  logical px. */
-export async function screenArea(): Promise<ScreenArea | null> {
+export async function screenArea(): Promise<Frame | null> {
   const { currentMonitor } = await import("@tauri-apps/api/window");
   const monitor = await currentMonitor();
   if (!monitor) return null;
@@ -54,7 +52,7 @@ export async function glide(frame: Frame): Promise<void> {
  * Pure: `frame` made to fit inside `area`: no larger than the area less `gap`
  * on each side (nor wider than `maxWidth`), and moved back on screen.
  */
-export function clampToArea(frame: Frame, area: ScreenArea, gap: number, maxWidth = Infinity): Frame {
+export function clampToArea(frame: Frame, area: Frame, gap: number, maxWidth = Infinity): Frame {
   const width = Math.min(frame.width, area.width - gap * 2, maxWidth);
   const height = Math.min(frame.height, area.height - gap * 2);
   const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);

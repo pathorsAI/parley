@@ -35,11 +35,19 @@ public struct ChatRetryPolicy: Sendable, Equatable {
 
     public static let standard = ChatRetryPolicy()
 
+    /// The task API's 429 for a used-up daily budget (`{"error": "task_daily_limit"}`).
+    public static let dailyLimitCode = "task_daily_limit"
+
     /// How long to wait before retry number `retry` (0 for the first retry)
     /// after `error`, or `nil` to give up and surface the error.
     ///
     /// `jitter` is a number in `0..<1`, injected so the tests can pin it.
+    ///
+    /// A 429 `task_daily_limit` is not retried: it is the task's per-user daily
+    /// budget, not the provider's per-minute one, and no wait short enough to
+    /// be worth holding a request open for will lift it.
     public func delay(after error: CloudError, retry: Int, jitter: Double) -> TimeInterval? {
+        if error.status == 429, error.code == Self.dailyLimitCode { return nil }
         guard let limit = retryLimit(for: error.status), retry < limit else { return nil }
         let backoff = baseDelay * pow(2, Double(retry))
         let wanted = error.status == 429 ? max(error.retryAfter ?? backoff, backoff) : backoff

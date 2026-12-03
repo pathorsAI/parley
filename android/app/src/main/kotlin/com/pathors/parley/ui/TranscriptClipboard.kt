@@ -5,10 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,11 +21,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.pathors.parley.R
 import com.pathors.parley.cloud.TranscriptSegmentDto
 import com.pathors.parley.kit.TranscriptSegment
@@ -142,8 +150,10 @@ private const val COPIED_FEEDBACK_MS = 1_500L
  * [text] is evaluated on tap rather than on every redraw — during a live meeting
  * the transcript changes several times a second.
  *
- * A word rather than a glyph because `material-icons-core` ships no copy icon,
- * and because a label is in any case unambiguous on a screen full of prose.
+ * A word by default, unambiguous on a screen full of prose. With [glyph] it is
+ * iOS's two-pages mark instead ([ResultIcons.Copy], a tick once copied), in the
+ * normal text colour at 80% — the recording screen's top bar, beside the draft
+ * link and at its size.
  */
 @Composable
 fun CopyTranscriptButton(
@@ -156,6 +166,7 @@ fun CopyTranscriptButton(
      * own. Each bump shows "Copied" here, the one place the screen can say it.
      */
     externalCopies: Int = 0,
+    glyph: Boolean = false,
 ) {
     val context = LocalContext.current
     val clipLabel = stringResource(R.string.transcript_clip_label)
@@ -176,39 +187,39 @@ fun CopyTranscriptButton(
     val spoken = stringResource(
         if (copied) R.string.transcript_copied else R.string.transcript_copy
     )
-    TextButton(
-        onClick = {
-            val payload = text()
-            if (payload.isEmpty()) return@TextButton
+    val copy = {
+        val payload = text()
+        if (payload.isNotEmpty()) {
             TranscriptClipboard.write(context, payload, clipLabel)
             copies++
-        },
+        }
+    }
+    if (glyph) {
+        Box(
+            modifier = modifier
+                .size(48.dp)
+                .clickable(enabled = !isEmpty, role = Role.Button, onClick = copy)
+                .clearAndSetSemantics { contentDescription = spoken },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (copied) Icons.Default.Check else ResultIcons.Copy,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                modifier = Modifier
+                    .size(17.dp)
+                    .alpha(if (isEmpty) 0.38f else 1f),
+            )
+        }
+        return
+    }
+    TextButton(
+        onClick = copy,
         // Stays visible rather than disappearing, so the bar does not shuffle
         // when the first segment lands — but there is nothing to copy yet.
         enabled = !isEmpty,
         modifier = modifier.semantics { contentDescription = spoken },
     ) {
         Text(label)
-    }
-}
-
-/** The share-sheet twin of [CopyTranscriptButton]. */
-@Composable
-fun ShareTranscriptButton(
-    text: () -> String,
-    isEmpty: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val title = stringResource(R.string.transcript_share_title)
-    IconButton(
-        onClick = {
-            val payload = text()
-            if (payload.isNotEmpty()) TranscriptClipboard.share(context, payload, title)
-        },
-        enabled = !isEmpty,
-        modifier = modifier,
-    ) {
-        Icon(Icons.Default.Share, stringResource(R.string.transcript_share))
     }
 }

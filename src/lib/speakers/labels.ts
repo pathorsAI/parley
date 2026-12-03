@@ -116,7 +116,7 @@ export type SpeakerLabelKey = ReturnType<typeof labelMessage>["key"];
 export type SpeakerLabelT = (key: SpeakerLabelKey, vars?: Record<string, string | number>) => string;
 
 /**
- * The default label on SCREEN (我 / 我 N / 遠端 N / 對方 / 說話者 N, or the
+ * The default label on SCREEN (我 / 我 N / 說話者 N / 對方, or the
  * English forms): the same rules as {@link defaultSpeakerLabel}, in the app
  * language. Text sent to a model keeps the English form. `ctx` from
  * {@link labelContextOf} numbers the first mic voice once there are several.

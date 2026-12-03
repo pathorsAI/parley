@@ -67,6 +67,7 @@ import com.pathors.parley.R
 import com.pathors.parley.cloud.CloudFolder
 import com.pathors.parley.cloud.CloudOrg
 import com.pathors.parley.kit.FolderSearch
+import com.pathors.parley.library.FolderColor
 import com.pathors.parley.library.FolderScope
 import com.pathors.parley.library.SaveDestination
 import kotlinx.coroutines.CancellationException
@@ -432,6 +433,8 @@ private fun PickerList(
     onSelect: (SaveDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // A coloured folder's row carries its mark before the name.
+    val colors = rememberFolderColors()
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -447,7 +450,7 @@ private fun PickerList(
                 is FolderPickerRules.Item.ScopeHeader -> ScopeHeader(item.org)
                 is FolderPickerRules.Item.Place -> PickerRow(
                     icon = if (item.isRoot) LibraryIcons.Unfiled else LibraryIcons.Folder,
-                    title = item.name,
+                    title = PickerTitle(item.name, dot = item.destination.folderId?.let { colors[it] }),
                     isSelected = item.destination == list.selected,
                     isCurrent = item.destination == list.current,
                     enabled = !list.busy,
@@ -558,11 +561,13 @@ private fun CreateRow(
     } else {
         PickerRow(
             icon = LibraryIcons.NewFolder,
-            title = if (named) {
-                stringResource(R.string.folder_picker_create_named, trimmed)
-            } else {
-                stringResource(R.string.folder_picker_new)
-            },
+            title = PickerTitle(
+                if (named) {
+                    stringResource(R.string.folder_picker_create_named, trimmed)
+                } else {
+                    stringResource(R.string.folder_picker_new)
+                },
+            ),
             accent = true,
             isSelected = false,
             isCurrent = false,
@@ -572,15 +577,19 @@ private fun CreateRow(
     }
 }
 
+/** A picker row's name, and the folder's colour mark ([dot]) when it has one. */
+private class PickerTitle(val text: String, val dot: FolderColor? = null)
+
 /**
  * One place to put the recording. Plain rows with no fill except the selected
  * one, washed in the tint with a tick — the one place the confirm button will
- * file into. Where the recording is now says so in a caption instead.
+ * file into. Where the recording is now says so in a caption instead. A folder
+ * with a colour mark shows it before its name.
  */
 @Composable
 private fun PickerRow(
     icon: ImageVector,
-    title: String,
+    title: PickerTitle,
     isSelected: Boolean,
     isCurrent: Boolean,
     enabled: Boolean,
@@ -611,22 +620,7 @@ private fun PickerRow(
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (tinted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (isCurrent) {
-                Text(
-                    text = stringResource(R.string.folder_picker_current),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        PickerRowText(title = title, tinted = tinted, isCurrent = isCurrent, modifier = Modifier.weight(1f))
         if (isSelected) {
             Spacer(Modifier.width(8.dp))
             Icon(
@@ -634,6 +628,33 @@ private fun PickerRow(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/** A picker row's name (after its colour mark, if any) and, for where the recording is now, a caption. */
+@Composable
+private fun PickerRowText(title: PickerTitle, tinted: Boolean, isCurrent: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (title.dot != null) {
+                FolderColorDot(title.dot)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = title.text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (tinted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (isCurrent) {
+            Text(
+                text = stringResource(R.string.folder_picker_current),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

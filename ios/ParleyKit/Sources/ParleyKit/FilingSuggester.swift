@@ -26,6 +26,16 @@ public struct FilingSuggestion: Equatable, Sendable {
         self.title = title
         self.folders = folders
     }
+
+    /// What is still worth offering once the user has answered part of the
+    /// question themselves — on the phone, by naming the meeting or picking
+    /// its folder while it was still recording. A name they typed is never
+    /// proposed over, and a folder they chose is never second-guessed; nil
+    /// when nothing is left.
+    public func answering(named: Bool, filed: Bool) -> FilingSuggestion? {
+        let kept = FilingSuggestion(title: named ? "" : title, folders: filed ? [] : folders)
+        return kept.title.isEmpty && kept.folders.isEmpty ? nil : kept
+    }
 }
 
 /// The pass that runs once a recording has been transcribed: read the
@@ -64,27 +74,24 @@ public enum FilingSuggester {
             Language(localization: Bundle.main.preferredLocalizations.first ?? "en")
         }
 
-        var instruction: String {
+        /// The `filing` task's `language` param.
+        var task: AiTask.Language {
             switch self {
-            case .traditionalChinese: return FilingPrompt.languageInstructionZhTW
-            case .english: return FilingPrompt.languageInstructionEn
+            case .traditionalChinese: return .zhTW
+            case .english: return .en
             }
         }
     }
 
-    /// The standing instruction: the shared rules, the language the answer is
-    /// written in, and the JSON shape asked for in words. Every piece comes out
-    /// of `FilingPrompt` (generated from `shared/prompts/filing.json`), which the
-    /// desktop and Android read too — drift between the platforms shows up as
-    /// the phone and the Mac disagreeing about what a meeting is called.
-    ///
-    /// The JSON shape is asked for in words rather than with an OpenAI
-    /// `response_format`: we have not verified that the worker in front of the
-    /// model passes it through, and a request rejected for an unknown field
-    /// costs the whole pass — while a model that answers in prose costs
-    /// nothing, because `parse` shrugs and the recording keeps its name.
-    static func systemPrompt(language: Language) -> String {
-        FilingPrompt.rules + language.instruction + FilingPrompt.jsonInstruction
+    /// The `filing` task: the shared rules, the language the answer is written
+    /// in and the JSON shape are the system prompt the cloud builds from the
+    /// registry (itself generated from `shared/prompts/filing.json`, which the
+    /// desktop and Android read too), so the phone sends only the language and
+    /// the user message. Drift between the platforms would show up as the phone
+    /// and the Mac disagreeing about what a meeting is called; there is now one
+    /// copy of the prompt to drift from.
+    static func task(language: Language) -> AiTask {
+        .filing(language: language.task)
     }
 
     // MARK: the call
@@ -92,9 +99,14 @@ public enum FilingSuggester {
     /// Run the pass over a recording's meta as it stands in the cloud: its
     /// transcript, the speaker names somebody gave it, its meeting context and
     /// the name it carries now.
+    ///
+    /// `recent`: each folder's example titles by folder id, as `folderExamples`
+    /// picks them — what the folder already holds, so the model can judge it by
+    /// its contents and not only its name. Empty = names (and notes) alone.
     public static func suggest(
         meta: RecordingMeta,
         folders: [CloudFolder],
+        recent: [String: [String]] = [:],
         language: Language,
         cloud: CloudClient
     ) async throws -> FilingSuggestion? {
@@ -104,6 +116,7 @@ public enum FilingSuggester {
             meetingContext: meta.meetingContext,
             currentTitle: meta.title,
             folders: folders,
+            recent: recent,
             language: language,
             cloud: cloud)
     }
@@ -120,6 +133,7 @@ public enum FilingSuggester {
         meetingContext: String,
         currentTitle: String,
         folders: [CloudFolder],
+        recent: [String: [String]] = [:],
         language: Language,
         cloud: CloudClient
     ) async throws -> FilingSuggestion? {
@@ -127,35 +141,15 @@ public enum FilingSuggester {
         guard !transcript.isEmpty else { return nil }
         let excerpt = capped(transcript)
 
-        let body = try JSONEncoder().encode(
-            request(
+        let data = try await cloud.chatCompletion(
+            task(language: language),
+            input: userMessage(
                 meetingContext: meetingContext, currentTitle: currentTitle, folders: folders,
-                transcript: excerpt, language: language))
-        let data = try await cloud.chatCompletion(body, feature: .meeting)
+                recent: recent, transcript: excerpt))
         guard let content = CloudChat.content(from: data), let payload = parse(content) else {
             return nil
         }
         return gate(payload, currentTitle: currentTitle, folders: folders, transcript: excerpt)
-    }
-
-    /// The whole request, as it goes on the wire. `transcript` is the already
-    /// rendered and capped excerpt.
-    static func request(
-        meetingContext: String, currentTitle: String, folders: [CloudFolder],
-        transcript: String, language: Language
-    ) -> CloudChat.Request {
-        CloudChat.Request(
-            model: FilingPrompt.model,
-            temperature: FilingPrompt.temperature,
-            maxTokens: FilingPrompt.maxTokens,
-            messages: [
-                .init(role: "system", content: systemPrompt(language: language)),
-                .init(
-                    role: "user",
-                    content: userMessage(
-                        meetingContext: meetingContext, currentTitle: currentTitle,
-                        folders: folders, transcript: transcript)),
-            ])
     }
 
     /// What survives of the model's answer. A title we will not use does not
@@ -179,27 +173,145 @@ public enum FilingSuggester {
     /// now (so the model can decline to rename it), the menu of existing homes,
     /// then the conversation.
     static func userMessage(
-        meetingContext: String, currentTitle: String, folders: [CloudFolder], transcript: String
+        meetingContext: String, currentTitle: String, folders: [CloudFolder],
+        recent: [String: [String]] = [:], transcript: String
     ) -> String {
         let context = meetingContext.trimmingCharacters(in: .whitespacesAndNewlines)
         let named = currentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         return (context.isEmpty ? "" : FilingPrompt.meetingContextPrefix + context + "\n\n")
             + FilingPrompt.currentTitlePrefix + (named.isEmpty ? FilingPrompt.untitled : named)
             + "\n\n"
-            + folderMenu(folders)
+            + folderMenu(folders, recent: recent)
             + FilingPrompt.transcriptHeader + "\n" + transcript
     }
 
-    /// Render the folder registry as the model's menu of existing homes.
-    static func folderMenu(_ folders: [CloudFolder]) -> String {
-        let names = personal(folders)
-            .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        if names.isEmpty {
+    /// Render the folder registry as the model's menu of existing homes: each
+    /// folder's name, the user's note about it, and the titles it already
+    /// holds. A port of the desktop's `folderEntry` / `filingUserMessage`
+    /// (`src/lib/ai/filing.ts`), byte for byte.
+    static func folderMenu(_ folders: [CloudFolder], recent: [String: [String]] = [:]) -> String {
+        let listed = personal(folders).filter {
+            !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        if listed.isEmpty {
             return FilingPrompt.noFolders + "\n\n"
         }
         return FilingPrompt.foldersHeader + "\n"
-            + names.map { "- \($0)" }.joined(separator: "\n") + "\n\n"
+            + listed.map { folderEntry($0, recent: recent[$0.id] ?? []) }.joined(separator: "\n")
+            + "\n\n"
+    }
+
+    /// One folder's entry in the menu: "- name", its note, then a line of what
+    /// it already holds.
+    static func folderEntry(_ folder: CloudFolder, recent: [String]) -> String {
+        let note = clipLine(folder.note ?? "", max: FilingPrompt.maxFolderNoteCharacters)
+        var line = "- " + folder.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            + (note.isEmpty ? "" : FilingPrompt.folderNoteSeparator + note)
+        let titles = recent.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !titles.isEmpty {
+            line += "\n" + FilingPrompt.folderRecentPrefix
+                + titles.joined(separator: FilingPrompt.folderRecentSeparator)
+        }
+        return line
+    }
+
+    // MARK: what each folder already holds
+
+    /// The shared placeholder patterns, compiled once, case-insensitive like
+    /// the desktop's `new RegExp(p, "i")`.
+    static let placeholderTitles: [NSRegularExpression] = FilingPrompt.placeholderTitlePatterns
+        .compactMap {
+            try? NSRegularExpression(pattern: javaScriptClasses($0), options: [.caseInsensitive])
+        }
+
+    /// JavaScript's whitespace set (what `\s` and `String.prototype.trim` use),
+    /// as an ICU set.
+    static let javaScriptWhitespace =
+        "[\\t\\n\\u000B\\f\\r \\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
+
+    /// The patterns are written for JavaScript, where `\d` and `\w` are ASCII
+    /// only; ICU's are Unicode-wide (a full-width digit is `\d`, a CJK letter is
+    /// `\w`), which would make the phone skip titles the desktop keeps. So the
+    /// three shorthand classes are spelled out as JavaScript reads them. ICU
+    /// accepts a nested set, so this holds inside `[...]` as well as outside.
+    static func javaScriptClasses(_ pattern: String) -> String {
+        var out = ""
+        var escaped = false
+        for c in pattern {
+            if escaped {
+                escaped = false
+                switch c {
+                case "d": out += "[0-9]"
+                case "w": out += "[A-Za-z0-9_]"
+                case "s": out += javaScriptWhitespace
+                default: out += "\\" + String(c)
+                }
+            } else if c == "\\" {
+                escaped = true
+            } else {
+                out.append(c)
+            }
+        }
+        if escaped { out += "\\" }
+        return out
+    }
+
+    /// Is this a title the recording was born with (a date stamp, a file name)
+    /// rather than one somebody gave it — and so says nothing about what the
+    /// folder it sits in holds?
+    public static func isPlaceholderTitle(_ title: String) -> Bool {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return true }
+        let range = NSRange(t.startIndex..., in: t)
+        return placeholderTitles.contains { $0.firstMatch(in: t, range: range) != nil }
+    }
+
+    /// Whitespace collapsed to single spaces (a note's line break would break
+    /// the menu's line structure) and cut to `max` code points, marked when
+    /// cut. Code points, like the transcript cap, so every platform cuts at the
+    /// same place.
+    static func clipLine(_ text: String, max: Int) -> String {
+        // JavaScript's whitespace, not ICU's, so the same characters collapse
+        // here as in the desktop's `/\s+/g`; after that the only whitespace
+        // left is " ", so trimming spaces is `trim()`.
+        let collapsed = text
+            .replacingOccurrences(
+                of: javaScriptWhitespace + "+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " "))
+        let scalars = Array(collapsed.unicodeScalars)
+        guard scalars.count > max else { return collapsed }
+        var out = String.UnicodeScalarView()
+        out.append(contentsOf: scalars[0..<max])
+        return String(out) + FilingPrompt.truncationMarker
+    }
+
+    /// The example titles for each folder, by folder id: its
+    /// `FilingPrompt.maxFolderExampleTitles` most recent recordings, newest
+    /// first, skipping the recording being filed (it would only describe
+    /// itself) and every placeholder title, each clipped as it will be sent.
+    /// The desktop's `folderExamples`, so a folder reads the same to the model
+    /// whichever device asks.
+    public static func folderExamples(
+        _ recordings: [CloudRecordingSummary], excluding excludeId: String?
+    ) -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        // Stable newest-first, like the desktop's Array.prototype.sort.
+        let newestFirst = recordings.enumerated()
+            .sorted { a, b in
+                a.element.createdAt != b.element.createdAt
+                    ? a.element.createdAt > b.element.createdAt : a.offset < b.offset
+            }
+            .map(\.element)
+        for r in newestFirst {
+            guard let folderId = r.folderId, !folderId.isEmpty, r.id != excludeId,
+                !isPlaceholderTitle(r.title)
+            else { continue }
+            var list = out[folderId] ?? []
+            if list.count >= FilingPrompt.maxFolderExampleTitles { continue }
+            list.append(clipLine(r.title, max: FilingPrompt.maxFolderExampleCharacters))
+            out[folderId] = list
+        }
+        return out
     }
 
     /// Filing is a personal-library action: a recording on the phone lives in

@@ -7,6 +7,7 @@ import com.pathors.parley.cloud.RecordingMeta
 import com.pathors.parley.cloud.TranscriptSegmentDto
 import com.pathors.parley.filing.FilingPass
 import com.pathors.parley.kit.ActionItem
+import com.pathors.parley.kit.AiTask
 import com.pathors.parley.kit.AnalysisLens
 import com.pathors.parley.kit.ChatCompletions
 import com.pathors.parley.kit.ChatGate
@@ -170,13 +171,13 @@ class StudyPass(
      */
     private val gate: ChatGate = ChatGate(),
 ) {
-    /** One model call, for its time limit and the feature it bills to. */
-    enum class Call(private val seconds: Int, val feature: CloudChat.Feature) {
-        MEETING_KIND(StudyPrompts.TIMEOUT_SECONDS_MEETING_KIND, CloudChat.Feature.MEETING),
-        FINDINGS(StudyPrompts.TIMEOUT_SECONDS_FINDINGS, CloudChat.Feature.MEETING),
-        ACTION_ITEMS(StudyPrompts.TIMEOUT_SECONDS_ACTION_ITEMS, CloudChat.Feature.MEETING),
-        BRIEF(StudyPrompts.TIMEOUT_SECONDS_BRIEF, CloudChat.Feature.REPORT),
-        DELIVERY(StudyPrompts.TIMEOUT_SECONDS_DELIVERY, CloudChat.Feature.MEETING),
+    /** One model call, for its time limit. What it bills to is its [AiTask]'s. */
+    enum class Call(private val seconds: Int) {
+        MEETING_KIND(StudyPrompts.TIMEOUT_SECONDS_MEETING_KIND),
+        FINDINGS(StudyPrompts.TIMEOUT_SECONDS_FINDINGS),
+        ACTION_ITEMS(StudyPrompts.TIMEOUT_SECONDS_ACTION_ITEMS),
+        BRIEF(StudyPrompts.TIMEOUT_SECONDS_BRIEF),
+        DELIVERY(StudyPrompts.TIMEOUT_SECONDS_DELIVERY),
         ;
 
         fun defaultTimeoutMs(): Long = seconds * MS_PER_SECOND
@@ -421,12 +422,8 @@ class StudyPass(
         val evals = EvalPresets.forKind(kind, input.language)
         val answer = ask(
             Call.FINDINGS,
-            StudyPromptBuilder.request(
-                StudyPrompts.MODEL_FINDINGS,
-                StudyPromptBuilder.timelineSystem(lens, input.language) +
-                    StudyPromptBuilder.phoneSchema(StudyPrompts.SCHEMA_TIMELINE.getValue(lens.wire)),
-                StudyPromptBuilder.timelinePrompt(input.brief, evals, input.timestamped),
-            ),
+            AiTask.timeline(lens, input.language),
+            StudyPromptBuilder.timelinePrompt(input.brief, evals, input.timestamped),
         )
         val events = StudyMapping.timelineEvents(answer, input.segments, evals, lens) { newId() }
             ?: throw StageFailure(StudyFailure.UNREADABLE)
@@ -441,12 +438,8 @@ class StudyPass(
         StudyMapping.meetingKind(
             ask(
                 Call.MEETING_KIND,
-                StudyPromptBuilder.request(
-                    StudyPrompts.MODEL_MEETING_KIND,
-                    StudyPromptBuilder.meetingKindSystem() +
-                        StudyPromptBuilder.phoneSchema(StudyPrompts.SCHEMA_MEETING_KIND),
-                    StudyPromptBuilder.meetingKindPrompt(input.brief, input.timestamped),
-                ),
+                AiTask.meetingKind(),
+                StudyPromptBuilder.meetingKindPrompt(input.brief, input.timestamped),
             ),
         )
     } catch (e: CancellationException) {
@@ -463,12 +456,8 @@ class StudyPass(
         val lens = AnalysisLens.of(input.kind)
         val answer = ask(
             Call.ACTION_ITEMS,
-            StudyPromptBuilder.request(
-                StudyPrompts.MODEL_ACTION_ITEMS,
-                StudyPromptBuilder.actionItemsSystem(lens, input.language) +
-                    StudyPromptBuilder.phoneSchema(StudyPrompts.SCHEMA_ACTION_ITEMS),
-                StudyPromptBuilder.actionItemsPrompt(input.brief, findings, input.timestamped),
-            ),
+            AiTask.actionItems(lens, input.language),
+            StudyPromptBuilder.actionItemsPrompt(input.brief, findings, input.timestamped),
         )
         val items = StudyMapping.actionItems(answer, findings) { newId() }
             ?: throw StageFailure(StudyFailure.UNREADABLE)
@@ -486,15 +475,12 @@ class StudyPass(
         val text = try {
             ask(
                 Call.BRIEF,
-                StudyPromptBuilder.request(
-                    StudyPrompts.MODEL_BRIEF,
-                    StudyPromptBuilder.briefSystem(lens, input.language),
-                    StudyPromptBuilder.briefPrompt(
-                        input.brief,
-                        EvalPresets.forKind(input.kind, input.language),
-                        ActionItem.listFromJson(meta.raw[ACTION_ITEMS]),
-                        input.timestamped,
-                    ),
+                AiTask.report(lens, input.language),
+                StudyPromptBuilder.briefPrompt(
+                    input.brief,
+                    EvalPresets.forKind(input.kind, input.language),
+                    ActionItem.listFromJson(meta.raw[ACTION_ITEMS]),
+                    input.timestamped,
                 ),
             ).takeIf { it.isNotBlank() } ?: throw StageFailure(StudyFailure.UNREADABLE)
         } catch (e: CancellationException) {
@@ -520,12 +506,8 @@ class StudyPass(
         val before: JsonElement? = meta.raw[DELIVERY]
         val answer = ask(
             Call.DELIVERY,
-            StudyPromptBuilder.request(
-                StudyPrompts.MODEL_DELIVERY,
-                StudyPromptBuilder.deliverySystem(input.language) +
-                    StudyPromptBuilder.phoneSchema(StudyPrompts.SCHEMA_DELIVERY),
-                StudyPromptBuilder.deliveryPrompt(input.brief, meta.speechRateHz, input.language, input.plain),
-            ),
+            AiTask.delivery(input.language),
+            StudyPromptBuilder.deliveryPrompt(input.brief, meta.speechRateHz, input.language, input.plain),
         )
         val assessment: DeliveryAssessment = StudyMapping.deliveryAssessment(answer)
             ?: throw StageFailure(StudyFailure.UNREADABLE)
@@ -535,10 +517,13 @@ class StudyPass(
         return Outcome.Done(written ?: cloud.meta(recordingId))
     }
 
-    /** One model call within its time limit; the assistant's text, or a failure. */
-    private suspend fun ask(call: Call, request: CloudChat.Request): String {
-        val body = CloudChat.encode(request)
-        val response = gate.run { withTimeoutOrNull(timeoutMs(call)) { chat.chatCompletion(body, call.feature) } }
+    /**
+     * One model call within its time limit; the assistant's text, or a
+     * failure. The cloud builds the stage's system prompt and output schema
+     * from [task]; the phone sends only [userMessage].
+     */
+    private suspend fun ask(call: Call, task: AiTask, userMessage: String): String {
+        val response = gate.run { withTimeoutOrNull(timeoutMs(call)) { chat.chatCompletion(task, userMessage) } }
             ?: throw StageFailure(StudyFailure.TIMEOUT)
         return CloudChat.content(response) ?: throw StageFailure(StudyFailure.UNREADABLE)
     }

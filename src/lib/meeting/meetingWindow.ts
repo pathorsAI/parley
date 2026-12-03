@@ -54,11 +54,17 @@ const MIRRORED = [
   // would undo one or the other — so a click travels as toggleMeetingTodo.
   "todos",
   "meetingEndAt",
+  // The playbook, shown read-only in the window's meeting draft panel. Not
+  // EDITABLE: the meeting's copy is set up in the draft before it starts.
+  "meetingPlaybook",
   "autoAnalyze",
   "autoAnalyzeSec",
   // The live suggestion on screen (meeting/liveSuggestRun.ts): made in the
-  // main window, shown here. Its on/off is a setting, synced like the others.
+  // main window, shown here, with this meeting's switch and the draft it
+  // came from — no draft, no 建議 tab and no switch.
   "liveSuggestion",
+  "meetingLiveSuggest",
+  "meetingDraftId",
   // Every suggestion shown this meeting: the 教練 tab's running list.
   "liveSuggestLog",
 ] as const satisfies readonly (keyof ParleyState)[];
@@ -161,10 +167,10 @@ function runCommand(cmd: MeetingCommand): void {
       endSilentMeeting("confirmed").catch(fail);
       break;
     case "toggleLiveSuggest": {
-      // A setting, but switched here: the main window owns the persisted
-      // settings, and the meeting window learns the result through settingsSync.
-      const s = useStore.getState();
-      s.updateSettings({ liveSuggestions: !s.settings.liveSuggestions });
+      // This meeting's switch, in the live store the meeting window mirrors.
+      // Only a meeting from a draft has one.
+      const s = useLiveStore.getState();
+      if (s.meetingDraftId) useLiveStore.setState({ meetingLiveSuggest: !s.meetingLiveSuggest });
       break;
     }
   }
@@ -240,7 +246,7 @@ export function initMeetingWindowHost(): () => void {
   const broadcast = () => {
     clearTimeout(timer);
     timer = undefined;
-    void emitEvent(STATE, pick(useLiveStore.getState(), MIRRORED)).catch((error) =>
+    emitEvent(STATE, pick(useLiveStore.getState(), MIRRORED)).catch((error) =>
       log.warn("meeting-window: state broadcast failed", { error: String(error) }),
     );
   };

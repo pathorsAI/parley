@@ -75,6 +75,32 @@ describe("notesLineCount", () => {
     expect(notesLineCount("# Agenda\n\n1. a\n2. b\n\n- [ ] \n```\ncode\n```")).toBe(4);
     expect(notesLineCount("plain\nold\nnotes")).toBe(3);
   });
+
+  it.each([
+    ["empty bullets", ["-", "* ", "+", "  - "]],
+    ["empty numbered items", ["1.", "2) ", "10. "]],
+    ["empty tasks", ["- [ ]", "- [x] ", "* [X]", "1. [ ]", "- []"]],
+    ["quote markers", [">", ">> ", "  > "]],
+    ["heading hashes", ["#", "### ", "######"]],
+    ["code fences", ["```", "```ts", "~~~", "~~~~ python"]],
+    ["rules", ["---", "***", "___", "- - -", "* * * *"]],
+  ])("%s count for nothing", (_name, lines) => {
+    expect(notesLineCount(lines.join("\n"))).toBe(0);
+  });
+
+  it.each([
+    ["a bullet with text", "- a"],
+    ["a task with text", "- [ ] buy milk"],
+    ["a numbered item with text", "1. a"],
+    ["a quote with text", "> said"],
+    ["a heading with text", "# Agenda"],
+    ["seven hashes", "#######"],
+    ["two dashes", "--"],
+    ["mixed rule marks with text", "--- end"],
+    ["a numbered marker without its dot", "1"],
+  ])("%s is a note", (_name, line) => {
+    expect(notesLineCount(line)).toBe(1);
+  });
 });
 
 describe("notesForDisplay", () => {

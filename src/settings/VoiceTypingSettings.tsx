@@ -279,6 +279,46 @@ function useShortcutRecorder(
   }, [recording]);
 }
 
+/** The polish step's custom instructions. Typed into a local draft and saved
+ *  on blur: a settings write broadcasts to every window, which is too much per
+ *  keystroke. Its own component so the draft's hooks run on every render of
+ *  it, not after VoiceTypingSettings' early return. */
+function CustomInstructionsField() {
+  const { t } = useI18n();
+  const updateSettings = useStore((s) => s.updateSettings);
+  const savedInstructions = useStore((s) => s.settings.voiceTypingCustomInstructions ?? "");
+  const [instructionsDraft, setInstructionsDraft] = useState(savedInstructions);
+  useEffect(() => setInstructionsDraft(savedInstructions), [savedInstructions]);
+  const saveInstructions = () => {
+    if (instructionsDraft !== savedInstructions) {
+      updateSettings({ voiceTypingCustomInstructions: instructionsDraft });
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="voice-typing-instructions" className="flex items-center gap-1.5 text-sm font-medium">
+        {t("settings.voiceTyping.customInstructions")}
+        <InfoTip label={t("settings.info")}>{t("settings.voiceTyping.customInstructions.hint")}</InfoTip>
+      </label>
+      <Textarea
+        id="voice-typing-instructions"
+        value={instructionsDraft}
+        maxLength={MAX_CUSTOM_INSTRUCTIONS_CHARS}
+        placeholder={t("settings.voiceTyping.customInstructions.placeholder")}
+        onChange={(e) => setInstructionsDraft(e.target.value)}
+        onBlur={saveInstructions}
+        className="min-h-20 resize-y text-xs"
+      />
+      <p className="self-end text-[10px] tabular-nums text-muted-foreground">
+        {t("settings.voiceTyping.customInstructions.count", {
+          count: instructionsDraft.length,
+          max: MAX_CUSTOM_INSTRUCTIONS_CHARS,
+        })}
+      </p>
+    </div>
+  );
+}
+
 /** The recorder button's leading icon: spinner while saving, pulsing dot while
  *  capturing, otherwise the keyboard glyph. */
 function recorderIcon(saving: boolean, recording: boolean): ReactNode {
@@ -499,16 +539,6 @@ export const VoiceTypingSettings = () => {
   // nothing happens.
   const polishHasProvider = hasProviderKey(settings, "realtime");
   const polishStyle = settings.voiceTypingPolishStyle;
-  // Typed into a local draft and saved on blur: a settings write broadcasts to
-  // every window, which is too much per keystroke.
-  const savedInstructions = settings.voiceTypingCustomInstructions ?? "";
-  const [instructionsDraft, setInstructionsDraft] = useState(savedInstructions);
-  useEffect(() => setInstructionsDraft(savedInstructions), [savedInstructions]);
-  const saveInstructions = () => {
-    if (instructionsDraft !== savedInstructions) {
-      updateSettings({ voiceTypingCustomInstructions: instructionsDraft });
-    }
-  };
   // "Label: what it does" lines for the hover explanations.
   const sep = language === "zh-TW" ? "：" : ": ";
 
@@ -596,29 +626,7 @@ export const VoiceTypingSettings = () => {
         />
       </div>
 
-      {polishStyle !== "off" && (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="voice-typing-instructions" className="flex items-center gap-1.5 text-sm font-medium">
-            {t("settings.voiceTyping.customInstructions")}
-            <InfoTip label={t("settings.info")}>{t("settings.voiceTyping.customInstructions.hint")}</InfoTip>
-          </label>
-          <Textarea
-            id="voice-typing-instructions"
-            value={instructionsDraft}
-            maxLength={MAX_CUSTOM_INSTRUCTIONS_CHARS}
-            placeholder={t("settings.voiceTyping.customInstructions.placeholder")}
-            onChange={(e) => setInstructionsDraft(e.target.value)}
-            onBlur={saveInstructions}
-            className="min-h-20 resize-y text-xs"
-          />
-          <p className="self-end text-[10px] tabular-nums text-muted-foreground">
-            {t("settings.voiceTyping.customInstructions.count", {
-              count: instructionsDraft.length,
-              max: MAX_CUSTOM_INSTRUCTIONS_CHARS,
-            })}
-          </p>
-        </div>
-      )}
+      {polishStyle !== "off" && <CustomInstructionsField />}
 
       {polishStyle !== "off" && (
         <div className="flex items-center justify-between gap-2">
