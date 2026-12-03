@@ -43,11 +43,30 @@ export function AddReveal({
     }
   }, [open]);
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const closeRef = useRef<(returnFocus: boolean) => void>(() => {});
+
+  // Esc anywhere in the open form folds it back. Listened on the element so
+  // the form itself stays a plain container in the markup.
+  useEffect(() => {
+    const form = formRef.current;
+    if (!open || !form) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) {
+        e.preventDefault();
+        closeRef.current(true);
+      }
+    };
+    form.addEventListener("keydown", onKey);
+    return () => form.removeEventListener("keydown", onKey);
+  }, [open]);
+
   function close(returnFocus: boolean) {
     refocus.current = returnFocus;
     onCancel();
     setOpen(false);
   }
+  closeRef.current = close;
 
   if (!open) {
     return (
@@ -65,6 +84,7 @@ export function AddReveal({
 
   return (
     <form
+      ref={formRef}
       {...{ [ADDING_ATTR]: "" }}
       onSubmit={(e) => {
         e.preventDefault();
@@ -72,12 +92,6 @@ export function AddReveal({
         // Clicking the add button moved focus onto it; the next item starts in
         // the first input again.
         e.currentTarget.querySelector("input")?.focus();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.nativeEvent.isComposing) {
-          e.preventDefault();
-          close(true);
-        }
       }}
       onBlur={(e) => {
         if (isEmpty && !e.currentTarget.contains(e.relatedTarget as Node | null)) close(false);

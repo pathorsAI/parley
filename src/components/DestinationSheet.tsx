@@ -814,6 +814,33 @@ function NewFolderRow({
   );
 }
 
+/** The compact chip trigger of {@link DestinationField}: dashed while nothing
+ *  is picked; `form` sizes it to the meeting draft's meta row. */
+function DestinationChip({
+  title,
+  text,
+  isOrg,
+  unpicked,
+  form,
+  onOpen,
+}: Readonly<{ title: string; text: string; isOrg: boolean; unpicked: boolean; form: boolean; onOpen: () => void }>) {
+  const size = form ? "h-8 gap-1.5 rounded-[8px] border-[#dadee5] px-2.5 text-sm dark:border-input" : "h-6 rounded-md px-2 text-xs";
+  const tone = unpicked ? "border-dashed bg-background text-foreground/80" : "bg-muted/40 text-foreground";
+  const Icon = isOrg ? UsersRound : Folder;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={title}
+      title={title}
+      className={`flex max-w-56 min-w-0 cursor-pointer items-center gap-2 border transition-colors hover:bg-muted/60 ${size} ${tone}`}
+    >
+      <Icon className={`${form ? "size-3.5" : "size-3"} shrink-0`} />
+      <span className="min-w-0 truncate">{text}</span>
+    </button>
+  );
+}
+
 // ── The field ───────────────────────────────────────────────────────────────
 
 /**
@@ -872,22 +899,14 @@ export function DestinationField({
       : undefined;
 
   const trigger = chip ? (
-    <button
-      type="button"
-      onClick={() => setOpen(true)}
-      aria-label={title}
+    <DestinationChip
       title={title}
-      className={`flex max-w-56 min-w-0 cursor-pointer items-center gap-2 border transition-colors hover:bg-muted/60 ${
-        form ? "h-8 gap-1.5 rounded-[8px] border-[#dadee5] px-2.5 text-sm dark:border-input" : "h-6 rounded-md px-2 text-xs"
-      } ${unpicked ? "border-dashed bg-background text-foreground/80" : "bg-muted/40 text-foreground"}`}
-    >
-      {isOrg ? (
-        <UsersRound className={`${form ? "size-3.5" : "size-3"} shrink-0`} />
-      ) : (
-        <Folder className={`${form ? "size-3.5" : "size-3"} shrink-0`} />
-      )}
-      <span className="min-w-0 truncate">{unpicked ? chip.empty : label}</span>
-    </button>
+      text={unpicked ? chip.empty : label}
+      isOrg={isOrg}
+      unpicked={unpicked}
+      form={form}
+      onOpen={() => setOpen(true)}
+    />
   ) : null;
 
   return (
