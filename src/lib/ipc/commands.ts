@@ -255,6 +255,11 @@ export interface AudioPiece {
  *  backfill); delete it with {@link discardUploadParts}. */
 export const extractAudioRanges = (args: { path: string; ranges: [number, number][] }) =>
   invoke<{ path: string; pieces: AudioPiece[] }>("extract_audio_ranges", args);
+/** The level of each 20 ms frame of `[startMs, endMs]` ranges of a recording,
+ *  in dBFS (16 kHz mono; digital silence reads -100), one array per range. Gap
+ *  backfill uses it to leave silence out of what it sends. */
+export const measureAudioLevels = (args: { path: string; ranges: [number, number][] }) =>
+  invoke<number[][]>("measure_audio_levels", args);
 export const preparePlaybackFallback = (args: { audioPath: string }) =>
   invoke<string>("prepare_playback_fallback", args);
 

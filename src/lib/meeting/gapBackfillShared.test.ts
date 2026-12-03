@@ -19,14 +19,29 @@ const {
   planGapRanges,
   mapSliceSegments,
   mergeGapSegments,
+  refineGapRanges,
+  speechThresholdDbfs,
   GAP_MIN_MS,
   GAP_PAD_MS,
   GAP_JOIN_MS,
+  MERGE_TIME_COVER,
+  MERGE_NOVEL_MIN_TOKENS,
+  MERGE_NOVEL_MIN_RATIO,
+  MERGE_TEXT_WINDOW_MS,
+  ENERGY_FRAME_MS,
+  SILENCE_MIN_MS,
+  ENERGY_FLOOR_DBFS,
+  NOISE_FLOOR_PERCENTILE,
+  SPEECH_MARGIN_DB,
+  SPEECH_THRESHOLD_MIN_DBFS,
+  SPEECH_THRESHOLD_MAX_DBFS,
+  SPEECH_EDGE_MIN_MS,
 } = await import("./coverageBackfill");
 import type { TranscriptSegment } from "../types";
 
 interface LiveLine {
   id: string;
+  text?: string;
   startMs: number;
   endMs: number;
   isFinal?: boolean;
@@ -38,7 +53,7 @@ interface SliceLine {
   isFinal?: boolean;
 }
 interface Cases {
-  constants: { gapMinMs: number; gapPadMs: number; gapJoinMs: number };
+  constants: Record<string, number>;
   plans: { name: string; totalMs: number; live: LiveLine[]; needsBackfill: boolean; ranges: [number, number][]; wholeFile: boolean }[];
   merges: {
     name: string;
@@ -50,6 +65,16 @@ interface Cases {
     merged: string[];
     added: number;
   }[];
+  silences: {
+    name: string;
+    totalMs: number;
+    live: LiveLine[];
+    ranges: [number, number][];
+    /** Per range, run-length encoded: [dBFS, frames] pairs. */
+    levels: [number, number][][];
+    thresholdDbfs: number | null;
+    refined: [number, number][];
+  }[];
 }
 
 const cases = JSON.parse(
@@ -60,7 +85,7 @@ const live = (l: LiveLine): TranscriptSegment => ({
   id: l.id,
   source: "mix",
   speaker: 1,
-  text: l.id,
+  text: l.text ?? l.id,
   isFinal: l.isFinal ?? true,
   startMs: l.startMs,
   endMs: l.endMs,
@@ -68,7 +93,23 @@ const live = (l: LiveLine): TranscriptSegment => ({
 
 describe("shared/gap-backfill/cases.json", () => {
   it("uses the same constants", () => {
-    expect({ gapMinMs: GAP_MIN_MS, gapPadMs: GAP_PAD_MS, gapJoinMs: GAP_JOIN_MS }).toEqual(cases.constants);
+    expect({
+      gapMinMs: GAP_MIN_MS,
+      gapPadMs: GAP_PAD_MS,
+      gapJoinMs: GAP_JOIN_MS,
+      mergeTimeCover: MERGE_TIME_COVER,
+      mergeNovelMinTokens: MERGE_NOVEL_MIN_TOKENS,
+      mergeNovelMinRatio: MERGE_NOVEL_MIN_RATIO,
+      mergeTextWindowMs: MERGE_TEXT_WINDOW_MS,
+      energyFrameMs: ENERGY_FRAME_MS,
+      silenceMinMs: SILENCE_MIN_MS,
+      energyFloorDbfs: ENERGY_FLOOR_DBFS,
+      noiseFloorPercentile: NOISE_FLOOR_PERCENTILE,
+      speechMarginDb: SPEECH_MARGIN_DB,
+      speechThresholdMinDbfs: SPEECH_THRESHOLD_MIN_DBFS,
+      speechThresholdMaxDbfs: SPEECH_THRESHOLD_MAX_DBFS,
+      speechEdgeMinMs: SPEECH_EDGE_MIN_MS,
+    }).toEqual(cases.constants);
   });
 
   describe.each(cases.plans)("plan: $name", (c) => {
@@ -112,6 +153,21 @@ describe("shared/gap-backfill/cases.json", () => {
       expect(segments.map((s) => s.text)).toEqual(c.merged);
       expect(added).toBe(c.added);
       for (const l of liveSegments) expect(segments).toContainEqual(l);
+    });
+  });
+
+  describe.each(cases.silences)("silence: $name", (c) => {
+    const report = coverageReport(c.live.map(live), c.totalMs);
+    const levels = c.levels.map((runs) => runs.flatMap(([db, n]) => new Array<number>(n).fill(db)));
+
+    it("plans the expected ranges", () => {
+      expect(planGapRanges(report).map((r) => [r.startMs, r.endMs])).toEqual(c.ranges);
+    });
+
+    it("finds the expected speech threshold and leaves the silence out", () => {
+      const ranges = c.ranges.map(([startMs, endMs]) => ({ startMs, endMs }));
+      expect(speechThresholdDbfs(levels)).toBe(c.thresholdDbfs);
+      expect(refineGapRanges(report, ranges, levels).map((r) => [r.startMs, r.endMs])).toEqual(c.refined);
     });
   });
 });

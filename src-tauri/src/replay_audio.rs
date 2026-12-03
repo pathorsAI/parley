@@ -930,6 +930,108 @@ pub fn extract_ranges_for_upload(
     }
 }
 
+/// Samples per level frame: 20 ms at 16 kHz, the frame the gap backfill's
+/// silence rule counts in (`ENERGY_FRAME_MS` in `coverageBackfill.ts`).
+const LEVEL_FRAME_SAMPLES: u64 = 320;
+/// What digital silence reads as, in dBFS (`ENERGY_FLOOR_DBFS`).
+const LEVEL_FLOOR_DBFS: f64 = -100.0;
+
+/// Per-frame sums of squares over sample ranges, fed a decode chunk at a time.
+/// Pure, so the frame arithmetic is testable without audio.
+struct FrameLevels {
+    /// `[start, end)` in samples, as asked for (not sorted, may overlap).
+    ranges: Vec<(u64, u64)>,
+    /// Per range, per frame: (sum of squares, samples seen).
+    frames: Vec<Vec<(f64, u32)>>,
+}
+
+impl FrameLevels {
+    fn new(ranges_ms: &[(u64, u64)]) -> Self {
+        let ranges: Vec<(u64, u64)> = ranges_ms
+            .iter()
+            .map(|&(s, e)| (s * SAMPLES_PER_MS, e.max(s) * SAMPLES_PER_MS))
+            .collect();
+        let frames = ranges
+            .iter()
+            .map(|&(s, e)| vec![(0.0, 0); (e - s).div_ceil(LEVEL_FRAME_SAMPLES) as usize])
+            .collect();
+        Self { ranges, frames }
+    }
+
+    /// Account for `pcm`, which starts at absolute sample `at`.
+    fn feed(&mut self, at: u64, pcm: &[i16]) {
+        let end = at + pcm.len() as u64;
+        for (&(s, e), frames) in self.ranges.iter().zip(self.frames.iter_mut()) {
+            for abs in s.max(at)..e.min(end) {
+                let v = f64::from(pcm[(abs - at) as usize]) / 32_768.0;
+                let frame = &mut frames[((abs - s) / LEVEL_FRAME_SAMPLES) as usize];
+                frame.0 += v * v;
+                frame.1 += 1;
+            }
+        }
+    }
+
+    /// Each range's frame levels in dBFS, to 0.1 dB, floored at
+    /// [`LEVEL_FLOOR_DBFS`]. Frames the decode never reached (a range past the
+    /// end of the audio) are left off, so a range may have fewer frames than
+    /// its length — the caller treats unmeasured audio as not silent.
+    fn finish(self) -> Vec<Vec<f64>> {
+        self.frames
+            .into_iter()
+            .map(|frames| {
+                frames
+                    .into_iter()
+                    .take_while(|&(_, n)| n > 0)
+                    .map(|(sum, n)| level_dbfs(sum / f64::from(n)))
+                    .collect()
+            })
+            .collect()
+    }
+}
+
+/// A mean square (full scale = 1) as dBFS, to 0.1 dB, floored.
+fn level_dbfs(mean_square: f64) -> f64 {
+    if mean_square <= 0.0 {
+        return LEVEL_FLOOR_DBFS;
+    }
+    let db = (10.0 * mean_square.log10()).max(LEVEL_FLOOR_DBFS);
+    (db * 10.0).round() / 10.0
+}
+
+/// The level of every 20 ms frame of each of `ranges_ms` in `input`, in dBFS,
+/// from the same 16 kHz mono decode the gap slice is cut from — so the gap
+/// backfill can leave silence out of what it sends (pathorsAI/parley-internal#109).
+/// Decodes once, streaming, and stops after the last range.
+pub fn measure_range_levels(input: &Path, ranges_ms: &[(u64, u64)]) -> Result<Vec<Vec<f64>>> {
+    let mut levels = FrameLevels::new(ranges_ms);
+    let last = levels.ranges.iter().map(|&(_, e)| e).max().unwrap_or(0);
+    let mut at = 0u64;
+    let streamed = stream_16k_mono_i16(input, &mut |pcm| {
+        if at >= last {
+            return Err(PastLastRange.into());
+        }
+        levels.feed(at, pcm);
+        at += pcm.len() as u64;
+        Ok(())
+    });
+    match streamed {
+        Err(e) if !e.is::<PastLastRange>() => Err(e),
+        _ => Ok(levels.finish()),
+    }
+}
+
+/// How [`measure_range_levels`] stops the decode early; not a failure.
+#[derive(Debug)]
+struct PastLastRange;
+
+impl std::fmt::Display for PastLastRange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("past the last range")
+    }
+}
+
+impl std::error::Error for PastLastRange {}
+
 /// One upload's compressed file, kept after transcription so saving the
 /// recording to history can move it into place instead of encoding the same
 /// source a second time. Remembered with the source's size and mtime so a
@@ -1443,6 +1545,62 @@ mod tests {
         assert!(extract_ranges_for_upload(&src, &[(20_000, 30_000)]).is_err());
         assert!(extract_ranges_for_upload(&src, &[]).is_err());
         let _ = std::fs::remove_file(&src);
+    }
+
+    /// Frame arithmetic: 320-sample frames from each range's own start, a
+    /// partial last frame averaged over what it holds, chunks split anywhere.
+    #[test]
+    fn frame_levels_count_from_each_range_start() {
+        // 0..1000 ms: digital silence; 1000..2000 ms: full-scale square wave.
+        let mut pcm = vec![0i16; 16_000];
+        pcm.extend((0..16_000).map(|i| if i % 2 == 0 { i16::MAX } else { -i16::MAX }));
+        let mut levels = FrameLevels::new(&[(990, 1_030), (0, 10), (1_500, 3_000)]);
+        for (i, chunk) in pcm.chunks(777).enumerate() {
+            levels.feed((i * 777) as u64, chunk);
+        }
+        let out = levels.finish();
+        // (990, 1030): frame 0 = 10 ms silence + 10 ms tone, frame 1 = tone.
+        assert_eq!(out[0], vec![-3.0, 0.0]);
+        assert_eq!(out[1], vec![-100.0]);
+        // (1500, 3000): only 500 ms was decoded → 25 frames, the rest unknown.
+        assert_eq!(out[2].len(), 25);
+        assert!(out[2].iter().all(|&db| db == 0.0), "{:?}", out[2]);
+    }
+
+    #[test]
+    fn level_dbfs_floors_and_rounds() {
+        assert_eq!(level_dbfs(0.0), LEVEL_FLOOR_DBFS);
+        assert_eq!(level_dbfs(1e-30), LEVEL_FLOOR_DBFS);
+        assert_eq!(level_dbfs(1.0), 0.0);
+        // A sine at amplitude 0.001 (-60 dBFS peak) has RMS -63.0 dBFS.
+        assert_eq!(level_dbfs(0.5e-6), -63.0);
+    }
+
+    /// The real decoder path: an Ogg/Opus recording of tone, silence, tone
+    /// reads loud where the tone is and at the floor where it is not.
+    #[test]
+    fn measure_range_levels_reads_a_recording() {
+        let mut pcm = sine_16k(2);
+        pcm.extend(vec![0i16; 16_000 * 6]);
+        pcm.extend(sine_16k(2));
+        let src = temp("levels-src", "ogg");
+        encode_opus_ogg(&pcm, &src).unwrap();
+        let out =
+            measure_range_levels(&src, &[(500, 1_500), (3_000, 7_000), (8_500, 9_500)]).unwrap();
+        let _ = std::fs::remove_file(&src);
+        assert_eq!(
+            out.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![50, 200, 50]
+        );
+        // 12 000 amplitude sine: RMS ≈ -12.7 dBFS.
+        for tone in [&out[0], &out[2]] {
+            assert!(tone.iter().all(|&db| (db + 12.7).abs() < 1.5), "{tone:?}");
+        }
+        assert!(out[1].iter().all(|&db| db < -60.0), "{:?}", out[1]);
+        assert!(
+            measure_range_levels(&src, &[(0, 1_000)]).is_err(),
+            "a missing file is an error"
+        );
     }
 
     #[test]

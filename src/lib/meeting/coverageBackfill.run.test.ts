@@ -13,10 +13,12 @@ const h = vi.hoisted(() => {
     entries: new Map<string, { meta: Record<string, unknown>; audioPath: string | null }>(),
     readHistoryEntry: vi.fn(),
     extractAudioRanges: vi.fn(),
+    measureAudioLevels: vi.fn(),
     discardUploadParts: vi.fn(async () => {}),
     transcribeRecording: vi.fn(),
     pushToCloud: vi.fn(async () => {}),
     saved: [] as { id: string; meta: Record<string, unknown> }[],
+    log: { info: vi.fn(), warn: vi.fn() },
   };
 });
 
@@ -33,10 +35,11 @@ vi.mock("../store", () => ({
 }));
 vi.mock("../cloud/client", () => ({ cloudToken: () => "t" }));
 vi.mock("../tauriEvents", () => ({ isTauri: () => true }));
-vi.mock("../log", () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
+vi.mock("../log", () => ({ log: h.log }));
 vi.mock("../ipc/commands", () => ({
   readHistoryEntry: h.readHistoryEntry,
   extractAudioRanges: h.extractAudioRanges,
+  measureAudioLevels: h.measureAudioLevels,
   discardUploadParts: h.discardUploadParts,
 }));
 vi.mock("../replay/ingest", () => ({ transcribeRecording: h.transcribeRecording }));
@@ -92,7 +95,16 @@ beforeEach(() => {
   h.saved.length = 0;
   vi.clearAllMocks();
   h.readHistoryEntry.mockImplementation(async ({ id }: { id: string }) => h.entries.get(id));
+  // Speech everywhere unless a test says otherwise.
+  h.measureAudioLevels.mockImplementation(async ({ ranges }: { ranges: [number, number][] }) =>
+    ranges.map(([s, e]) => frames([[-20, e - s]])),
+  );
 });
+
+/** Levels for runs of `[dBFS, ms]`, one per 20 ms frame. */
+function frames(runs: [number, number][]): number[] {
+  return runs.flatMap(([db, ms]) => new Array<number>(Math.ceil(ms / 20)).fill(db));
+}
 
 describe("automatic coverage backfill", () => {
   it("only short pauses: no slice, no STT, nothing saved", async () => {
@@ -182,5 +194,56 @@ describe("automatic coverage backfill", () => {
     expect(h.extractAudioRanges).toHaveBeenCalledTimes(1);
     expect(h.transcribeRecording.mock.calls[0][1]).toBe("/rec/e.ogg");
     expect((h.saved[0].meta.segments as TranscriptSegment[]).map((s) => s.text)).toEqual(["one", "two"]);
+  });
+
+  it("a silent hole: its level is measured, nothing is cut or sent, and the queue drains", async () => {
+    const live = [line("l1", 0, 50_000), line("l2", 50_500, 100_000), line("l3", 140_000, 220_000), line("l4", 220_300, 300_000)];
+    save("f", live, 300_000);
+    h.measureAudioLevels.mockResolvedValue([frames([[-22, 1_500], [-100, 40_000], [-22, 1_500]])]);
+    await run("f");
+    expect(h.measureAudioLevels).toHaveBeenCalledWith({ path: "/rec/f.ogg", ranges: [[98_500, 141_500]] });
+    expect(h.extractAudioRanges).not.toHaveBeenCalled();
+    expect(h.transcribeRecording).not.toHaveBeenCalled();
+    expect(h.saved).toEqual([]);
+    expect(pendingBackfills()).toEqual([]);
+  });
+
+  it("a partly silent hole: only its speech, padded, is cut", async () => {
+    const live = [line("l1", 0, 50_000), line("l2", 50_500, 100_000), line("l3", 140_000, 220_000), line("l4", 220_300, 300_000)];
+    save("g", live, 300_000);
+    // 100–110 s talk the live transcript missed, then 30 s of -62 dBFS room tone.
+    h.measureAudioLevels.mockResolvedValue([frames([[-22, 1_500], [-25, 10_000], [-62, 30_000], [-22, 1_500]])]);
+    h.extractAudioRanges.mockResolvedValue({ path: "/tmp/part-3.ogg", pieces: [] });
+    h.transcribeRecording.mockResolvedValue({ durationMs: 0, segments: [] });
+    await run("g");
+    expect(h.extractAudioRanges).toHaveBeenCalledWith({ path: "/rec/g.ogg", ranges: [[98_500, 111_500]] });
+  });
+
+  it("levels that cannot be read: the planned ranges are sent unchanged, with a warning", async () => {
+    save("h", [line("l1", 8_000, 50_000), line("l2", 60_000, 100_000)], 120_000);
+    h.measureAudioLevels.mockRejectedValue(new Error("decode failed"));
+    h.extractAudioRanges.mockResolvedValue({ path: "/tmp/part-4.ogg", pieces: [] });
+    h.transcribeRecording.mockResolvedValue({ durationMs: 0, segments: [] });
+    await run("h");
+    expect(h.extractAudioRanges).toHaveBeenCalledWith({
+      path: "/rec/h.ogg",
+      ranges: [
+        [0, 9_500],
+        [48_500, 61_500],
+        [98_500, 120_000],
+      ],
+    });
+    expect(h.log.warn).toHaveBeenCalledWith(
+      "backfill: could not measure the gaps' audio level, sending them whole",
+      expect.objectContaining({ id: "h" }),
+    );
+  });
+
+  it("no live transcript: no level is measured, the whole file goes as before", async () => {
+    save("i", [], 60_000);
+    h.transcribeRecording.mockResolvedValue({ durationMs: 60_000, segments: [] });
+    await run("i");
+    expect(h.measureAudioLevels).not.toHaveBeenCalled();
+    expect(h.transcribeRecording.mock.calls[0][1]).toBe("/rec/i.ogg");
   });
 });

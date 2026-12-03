@@ -557,6 +557,22 @@ pub async fn extract_audio_ranges(
     .map_err(|e| format!("extract task panicked: {e}"))?
 }
 
+/// The level of every 20 ms frame of `ranges` (`[startMs, endMs]` pairs) of a
+/// recording, in dBFS, one array per range — what gap-only backfill measures to
+/// leave silence out of what it sends (pathorsAI/parley-internal#109).
+#[tauri::command]
+pub async fn measure_audio_levels(
+    path: String,
+    ranges: Vec<(u64, u64)>,
+) -> Result<Vec<Vec<f64>>, String> {
+    tokio::task::spawn_blocking(move || {
+        crate::replay_audio::measure_range_levels(std::path::Path::new(&path), &ranges)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("level task panicked: {e}"))?
+}
+
 /// Delete the temp part files [`split_upload_audio`] made. Anything that isn't
 /// one of those parts is left alone.
 #[tauri::command]

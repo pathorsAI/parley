@@ -15,6 +15,9 @@ const {
   gapFilledEntry,
   coveredMs,
   BACKFILL_MAX_DURATION_MS,
+  textTokens,
+  refineGapRanges,
+  speechThresholdDbfs,
 } = await import("./coverageBackfill");
 import type { TranscriptSegment } from "../types";
 
@@ -223,3 +226,31 @@ describe("mergeGapSegments", () => {
     expect(next).toEqual({ ...meta, segments: [] });
   });
 });
+
+describe("textTokens", () => {
+  it("splits CJK per character and Latin per word, folding case, fullwidth and punctuation", () => {
+    expect(textTokens("我們下週三開會，OK？")).toEqual(["我", "們", "下", "週", "三", "開", "會", "ok"]);
+    expect(textTokens("Let's send the Q4 quote — ＡＢＣ１２３!")).toEqual(["let", "s", "send", "the", "q4", "quote", "abc123"]);
+    expect(textTokens("Café ÉCOLE naïve")).toEqual(["café", "école", "naïve"]);
+    expect(textTokens("報價v2版本")).toEqual(["報", "價", "v2", "版", "本"]);
+    expect(textTokens("こんにちは 안녕 𠀋")).toEqual(["こ", "ん", "に", "ち", "は", "안", "녕", "𠀋"]);
+    expect(textTokens(" …, ！ ")).toEqual([]);
+  });
+});
+
+describe("refineGapRanges", () => {
+  const report = { totalMs: 60_000, gaps: [{ startMs: 20_000, endMs: 40_000 }] };
+  const ranges = [{ startMs: 18_500, endMs: 41_500 }];
+
+  it("treats non-finite levels as the floor", () => {
+    expect(speechThresholdDbfs([[Number.NEGATIVE_INFINITY, Number.NaN, -20]])).toBe(-55);
+    expect(speechThresholdDbfs([])).toBeNull();
+  });
+
+  it("keeps audio past the last measured frame: unknown is not silence", () => {
+    // Only the first 10 s of the 23 s range were measured, all silent.
+    const levels = [new Array<number>(500).fill(-100)];
+    expect(refineGapRanges(report, ranges, levels)).toEqual([{ startMs: 27_000, endMs: 41_500 }]);
+  });
+});
+
