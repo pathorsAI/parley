@@ -5,6 +5,9 @@ import com.pathors.parley.kit.ActionOwners.Owner
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+private const val SPEAKER_TWO = "Speaker 2"
+private const val THEM_TWO = "them-2"
+
 /** iOS `ActionOwnersTests`: 後續行動 grouped by owner, following the speaker names. */
 class ActionOwnersTest {
 
@@ -80,9 +83,9 @@ class ActionOwnersTest {
         // The model wrote the label the transcript showed: "Speaker 2".
         val before = speakers()
         val lines = ActionOwners.firstLines(before.segments)
-        val stamped = ActionOwners.ownerSpeakerKey(Owner("Speaker 2", null), lines, before)
+        val stamped = ActionOwners.ownerSpeakerKey(Owner(SPEAKER_TWO, null), lines, before)
         assertEquals("mix-2", stamped)
-        val after = group(listOf(Item("a", owner = "Speaker 2", ownerKey = stamped)), speakers(names = mapOf("mix-2" to "Morgan")))
+        val after = group(listOf(Item("a", owner = SPEAKER_TWO, ownerKey = stamped)), speakers(names = mapOf("mix-2" to "Morgan")))
         assertEquals(Kind.Speaker("mix-2", false), after.first().kind)
         assertEquals("Morgan", after.first().name)
     }
@@ -96,7 +99,7 @@ class ActionOwnersTest {
     fun `an owner written as the old letter label finds the speaker`() {
         val groups = group(listOf(Item("a", owner = "講者 B")), speakers())
         assertEquals(Kind.Speaker("mix-2", false), groups.first().kind)
-        assertEquals("Speaker 2", groups.first().name)
+        assertEquals(SPEAKER_TWO, groups.first().name)
     }
 
     @Test
@@ -105,8 +108,8 @@ class ActionOwnersTest {
         val s = speakers(segments = segments)
         val lines = ActionOwners.firstLines(segments)
         assertEquals("them-1", ActionOwners.ownerSpeakerKey(Owner("對方", null), lines, s))
-        assertEquals("them-2", ActionOwners.ownerSpeakerKey(Owner("對方 2", null), lines, s))
-        assertEquals("them-2", ActionOwners.ownerSpeakerKey(Owner("遠端 2", null), lines, s))
+        assertEquals(THEM_TWO, ActionOwners.ownerSpeakerKey(Owner("對方 2", null), lines, s))
+        assertEquals(THEM_TWO, ActionOwners.ownerSpeakerKey(Owner("遠端 2", null), lines, s))
     }
 
     @Test
@@ -128,7 +131,7 @@ class ActionOwnersTest {
         val s = speakers(segments = segments)
         val lines = ActionOwners.firstLines(segments)
         assertEquals("me-1", ActionOwners.ownerSpeakerKey(Owner("Me", null), lines, s))
-        assertEquals("them-2", ActionOwners.ownerSpeakerKey(Owner("remote 2", null), lines, s))
+        assertEquals(THEM_TWO, ActionOwners.ownerSpeakerKey(Owner("remote 2", null), lines, s))
         assertEquals(null, ActionOwners.ownerSpeakerKey(Owner(" ", null), lines, s))
     }
 
