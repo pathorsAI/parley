@@ -2,7 +2,7 @@
 // and the Settings-window broadcast every edit made there goes out through.
 
 import type { Evaluation, Settings } from "../types";
-import { buildPresetEvalTemplates, evalsFromDefs } from "../evaluations/presets";
+import { evalsFromDefs } from "../evaluations/presets";
 import { reconcileTemplates } from "../templates";
 import { buildPresetTodoTemplates } from "../todoTemplates";
 import { normalizeLaneSelections } from "../ai/laneSelection";
@@ -25,17 +25,16 @@ export interface SettingsSlice {
 }
 
 /**
- * Re-resolve all built-in template content (eval templates, to-do templates, and
- * the labels of any active built-in evaluations) into `settings.language`,
- * keeping the user's own custom templates. Called whenever the language changes
- * so built-in content follows the UI language. Custom templates and custom
- * evaluations (ids not in the built-in set) are left untouched.
+ * Re-resolve all built-in content (to-do templates and the labels of any active
+ * built-in evaluations) into `settings.language`, keeping the user's own custom
+ * templates. Called whenever the language changes so built-in content follows
+ * the UI language. Custom templates and custom evaluations (ids not in the
+ * built-in set) are left untouched.
  */
 function relocalizeBuiltins(settings: Settings): Settings {
   const t = tFor(settings.language);
   return {
     ...settings,
-    evalTemplates: reconcileTemplates(buildPresetEvalTemplates(t), settings.evalTemplates),
     todoTemplates: reconcileTemplates(buildPresetTodoTemplates(t), settings.todoTemplates),
     evaluations: relabelBuiltinEvals(settings.evaluations, settings.language),
   };

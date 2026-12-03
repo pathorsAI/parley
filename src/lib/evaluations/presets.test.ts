@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPresetEvalTemplates, defaultEvalDefs, evalsFromDefs, findActiveTemplate } from "./presets";
-import { EVAL_TEMPLATE_OF, MEETING_KINDS } from "../analysis/lens";
+import { buildBuiltinEvalLabels, defaultEvalDefs, evalsFromDefs } from "./presets";
 import type { EvalDef, Evaluation } from "../types";
 
 // evalsFromDefs is the domain transform that turns persisted definitions into
@@ -56,32 +55,37 @@ describe("evalsFromDefs", () => {
   });
 });
 
-// The built-in library is now one template per MeetingKind: picking a kind must
-// always find watchers to switch to, or applyKindTemplate silently no-ops and
-// the lens and the watcher list drift apart.
-describe("built-in templates", () => {
-  const t = ((key: string) => key) as Parameters<typeof buildPresetEvalTemplates>[0];
+describe("built-in evaluations", () => {
+  const t = ((key: string) => key) as Parameters<typeof defaultEvalDefs>[0];
 
-  it("ships exactly one template per meeting kind", () => {
-    const ids = buildPresetEvalTemplates(t).map((tpl) => tpl.id);
-    expect(ids).toHaveLength(MEETING_KINDS.length);
-    for (const kind of MEETING_KINDS) expect(ids).toContain(EVAL_TEMPLATE_OF[kind]);
+  // A fresh install starts on the internal-meeting watchers, matching the
+  // decision lens an unclassified recording falls back to.
+  it("seeds a fresh install with the internal-meeting set", () => {
+    expect(defaultEvalDefs(t).map((e) => e.id)).toEqual([
+      "in-undecided",
+      "in-unowned",
+      "in-scope",
+      "in-blocked",
+      "unanswered",
+      "checklist",
+    ]);
   });
 
-  it("gives every built-in evaluation a unique id and a real prompt", () => {
-    for (const tpl of buildPresetEvalTemplates(t)) {
-      const ids = tpl.evals.map((e) => e.id);
-      expect(new Set(ids).size, `${tpl.id} has duplicate eval ids`).toBe(ids.length);
-      for (const e of tpl.evals) expect(e.prompt.trim().length).toBeGreaterThan(0);
-    }
+  it("gives every default evaluation a unique id and a real prompt", () => {
+    const defs = defaultEvalDefs(t);
+    expect(new Set(defs.map((e) => e.id)).size).toBe(defs.length);
+    for (const e of defs) expect(e.prompt.trim().length).toBeGreaterThan(0);
   });
 
-  // A fresh install must look like a recognised template, otherwise the very
-  // first auto-detected kind reads the untouched default as "hand-edited" and
-  // refuses to switch the watchers.
-  it("starts on the internal template, verbatim", () => {
-    const templates = buildPresetEvalTemplates(t);
-    const active = findActiveTemplate(templates, defaultEvalDefs(t));
-    expect(active?.id).toBe(EVAL_TEMPLATE_OF.internal);
+  // Users may still hold built-in evals from any per-kind set (e.g. a sales
+  // list picked before templates were retired); relabeling must know them all.
+  it("labels every built-in evaluation, not only the default set", () => {
+    const labels = buildBuiltinEvalLabels(t);
+    for (const e of defaultEvalDefs(t)) expect(labels.has(e.id)).toBe(true);
+    expect(labels.size).toBeGreaterThan(defaultEvalDefs(t).length);
+    expect(labels.get("in-scope")).toEqual({
+      name: "tpl.eval.in-scope.name",
+      description: "tpl.eval.in-scope.desc",
+    });
   });
 });

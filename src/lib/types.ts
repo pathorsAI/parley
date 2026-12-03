@@ -61,15 +61,6 @@ export interface EvalDef {
   prompt: string;
 }
 
-/** A named, reusable set of evaluation definitions you can apply to a meeting. */
-export interface EvalTemplate {
-  id: string;
-  name: string;
-  /** Built-in templates ship with the app and can't be deleted/renamed. */
-  builtin?: boolean;
-  evals: EvalDef[];
-}
-
 /** A definition plus its live runtime state, held in the store during a meeting. */
 export interface Evaluation extends EvalDef {
   status: EvalStatus;
@@ -447,8 +438,6 @@ export interface Settings {
   voiceTypingRestoreClipboard: boolean;
   /** The active evaluation set used in meetings (the runtime copy lives in the store). */
   evaluations: EvalDef[];
-  /** Library of evaluation templates (built-in + custom) you can apply. */
-  evalTemplates: EvalTemplate[];
   /** Library of TODO/agenda templates (built-in + custom) you can apply. */
   todoTemplates: TodoTemplate[];
   /** Per-metric opt-in for live delivery coaching (see DeliveryToggles). */

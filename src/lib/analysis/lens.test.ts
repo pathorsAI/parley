@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  EVAL_TEMPLATE_OF,
   MEETING_KINDS,
   briefSections,
   findingsFieldGuide,
@@ -25,14 +24,8 @@ describe("lensOf", () => {
     expect(lensOf(undefined)).toBe("decision");
   });
 
-  it("keeps 議價 and 對手談判 on one output shape but separate watchers", () => {
+  it("keeps 議價 and 對手談判 on one output shape", () => {
     expect(lensOf("pricing")).toBe(lensOf("rivalry"));
-    expect(EVAL_TEMPLATE_OF.pricing).not.toBe(EVAL_TEMPLATE_OF.rivalry);
-  });
-
-  it("gives every kind its own eval template", () => {
-    const ids = MEETING_KINDS.map((k) => EVAL_TEMPLATE_OF[k]);
-    expect(new Set(ids).size).toBe(MEETING_KINDS.length);
   });
 });
 

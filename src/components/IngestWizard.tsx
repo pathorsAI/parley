@@ -23,7 +23,6 @@ import { TrimBar } from "./replay/TrimBar";
 import { useReplayPlayer } from "./replay/useReplayPlayer";
 import { useReplaySession } from "./replay/spine";
 import { MEETING_KINDS } from "../lib/analysis/lens";
-import { chooseMeetingKind } from "../lib/analysis/kindTemplate";
 import type { MeetingKind, Source } from "../lib/types";
 import { useMeetingDestination } from "./useMeetingDestination";
 import { DIARIZE_PROGRESS_EVENT, listenEvent, type DiarizeProgressPayload } from "../lib/ipc/events";
@@ -279,9 +278,8 @@ export function IngestWizard() {
   function chooseKind(choice: "auto" | MeetingKind) {
     setKindChoice(choice);
     // "auto" leaves meetingKind null so the analysis pass classifies it; a
-    // pinned kind sets both the lens and the watchers, and detection skips.
-    if (choice === "auto") useStore.getState().setMeetingKind(null);
-    else chooseMeetingKind(choice);
+    // pinned kind sets the lens, and detection skips.
+    useStore.getState().setMeetingKind(choice === "auto" ? null : choice);
   }
 
   /**

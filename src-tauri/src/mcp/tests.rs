@@ -120,6 +120,8 @@ fn write_json(path: &std::path::Path, value: &Value) {
 }
 
 fn write_fixtures(state: &McpContext) {
+    // A templates.json from before eval templates were retired: the leftover
+    // `evalTemplates` must be ignored on read and dropped on the next write.
     write_json(
         &state.templates_path,
         &json!({
@@ -256,19 +258,6 @@ fn read_lines(path: &std::path::Path) -> Vec<Value> {
 fn local_cases() -> Value {
     serde_json::from_str(
         r#"[
-        ["list_eval_templates", {}],
-        ["get_eval_template", { "id": "eval-1" }],
-        ["get_eval_template", { "id": "missing" }],
-        ["get_eval_template", {}],
-        ["upsert_eval_template", { "id": "eval-1", "name": "Sales v2", "evals": [
-            { "id": "d1", "name": "Budget", "description": "Budget asked", "prompt": "p" },
-            { "name": "Timeline", "description": "When", "prompt": "q" }
-        ] }],
-        ["upsert_eval_template", { "name": "Brand new", "evals": [] }],
-        ["upsert_eval_template", { "name": "No evals" }],
-        ["delete_eval_template", { "id": "eval-2" }],
-        ["delete_eval_template", { "id": "eval-2" }],
-        ["list_eval_templates", {}],
         ["list_todo_templates", {}],
         ["get_todo_template", { "id": "todo-1" }],
         ["get_todo_template", { "id": "nope" }],
