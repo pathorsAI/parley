@@ -142,7 +142,6 @@ export const zhTW = {
   "common.copyFailed": "複製失敗",
   "common.saved": "已儲存",
   "common.settings": "設定",
-  "common.template": "模板",
   "common.showKey": "顯示金鑰",
   "common.hideKey": "隱藏金鑰",
   "common.close": "關閉",
@@ -1002,7 +1001,7 @@ export const zhTW = {
   "settings.kw.dictionary": "詞庫 專有名詞 人名 術語 校正 替換 聽錯 vocabulary",
   "settings.kw.voiceTyping": "語音輸入 聽寫 快捷鍵 熱鍵 貼上",
   "settings.kw.permissions": "權限 麥克風 系統音訊 螢幕錄製 輔助使用 麥克風隱私權 隱私權設定 Windows 隱私權",
-  "settings.kw.evaluations": "評估 教練 規則 rubric 檢查 提醒",
+  "settings.kw.evaluations": "評估 評估項目 教練 規則 rubric 檢查 提醒",
   "settings.kw.mcp": "MCP 伺服器 端點 Claude Code 整合 自動分析 外部 AI 診斷 紀錄 日誌 log 快取 清除快取 cache",
   "settings.kw.usage": "用量 統計 語音轉文字 轉錄 分鐘 tokens",
   "settings.nav.basic": "基本設定",
@@ -1028,7 +1027,7 @@ export const zhTW = {
   "settings.permissions.openSettings": "開啟設定",
   "settings.permissions.denied": "已拒絕",
   "settings.permissions.notDetermined": "尚未授權",
-  "settings.nav.evaluations": "評估模板",
+  "settings.nav.evaluations": "評估項目",
   "settings.nav.mcp": "MCP 伺服器",
   "settings.nav.usage": "用量",
   "settings.usage.title": "用量",
@@ -1263,7 +1262,7 @@ export const zhTW = {
   "context.memory.desktopOnly": "要在 Parley App 裡才能讀取 Claude Code 的記憶檔。",
   "context.dictionaryMoved": "詞庫已搬到側邊欄的「語境庫 › 常用詞」，跟講者背景放在一起。",
   "context.openContext": "前往語境庫",
-  "settings.evaluations.title": "評估模板",
+  "settings.evaluations.title": "評估項目",
   "settings.evaluations.activeHelp": "目前啟用的評估項目（會議中使用）。auto 會依間隔自動重跑；manual 只在你按重跑時執行。",
   "settings.evaluations.newEvaluation": "新增評估",
   "settings.evaluations.defaultNewName": "新評估",
@@ -1417,13 +1416,11 @@ export const zhTW = {
 
   "todos.doneCount": "{done}/{total} 已完成",
   "todos.noItems": "沒有項目",
-  "todos.applyTemplate": "套用模板…",
   "todos.aiTitle": "讓 AI 依對話勾選已完成項目",
   "todos.empty": "加入這場會議要確認的事項。",
   "todos.addPlaceholder": "新增待辦…",
 
   "evaluations.title": "評估",
-  "evaluations.applyTemplate": "套用模板…",
   "evaluations.runAll": "全部執行",
   "evaluations.report": "賽後報告",
   "evaluations.reportHint": "會議結束後，綜合整場逐字稿產生總評：結果、未達標項目、改善建議與關鍵時刻反事實。",
@@ -1640,7 +1637,7 @@ export const zhTW = {
   "timeline.sev.critical": "嚴重",
   "timeline.evalLabel": "評估項目",
   "timeline.legend": "圖例",
-  "timeline.stale": "模板已變更，請重新分析",
+  "timeline.stale": "分析設定已變更，請重新分析",
   "analyze.noKey": "請先在設定中填入 AI 金鑰",
   "analyze.contextLabel": "補充背景（選填）",
   "analyze.contextHint": "與這場對話相關的背景。有 BATNA、目標或底線也寫在這裡，分析會用來推估談判空間、提醒你接近底線。",
@@ -1689,13 +1686,9 @@ export const zhTW = {
   "actionItems.owner.unassigned": "未指定",
   "actionItems.owner.count": "{n} 件",
   "actionItems.owner.rename": "點一下改名，回放和評分會一起更新",
-  // Built-in template content — eval definitions, eval template sets, and TODO
-  // templates. These are resolved into settings at seed/reconcile time (and when
-  // the language changes) so built-in templates follow the UI language.
-  "tpl.evalSet.tpl-internal.name": "內部會議",
-  "tpl.evalSet.tpl-sales.name": "銷售通話",
-  "tpl.evalSet.tpl-pricing.name": "議價成交",
-  "tpl.evalSet.tpl-rivalry.name": "對手談判",
+  // Built-in content — eval definitions and TODO templates. These are resolved
+  // into settings at seed/reconcile time (and when the language changes) so
+  // built-in content follows the UI language.
 
   "tpl.eval.deception.name": "詐術偵測",
   "tpl.eval.deception.desc": "對方的操弄、迴避、誇大或施壓等惡意話術",
@@ -1953,7 +1946,6 @@ export const en = {
   "common.copyFailed": "Copy failed",
   "common.saved": "Saved",
   "common.settings": "Settings",
-  "common.template": "Template",
   "common.showKey": "Show key",
   "common.hideKey": "Hide key",
   "common.close": "Close",
@@ -3238,13 +3230,11 @@ export const en = {
 
   "todos.doneCount": "{done}/{total} done",
   "todos.noItems": "No items",
-  "todos.applyTemplate": "Apply template…",
   "todos.aiTitle": "Let AI check completed items from the conversation",
   "todos.empty": "Add things to confirm in this meeting.",
   "todos.addPlaceholder": "Add todo…",
 
   "evaluations.title": "Evaluations",
-  "evaluations.applyTemplate": "Apply template…",
   "evaluations.runAll": "Run all",
   "evaluations.report": "Debrief",
   "evaluations.reportHint": "After the meeting, generate a holistic debrief over the full transcript: outcome, unmet criteria, how to improve, and key-moment counterfactuals.",
@@ -3461,7 +3451,7 @@ export const en = {
   "timeline.sev.critical": "Critical",
   "timeline.evalLabel": "Eval",
   "timeline.legend": "Legend",
-  "timeline.stale": "Template changed — re-analyze",
+  "timeline.stale": "Analysis settings changed — re-analyze",
   "analyze.noKey": "Set an AI key in Settings first",
   "analyze.contextLabel": "Add context (optional)",
   "analyze.contextHint": "Background about this conversation. Write any BATNA, target or bottom line here too; the analysis uses them to reason about the deal zone and warn you near your floor.",
@@ -3510,11 +3500,7 @@ export const en = {
   "actionItems.owner.unassigned": "Unassigned",
   "actionItems.owner.count": "{n} items",
   "actionItems.owner.rename": "Click to rename — Replay and Delivery update too",
-  // Built-in template content (see the zh-TW block above for notes).
-  "tpl.evalSet.tpl-internal.name": "Internal meeting",
-  "tpl.evalSet.tpl-sales.name": "Sales call",
-  "tpl.evalSet.tpl-pricing.name": "Price negotiation",
-  "tpl.evalSet.tpl-rivalry.name": "Competitor talks",
+  // Built-in content (see the zh-TW block above for notes).
 
   "tpl.eval.deception.name": "Deception",
   "tpl.eval.deception.desc": "Bad-faith manipulation, evasion, exaggeration, or pressure tactics from the other party",
