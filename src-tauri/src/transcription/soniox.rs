@@ -129,7 +129,8 @@ fn wire_config(config: &TranscribeConfig) -> SonioxConfig<'_> {
         sample_rate: TARGET_SAMPLE_RATE,
         num_channels: 1,
         language_hints,
-        enable_endpoint_detection: true,
+        // Off for a dictation (see `common::wants_endpointing`).
+        enable_endpoint_detection: crate::transcription::common::wants_endpointing(),
         enable_speaker_diarization: config.diarization,
         context: context_for(&config.vocabulary),
     }

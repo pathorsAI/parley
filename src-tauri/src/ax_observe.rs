@@ -25,6 +25,9 @@ use tauri::AppHandle;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod watch;
 
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+mod context;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -52,9 +55,36 @@ pub fn observe_pasted_field(app: AppHandle, inserted_text: String) -> bool {
     imp::observe(app, inserted_text)
 }
 
+/// How long [`read_field_context`] waits for the platform read. The press
+/// fires this alongside the mic and only awaits it once the dictation is
+/// being polished, so this bounds a hung app, not the start.
+const FIELD_CONTEXT_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// The text just before the caret in the field a dictation is about to go
+/// into, so the polish can match it (names already written, the language and
+/// register of what it continues). At most `context::BEFORE_CHARS` chars.
+///
+/// `None` when it cannot be read — no Accessibility (macOS), a password
+/// field, a field with no readable text, or a read slower than
+/// [`FIELD_CONTEXT_WAIT`] — and the dictation is polished without it. The
+/// text is never logged.
+#[tauri::command]
+pub async fn read_field_context() -> Option<String> {
+    let read = tauri::async_runtime::spawn_blocking(imp::read_context);
+    tokio::time::timeout(FIELD_CONTEXT_WAIT, read)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod imp {
     use tauri::AppHandle;
+
+    pub fn read_context() -> Option<String> {
+        None
+    }
 
     /// No field-reading accessibility layer is wired up on other platforms,
     /// so no correction is ever noticed there; the dictionary stays editable

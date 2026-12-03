@@ -314,7 +314,10 @@ export type VoiceTypingMode = "hold" | "toggle";
  *    down to the shortest wording that keeps every fact
  *    (`CONCISE_SYSTEM_PROMPT`).
  *  The same three strings iOS stores (`PolishStyle`). */
-export type VoiceTypingPolishStyle = "off" | "tidy" | "concise";
+export type VoiceTypingPolishStyle = "off" | "faithful" | "tidy" | "concise";
+/** How long a delivered dictation's recording is kept on this device (a
+ *  dictation waiting on a retry keeps its recording either way). */
+export type VoiceTypingKeepRecordings = "7d" | "24h" | "off";
 
 /** Model ids for one provider: a low-latency realtime model, a stronger deep one. */
 export interface ProviderModels {
@@ -439,12 +442,28 @@ export interface Settings {
    *  to the style's prompt within its rules (see `CUSTOM_INSTRUCTIONS_LINE`).
    *  Empty = the built-in prompt alone. Default "". */
   voiceTypingCustomInstructions: string;
+  /** Voice typing: per-app polish style overrides, most specific wins (see
+   *  `voiceTyping/appStyle.ts`). Empty = the global style everywhere. Default
+   *  []. */
+  voiceTypingAppStyles: import("./voiceTyping/appStyle").AppStyleRule[];
+  /** Voice typing: the global shortcut that pastes the last dictation again
+   *  ("combo:super+shift+KeyV", see `voiceTyping/pasteLast.ts`). "" = none,
+   *  the default: it must never take another app's shortcut unasked. */
+  voiceTypingPasteLastShortcut: string;
+  /** Voice typing: how long delivered dictations' recordings stay on disk
+   *  (`voiceTyping/audioStore.ts`). Default "7d". */
+  voiceTypingKeepRecordings: VoiceTypingKeepRecordings;
   /** Voice typing: after the paste, put back whatever was on the clipboard
    *  before the dictation. Off by default — the dictation stays on the
    *  clipboard, ready to paste again elsewhere (there is no Copy button on the
    *  overlay any more). On borrows the clipboard only for the paste (see
    *  src-tauri/src/voice_typing/clipboard.rs). */
   voiceTypingRestoreClipboard: boolean;
+  /** Voice typing: let the polish see the text already before the caret in
+   *  the field being dictated into (at most 1000 chars, read at the press by
+   *  `ax_observe::read_field_context`), so names and terms match what the
+   *  dictation continues. Sent with the dictation, never stored. Default on. */
+  voiceTypingFieldContext: boolean;
   /** The active evaluation set used in meetings (the runtime copy lives in the store). */
   evaluations: EvalDef[];
   /** Library of evaluation templates (built-in + custom) you can apply. */

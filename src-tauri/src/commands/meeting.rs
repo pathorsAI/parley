@@ -786,7 +786,7 @@ fn finish_stopped(
     dir: Option<&std::path::Path>,
     mut payload: serde_json::Value,
 ) {
-    let Recording { pcm, journal } = recording;
+    let Recording { pcm, journal, .. } = recording;
     let journal_id = journal.as_ref().map(|j| j.id().to_string());
     // Everything captured is on disk before anything else can go wrong.
     if let Some(j) = journal {
@@ -879,7 +879,7 @@ pub fn cancel_meeting(
     coord: State<MicCoordinator>,
 ) -> Result<(), String> {
     match teardown_meeting(&app, &state, &coord) {
-        Some((Recording { pcm, journal }, _)) => {
+        Some((Recording { pcm, journal, .. }, _)) => {
             log::info!("meeting: cancelled, discarding {} samples", pcm.len());
             if let Some(j) = journal {
                 let id = j.id().to_string();

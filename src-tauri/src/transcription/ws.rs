@@ -193,14 +193,33 @@ async fn keepalive_tick(keepalive: &mut Option<(Interval, &'static str)>) -> &'s
 /// [`SEND_STALL_TIMEOUT`], i.e. the socket died under us; see
 /// [`super::common::drive_session`], which reports the latter as a failure.
 pub async fn forward_audio<F>(
+    write: WsWrite,
+    meter: LevelMeter,
+    pcm_rx: UnboundedReceiver<Vec<i16>>,
+    pump: Pump,
+    encode: F,
+) -> bool
+where
+    F: FnMut(&[i16]) -> Message,
+{
+    forward_audio_with_control(write, meter, pcm_rx, pump, encode, |_| None).await
+}
+
+/// [`forward_audio`], plus `control`: after each chunk it may hand back one
+/// extra frame to send (the hosted dictation's paced `finalize`, see
+/// `parley::FinalizePacer`). A failed control send counts like a failed
+/// audio send.
+pub async fn forward_audio_with_control<F, C>(
     mut write: WsWrite,
     mut meter: LevelMeter,
     mut pcm_rx: UnboundedReceiver<Vec<i16>>,
     pump: Pump,
     mut encode: F,
+    mut control: C,
 ) -> bool
 where
     F: FnMut(&[i16]) -> Message,
+    C: FnMut(&[i16]) -> Option<Message>,
 {
     let mut keepalive = pump
         .keepalive
@@ -218,6 +237,11 @@ where
                 meter.push(&chunk);
                 if !send_bounded(&mut write, encode(&chunk)).await {
                     break false;
+                }
+                if let Some(extra) = control(&chunk) {
+                    if !send_bounded(&mut write, extra).await {
+                        break false;
+                    }
                 }
             }
             frame = keepalive_tick(&mut keepalive) => {
