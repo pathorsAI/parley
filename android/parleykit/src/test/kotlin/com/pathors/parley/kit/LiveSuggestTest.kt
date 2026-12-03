@@ -210,7 +210,7 @@ class LiveSuggestTest {
         val turns = (0 until 20).map { i -> turn(if (i % 2 == 1) Who.THEM else Who.ME, "line $i", i * 1000L) }
         val req = L.buildRequest(
             mode = Mode.TURN,
-            brief = L.RequestBrief(
+            brief = LiveSuggest.RequestBrief(
                 language = "zh-TW",
                 context = "c".repeat(7000),
                 agenda = listOf(AgendaEntry("a1", "預算"), AgendaEntry("a2", "時程", done = true)),
@@ -230,7 +230,7 @@ class LiveSuggestTest {
         assertEquals("zh-TW", req.language)
         assertEquals(
             "en",
-            L.buildRequest(Mode.LULL, L.RequestBrief("en", "", emptyList(), MeetingPlaybook()), emptyList(), emptyList(), 0).language,
+            L.buildRequest(Mode.LULL, LiveSuggest.RequestBrief("en", "", emptyList(), MeetingPlaybook()), emptyList(), emptyList(), 0).language,
         )
 
         // The wire shape.
@@ -248,7 +248,7 @@ class LiveSuggestTest {
     @Test
     fun `a branch goes out under the wire's when`() {
         val playbook = MeetingPlaybook(branches = listOf(MeetingPlaybook.Branch("b1", OBJECTION, REPLY)))
-        val req = L.buildRequest(Mode.TURN, L.RequestBrief("en", "", emptyList(), playbook), emptyList(), emptyList(), 0)
+        val req = L.buildRequest(Mode.TURN, LiveSuggest.RequestBrief("en", "", emptyList(), playbook), emptyList(), emptyList(), 0)
         val pb = (L.json(req.encoded()) as JsonObject)["playbook"] as JsonObject
         val branch = (pb["branches"] as JsonArray)[0] as JsonObject
         assertEquals(OBJECTION, branch["when"]!!.jsonPrimitive.content)
