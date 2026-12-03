@@ -580,38 +580,12 @@ private fun MeetingContent(
         ended?.invoke(EndedMeeting(id, finished, shown.segments.value, shown.elapsedMs.value))
     }
 
-    // Pulled down from the top, the screen follows the finger and, far
-    // enough, folds away to the Library — the back button's move as a
-    // gesture, the way a card is swiped down (#803, iOS `meetingScreen`).
-    // Only a drag that starts on the top bar counts, so the transcript and
-    // the coach below still scroll.
-    val density = LocalDensity.current
-    val pullZone = with(density) { PULL_ZONE.toPx() }
-    val pullFar = with(density) { PULL_LEAVE_DISTANCE.toPx() }
-    val pullFling = with(density) { PULL_LEAVE_SPEED.toPx() }
-    val pull = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val leave by rememberUpdatedState(onLibrary)
-    val pullDown = if (inMeeting) {
-        Modifier.pointerInput(pullZone, pullFar, pullFling) {
-            detectPullDown(
-                zone = pullZone,
-                onPull = { distance -> scope.launch { pull.snapTo(distance * PULL_FOLLOW) } },
-                onRelease = { distance, speed ->
-                    if (distance > pullFar || speed > pullFling) leave()
-                    scope.launch { pull.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
-                },
-            )
-        }
-    } else {
-        Modifier
-    }
+    val pullDown = rememberPullDownToLibrary(enabled = inMeeting, onLibrary = onLibrary)
 
     Column(
         Modifier
             .fillMaxSize()
-            .then(pullDown)
-            .offset { IntOffset(0, pull.value.roundToInt()) },
+            .then(pullDown),
     ) {
         if (inMeeting) {
             WarningStrip(currentWarning(micLine, storageLow, issue))
@@ -668,6 +642,40 @@ private fun MeetingContent(
             actions = actions,
         )
     }
+}
+
+/**
+ * Pulled down from the top, the screen follows the finger and, far enough,
+ * folds away to the Library — the back button's move as a gesture, the way a
+ * card is swiped down (#803, iOS `meetingScreen`). Only a drag that starts on
+ * the top bar counts, so the transcript and the coach below still scroll.
+ * Apply the result to the screen's root: it carries the gesture and the
+ * offset that follows the finger. Off ([enabled] false), it does nothing.
+ */
+@Composable
+private fun rememberPullDownToLibrary(enabled: Boolean, onLibrary: () -> Unit): Modifier {
+    val density = LocalDensity.current
+    val pullZone = with(density) { PULL_ZONE.toPx() }
+    val pullFar = with(density) { PULL_LEAVE_DISTANCE.toPx() }
+    val pullFling = with(density) { PULL_LEAVE_SPEED.toPx() }
+    val pull = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val leave = rememberUpdatedState(onLibrary)
+    val gesture = if (enabled) {
+        Modifier.pointerInput(pullZone, pullFar, pullFling) {
+            detectPullDown(
+                zone = pullZone,
+                onPull = { distance -> scope.launch { pull.snapTo(distance * PULL_FOLLOW) } },
+                onRelease = { distance, speed ->
+                    if (distance > pullFar || speed > pullFling) leave.value()
+                    scope.launch { pull.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
+    return gesture.offset { IntOffset(0, pull.value.roundToInt()) }
 }
 
 /**
@@ -2059,12 +2067,7 @@ private fun MeetingPanel(
     }
 
     val fill = MaterialTheme.colorScheme.surfaceContainer
-    val shape = RoundedCornerShape(
-        topStart = if (tab == LivePanelTab.TRANSCRIPT) 0.dp else 12.dp,
-        topEnd = if (tab == LivePanelTab.COACH) 0.dp else 12.dp,
-        bottomEnd = 12.dp,
-        bottomStart = 12.dp,
-    )
+    val shape = panelShape(tab)
     Column(modifier) {
         LivePanelTabs(selection = tab, onSelect = { LiveCoach.panelTab = it }, fill = fill)
         Box(
@@ -2081,6 +2084,14 @@ private fun MeetingPanel(
         }
     }
 }
+
+/** The panel's corners: the selected tab's side is square, so the tab and the panel read as one shape. */
+private fun panelShape(tab: LivePanelTab) = RoundedCornerShape(
+    topStart = if (tab == LivePanelTab.TRANSCRIPT) 0.dp else 12.dp,
+    topEnd = if (tab == LivePanelTab.COACH) 0.dp else 12.dp,
+    bottomEnd = 12.dp,
+    bottomStart = 12.dp,
+)
 
 private const val COACH_TICK_MS = 1_000L
 

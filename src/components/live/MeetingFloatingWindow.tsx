@@ -536,14 +536,16 @@ function MeetingDraftPanel({ onDone }: Readonly<{ onDone: () => void }>) {
         ) : (
           <div className="-mx-1.5 flex flex-col gap-0.5">
             {todos.map((todo) => (
-              <button
+              <label
                 key={todo.id}
-                type="button"
-                role="checkbox"
-                aria-checked={todo.done}
-                onClick={() => toggleMeetingTodo(todo.id)}
-                className="flex items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-muted/50"
+                className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-muted/50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
               >
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={todo.done}
+                  onChange={() => toggleMeetingTodo(todo.id)}
+                />
                 <span className="mt-0.5 shrink-0 text-muted-foreground">
                   {todo.done ? <Check className="size-4 text-success-foreground" /> : <Square className="size-4" />}
                 </span>
@@ -552,7 +554,7 @@ function MeetingDraftPanel({ onDone }: Readonly<{ onDone: () => void }>) {
                 >
                   {todo.text}
                 </span>
-              </button>
+              </label>
             ))}
           </div>
         )}

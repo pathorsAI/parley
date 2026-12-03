@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Archive, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { folderColorVars, type FolderColor } from "../../lib/library/folderColors";
@@ -142,10 +142,13 @@ export function FolderCard({
   );
 }
 
-/** A folder's name, typed in its own place on the card (rename). Enter or
- *  clicking away keeps it; Esc puts the old one back. */
-function NameField({ initial, onDone }: Readonly<{ initial: string; onDone: (name: string | null) => void }>) {
-  const { t } = useI18n();
+/**
+ * What a folder's name field does, shared by the rename and the create card:
+ * Enter or clicking away keeps the name, Esc drops it, and whichever of those
+ * comes first settles it (Enter / Esc unmount the field, and its blur then
+ * fires on the way out). An empty name is dropped too.
+ */
+function useNameEntry(initial: string, onDone: (name: string | null) => void) {
   const [name, setName] = useState(initial);
   const settled = useRef(false);
   const finish = (commit: boolean) => {
@@ -153,19 +156,29 @@ function NameField({ initial, onDone }: Readonly<{ initial: string; onDone: (nam
     settled.current = true;
     onDone(commit && name.trim() ? name.trim() : null);
   };
+  return {
+    value: name,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => setName(e.target.value),
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter") finish(true);
+      else if (e.key === "Escape") finish(false);
+    },
+    onBlur: () => finish(true),
+  };
+}
+
+/** A folder's name, typed in its own place on the card (rename). Enter or
+ *  clicking away keeps it; Esc puts the old one back. */
+function NameField({ initial, onDone }: Readonly<{ initial: string; onDone: (name: string | null) => void }>) {
+  const { t } = useI18n();
+  const entry = useNameEntry(initial, onDone);
   return (
     <input
       // eslint-disable-next-line jsx-a11y/no-autofocus -- the field exists only because the user asked to rename
       autoFocus
-      value={name}
+      {...entry}
       aria-label={t("history.folder.namePlaceholder")}
       onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => setName(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") finish(true);
-        else if (e.key === "Escape") finish(false);
-      }}
-      onBlur={() => finish(true)}
       className="w-full min-w-0 border-0 bg-transparent p-0 text-[12px] leading-normal text-[#333] caret-[#3b82f6] outline-none dark:text-[#e5e7eb]"
     />
   );
@@ -178,30 +191,16 @@ function NameField({ initial, onDone }: Readonly<{ initial: string; onDone: (nam
  */
 function DraftFolderCard({ onDone }: Readonly<{ onDone: (name: string | null) => void }>) {
   const { t } = useI18n();
-  const [name, setName] = useState("");
-  // Enter / Esc unmount the field, and its blur then fires on the way out —
-  // the first of the two settles it.
-  const settled = useRef(false);
-  const finish = (commit: boolean) => {
-    if (settled.current) return;
-    settled.current = true;
-    onDone(commit && name.trim() ? name.trim() : null);
-  };
+  const entry = useNameEntry("", onDone);
   return (
     <div className="relative shrink-0" style={{ width: SHOWN_W, height: DRAWN.h * SCALE }}>
       <FolderDrawing empty>
         <input
           // eslint-disable-next-line jsx-a11y/no-autofocus -- the card exists only because the user just asked to name a folder
           autoFocus
-          value={name}
+          {...entry}
           aria-label={t("history.folder.namePlaceholder")}
           placeholder={t("history.folder.namePlaceholder")}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") finish(true);
-            else if (e.key === "Escape") finish(false);
-          }}
-          onBlur={() => finish(true)}
           className="w-full min-w-0 border-0 bg-transparent p-0 text-[12px] leading-normal text-[#333] caret-[#3b82f6] dark:text-[#e5e7eb] outline-none placeholder:text-[#a3a3a3]"
         />
         <p className="text-[10px] text-[#a3a3a3] dark:text-[#8b95a3]">{t("library.folderCard.count", { count: 0 })}</p>
