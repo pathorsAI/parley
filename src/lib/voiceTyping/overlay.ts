@@ -301,8 +301,11 @@ export function recoveredMessage(d: { text: string; outcome: PolishOutcome }): D
  *  "polishing…" for it, so the confirmation says the text went out as
  *  dictated. */
 function polishBroke(outcome: PolishOutcome): boolean {
-  return outcome === "timedOut" || outcome === "failed";
+  return outcome === "timedOut" || outcome === "failed" || outcome === "regionBlocked";
 }
+
+/** Extra reading time for the full region notice before the overlay fades. */
+export const REGION_NOTICE_EXTRA_MS = 4000;
 
 /** The overlay's closing confirmation for a {@link DoneMessage}. */
 export interface DonePill {

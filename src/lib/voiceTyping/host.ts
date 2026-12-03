@@ -35,6 +35,7 @@ import {
   prewarmOverlay,
   doneMessage,
   recoveredMessage,
+  REGION_NOTICE_EXTRA_MS,
 } from "./overlay";
 import {
   SessionDrains,
@@ -863,13 +864,7 @@ async function deliverSettled(d: Delivery): Promise<void> {
   // space after a full-width mark must not also drop it below
   // MIN_POLISH_CHARS (punctuation.ts).
   const gateText = report?.sttText ?? raw;
-  // Never the text itself (user data): how and when it settled, and how much.
-  const timing = { reason: d.reason, waitMs: d.waitMs, connectMs: d.connectMs, closed: d.closed };
-  if (raw) {
-    log.info("voice-typing: settled", { ...timing, chars: raw.length });
-  } else {
-    log.warn("voice-typing: dictation ended empty", { ...timing, segments: d.segments });
-  }
+  logSettled(d, raw.length);
   // Esc came first (while it recorded or settled, or while an earlier
   // delivery held this one up): hold the text for Undo, deliver nothing.
   if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
@@ -926,32 +921,7 @@ async function deliverSettled(d: Delivery): Promise<void> {
       appBundleId = r.appBundleId;
       pasted = r.pasted;
       copied = r.copied;
-      // Three refusals, one outcome: on macOS the Accessibility grant is
-      // missing or stale; on Windows UIPI blocks injection into a window
-      // running at a higher integrity level (anything launched as
-      // administrator), or the foreground window is Parley's own hidden tray
-      // window, which the tray menu leaves in front and where a paste lands
-      // nowhere. None is recoverable from here and all leave the text on the
-      // clipboard, so the overlay stops claiming an insert and names the
-      // paste key instead. Rust's log says which it was. One of Parley's own
-      // windows in front is not one of them: the overlay never activates
-      // Parley, so that is the user dictating into the Ask box, a meeting's
-      // context or Settings, and the paste lands there like anywhere else.
-      if (!pasted) {
-        log.warn("voice-typing: not pasted; text left on the clipboard", { appBundleId });
-      }
-      log.info("voice-typing: inserted", {
-        chars: text.length,
-        pasted,
-        appBundleId,
-        polish: outcome,
-      });
-      // Only a text that actually landed somewhere can be corrected in place.
-      if (pasted) {
-        observePastedField(text, d.myGen).catch((error) =>
-          log.warn("voice-typing: field observation failed", { error: String(error) }),
-        );
-      }
+      reportInsert(text, d.myGen, pasted, appBundleId, outcome);
     } catch (e) {
       log.error("voice-typing: insert failed", { error: String(e) });
     }
@@ -968,17 +938,63 @@ async function deliverSettled(d: Delivery): Promise<void> {
     phase: "done",
     message: doneMessage({ text, pasted, copied, outcome }),
     text,
+    regionBlocked: outcome === "regionBlocked",
   });
-  scheduleHide();
+  scheduleHide(outcome === "regionBlocked" ? REGION_NOTICE_EXTRA_MS : 0);
 }
 
-function scheduleHide() {
+function logSettled(d: Delivery, chars: number): void {
+  // Never the text itself (user data): how and when it settled, and how much.
+  const timing = { reason: d.reason, waitMs: d.waitMs, connectMs: d.connectMs, closed: d.closed };
+  if (chars) {
+    log.info("voice-typing: settled", { ...timing, chars });
+  } else {
+    log.warn("voice-typing: dictation ended empty", { ...timing, segments: d.segments });
+  }
+}
+
+function reportInsert(
+  text: string,
+  myGen: number,
+  pasted: boolean,
+  appBundleId: string | null,
+  outcome: PolishOutcome,
+): void {
+  // Three refusals, one outcome: on macOS the Accessibility grant is
+  // missing or stale; on Windows UIPI blocks injection into a window
+  // running at a higher integrity level (anything launched as
+  // administrator), or the foreground window is Parley's own hidden tray
+  // window, which the tray menu leaves in front and where a paste lands
+  // nowhere. None is recoverable from here and all leave the text on the
+  // clipboard, so the overlay stops claiming an insert and names the
+  // paste key instead. Rust's log says which it was. One of Parley's own
+  // windows in front is not one of them: the overlay never activates
+  // Parley, so that is the user dictating into the Ask box, a meeting's
+  // context or Settings, and the paste lands there like anywhere else.
+  if (!pasted) {
+    log.warn("voice-typing: not pasted; text left on the clipboard", { appBundleId });
+  }
+  log.info("voice-typing: inserted", {
+    chars: text.length,
+    pasted,
+    appBundleId,
+    polish: outcome,
+  });
+  // Only a text that actually landed somewhere can be corrected in place.
+  if (pasted) {
+    observePastedField(text, myGen).catch((error) =>
+      log.warn("voice-typing: field observation failed", { error: String(error) }),
+    );
+  }
+}
+
+function scheduleHide(extraMs = 0) {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     hideOverlay().catch((error) =>
       log.warn("voice-typing: scheduled hide failed", { error: String(error) }),
     );
-  }, HIDE_DELAY_MS);
+  }, HIDE_DELAY_MS + extraMs);
 }
 
 // ── Esc and Undo ────────────────────────────────────────────────────────────
@@ -1176,8 +1192,9 @@ async function deliverRecovered(
     phase: "done",
     message: recoveredMessage({ text: out, outcome }),
     text: out,
+    regionBlocked: outcome === "regionBlocked",
   });
-  scheduleHide();
+  scheduleHide(outcome === "regionBlocked" ? REGION_NOTICE_EXTRA_MS : 0);
 }
 
 /** The Undo offer ran out: the text goes nowhere but the history, and the

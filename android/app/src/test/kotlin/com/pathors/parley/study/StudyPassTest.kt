@@ -331,6 +331,15 @@ class StudyPassTest {
     }
 
     @Test
+    fun `a region block is classified by status or error code`() {
+        assertEquals(StudyFailure.REGION_BLOCKED, StudyPass.classify(CloudException(451, "blocked")))
+        assertEquals(
+            StudyFailure.REGION_BLOCKED,
+            StudyPass.classify(CloudException(403, "blocked", "region_blocked")),
+        )
+    }
+
+    @Test
     fun `the task API's own refusals read as a server failure`() {
         val refusals = listOf(
             CloudException(404, "no such task", "unknown_task"),

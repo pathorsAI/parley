@@ -100,3 +100,12 @@ Errors are JSON shaped like `{ "error": "<code>", "message": "…" }`.
 | 401 | `invalid_api_key` | No key, an unknown key, or a revoked key |
 | 404 | `not_found` | No such recording or organization among yours |
 | 429 | `rate_limited` | Over the per-key limit; wait `Retry-After` seconds |
+
+### Hosted AI errors
+
+Parley clients use the hosted AI task endpoint (`POST /v1/ai/<taskId>/chat/completions`)
+with a signed-in session.
+
+| Status | `error` | When |
+|---|---|---|
+| 451 | `region_blocked` | The AI provider blocks access to the model in the user's country or region. The response body is `{"error":"region_blocked"}`. Clients show a localized notice and skip retries. |

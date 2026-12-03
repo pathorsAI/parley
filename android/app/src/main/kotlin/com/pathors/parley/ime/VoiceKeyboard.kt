@@ -67,6 +67,7 @@ enum class DictationBlock {
  * rather than the error red. iOS `DictationEnding`.
  */
 enum class DictationNotice {
+    REGION_BLOCKED,
     /** The ten-minute cap stopped the microphone. The words were still committed. */
     LIMIT_REACHED,
 }
@@ -224,6 +225,9 @@ private fun StatusLine(state: VoiceKeyboardState) {
 
         state.failure != null ->
             stringResource(failureMessage(state.failure)) to MaterialTheme.colorScheme.error
+
+        state.notice == DictationNotice.REGION_BLOCKED && state.phase == DictationPhase.IDLE ->
+            stringResource(R.string.ai_error_region_blocked) to MaterialTheme.colorScheme.onSurfaceVariant
 
         state.notice == DictationNotice.LIMIT_REACHED && state.phase == DictationPhase.IDLE ->
             stringResource(R.string.ime_notice_limit_reached, DictationCountdown.limitMinutes()) to

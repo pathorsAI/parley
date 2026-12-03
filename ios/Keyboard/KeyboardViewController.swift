@@ -1500,11 +1500,10 @@ final class KeyboardViewController: UIInputViewController {
         // not "the microphone is gone" takes the notice down — a resumed session
         // included, which is the whole point of it being recoverable.
         bridge.micTaken = false
-        // The note on a `done` that did not come from ⏹ — the cap, or a lost
-        // connection — shown after the words land, where an error would be but
-        // not in the error red: the words were delivered. Every other state
-        // takes it down.
-        bridge.noticeText = d.state == .done ? d.notice.map(Self.noticeCopy) : nil
+        // Show a polishing or session-ending notice after the words land.
+        // Every other state takes it down.
+        bridge.noticeText = d.state == .done
+            ? (d.polishNotice ?? d.notice.map(Self.noticeCopy)) : nil
         // The cap's deadline, for the countdown. Only a live session has one.
         sessionDeadline = d.state.isLive ? d.deadline : nil
         switch d.state {

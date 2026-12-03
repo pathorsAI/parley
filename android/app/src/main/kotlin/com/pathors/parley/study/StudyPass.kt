@@ -55,6 +55,9 @@ enum class StudyFailure {
     /** The session is dead (401). */
     SIGNED_OUT,
 
+    /** The model is blocked by the provider's regional restrictions. */
+    REGION_BLOCKED,
+
     /** The cloud answered with an error. */
     SERVER,
 
@@ -551,9 +554,10 @@ class StudyPass(
             )
 
         fun classify(error: Throwable): StudyFailure = when (error) {
-            is CloudException -> when (error.status) {
-                HTTP_PAYMENT_REQUIRED -> StudyFailure.QUOTA
-                HTTP_UNAUTHORIZED -> StudyFailure.SIGNED_OUT
+            is CloudException -> when {
+                error.isRegionBlocked -> StudyFailure.REGION_BLOCKED
+                error.status == HTTP_PAYMENT_REQUIRED -> StudyFailure.QUOTA
+                error.status == HTTP_UNAUTHORIZED -> StudyFailure.SIGNED_OUT
                 else -> StudyFailure.SERVER
             }
             is IOException -> StudyFailure.NETWORK

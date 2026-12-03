@@ -18,7 +18,7 @@ export interface Segment {
  *  `cancelled` is an Esc: the overlay offers Undo (see cancel.ts). */
 export type SessionEvent =
   | { phase: "start"; session: number }
-  | { phase: "done"; message?: string; text?: string }
+  | { phase: "done"; message?: string; text?: string; regionBlocked?: boolean }
   /** `undoMs` is how long the host leaves the Undo on offer for THIS
    *  dictation (undoWindowMs); absent means the floor, CANCEL_UNDO_MS. */
   | { phase: "cancelled"; message?: string; undoMs?: number }
