@@ -33,7 +33,7 @@ data class LiveSuggestInput(
 ) {
     /**
      * The agenda as the rules read it: [agendaAll] when given, else the open
-     * texts, each with the id of the draft todo of the same text (the ids the
+     * texts, each with the id of the draft's checklist item of the same text (the ids the
      * cloud keys questions by), or a positional one.
      */
     val agenda: List<LiveSuggest.AgendaEntry>
@@ -209,10 +209,12 @@ class LiveSuggestEngine(
     ) {
         val body = LiveSuggest.buildRequest(
             mode = mode,
-            language = input.language,
-            context = LiveSuggest.meetingBriefText(draft),
-            agenda = agenda,
-            playbook = draft.playbook,
+            brief = LiveSuggest.RequestBrief(
+                language = input.language,
+                context = LiveSuggest.meetingBriefText(draft),
+                agenda = agenda,
+                playbook = draft.playbook,
+            ),
             turns = sent,
             shown = _log.value,
             nowMs = nowMs,

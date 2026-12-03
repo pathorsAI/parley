@@ -235,7 +235,7 @@ const CASES: Case[] = [
   { name: "find name edit", task: "find_name_edit", run: () => findNameEdit({ settings: hosted("zh-TW"), before: "我在東昇", after: "我在東森" }) },
   { name: "ask", task: "ask", run: () => askAboutMeeting({ settings: hosted("en"), segments, question: "When?", onDelta: () => {} }) },
   { name: "ping", task: "ping", run: () => runConnectionTest(hosted("en"), "realtime") },
-  ...(["tidy", "concise"] as const).flatMap((style) => [
+  ...(["tidy", "concise", "faithful"] as const).flatMap((style) => [
     {
       name: `polish ${style}, no user content`,
       task: "polish" as const,
@@ -259,6 +259,26 @@ const CASES: Case[] = [
         polishTranscriptOutcome({
           raw: POLISH_RAW,
           settings: hosted("en", { voiceTypingPolishStyle: style, voiceTypingCustomInstructions: "x".repeat(1500) }),
+        }),
+    },
+    {
+      name: `polish ${style}, Chinese into an email app`,
+      task: "polish" as const,
+      run: () =>
+        polishTranscriptOutcome({
+          raw: "嗯我們禮拜五上線，然後禮拜一再測一次",
+          settings: hosted("zh-TW", { voiceTypingPolishStyle: style, voiceTypingCustomInstructions: "Keep it formal." }),
+          appContext: "email",
+        }),
+    },
+    {
+      name: `polish ${style}, continuing the text already in the field`,
+      task: "polish" as const,
+      run: () =>
+        polishTranscriptOutcome({
+          raw: "然後紫涵說她下禮拜還想再去一次，我們約了早上七點出發",
+          settings: hosted("zh-TW", { voiceTypingPolishStyle: style, voiceTypingCustomInstructions: "" }),
+          fieldContext: `${"前情提要。".repeat(300)}今天和林子涵去爬山，{{terms}} 天氣很好。`,
         }),
     },
   ]),

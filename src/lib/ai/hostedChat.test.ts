@@ -43,7 +43,7 @@ describe("retryDelayMs", () => {
   });
 
   it("retries nothing else", () => {
-    for (const status of [200, 400, 401, 402, 404, 500, 503, 504]) {
+    for (const status of [200, 400, 401, 402, 404, 451, 500, 503, 504]) {
       expect(retryDelayMs(P, status, 0, 1_000, 0)).toBeNull();
     }
   });
@@ -176,6 +176,16 @@ describe("createHostedChatFetch", () => {
     const err = deps([response(500)]);
     expect((await createHostedChatFetch(err.d)("u", {})).status).toBe(500);
     expect(err.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns a region block unchanged after one request", async () => {
+    const body = '{"error":"region_blocked"}';
+    const { d, fetch, sleep } = deps([response(451, { "Retry-After": "5" }, body)]);
+    const res = await createHostedChatFetch(d)("u", {});
+    expect(res.status).toBe(451);
+    expect(await res.text()).toBe(body);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
   });
 
   it("stops waiting when the caller aborts", async () => {

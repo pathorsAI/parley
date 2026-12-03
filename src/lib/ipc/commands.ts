@@ -360,12 +360,18 @@ export const startVoiceTyping = (args: {
   relayUrl?: string | null;
   model?: string | null;
   maxDurationSecs?: number | null;
-}) => invoke<void>("start_voice_typing", args);
+  /** The id this dictation's recording is kept under, see
+   *  voice_typing/audio.rs; absent = not recorded. */
+  audioId?: string | null;
+}) => invoke<{ targetApp?: string | null } | null>("start_voice_typing", args);
 export const stopVoiceTyping = (args: { tail?: boolean | null }) => invoke<void>("stop_voice_typing", args);
 export const insertText = (args: { text: string; restoreClipboard: boolean }) =>
   invoke<PasteResult>("insert_text", args);
 export const copyToClipboard = (args: { text: string }) => invoke<void>("copy_to_clipboard", args);
 export const observePastedField = (args: { insertedText: string }) => invoke<boolean>("observe_pasted_field", args);
+/** The text just before the caret in the focused field (ax_observe.rs), at
+ *  most 1000 chars; null when it cannot be read. Never log it. */
+export const readFieldContext = () => invoke<string | null>("read_field_context");
 export const presentVoiceOverlay = () => invoke<void>("present_voice_overlay");
 export const dismissVoiceOverlay = () => invoke<void>("dismiss_voice_overlay");
 export const setVoiceOverlayHitRects = (args: { rects: HitRect[]; page: number; seq: number }) =>
@@ -383,6 +389,22 @@ export const accessibilityStatus = (args: { prompt: boolean }) => invoke<boolean
 export const appendVoiceHistory = (args: { line: string }) => invoke<void>("append_voice_history", args);
 export const readVoiceHistory = () => invoke<string>("read_voice_history");
 export const writeVoiceHistory = (args: { content: string }) => invoke<void>("write_voice_history", args);
+
+/** One kept dictation recording (voice_typing/audio.rs). */
+export interface VoiceAudio {
+  id: string;
+  path: string;
+  /** Epoch ms the dictation started. */
+  startedAtMs: number;
+  bytes: number;
+}
+export const voiceAudioList = () => invoke<VoiceAudio[]>("voice_audio_list");
+/** Resolves to the ids whose recording is still on disk afterwards. */
+export const voiceAudioDelete = (args: { ids: string[] }) => invoke<string[]>("voice_audio_delete", args);
+/** Remove temp files a failed repair left behind; how many went. */
+export const voiceAudioSweep = () => invoke<number>("voice_audio_sweep");
+/** Make a recording a crash cut off whole again; its length in ms (0 = nothing survived, deleted). */
+export const voiceAudioRepair = (args: { id: string }) => invoke<number>("voice_audio_repair", args);
 
 // ── OS permissions (permissions.rs) ─────────────────────────────────────────
 

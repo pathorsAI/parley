@@ -83,9 +83,8 @@ public enum TranscriptPolisher {
     /// sends nothing and comes back `.off` — the caller is expected to have
     /// declined already, but asking cannot cost a request.
     ///
-    /// Any refusal from the task API (an unknown or retired task, a used-up
-    /// daily budget, an over-long transcript) is a `.failed` like any other
-    /// HTTP error: the raw text stays.
+    /// A region restriction keeps the raw text and carries a distinct outcome
+    /// so the dictation UI can explain why polishing was unavailable.
     public static func polishOutcome(
         raw: String, cloud: CloudClient, protectedTerms: [String] = [],
         style: PolishStyle = .tidy
@@ -95,6 +94,8 @@ public enum TranscriptPolisher {
             let data = try await cloud.chatCompletion(
                 task(protectedTerms: protectedTerms, style: style), input: raw)
             return result(raw: raw, reply: data, style: style)
+        } catch let error as CloudError where error.isRegionBlocked {
+            return .unpolished(.regionBlocked)
         } catch {
             return .unpolished(.failed)
         }

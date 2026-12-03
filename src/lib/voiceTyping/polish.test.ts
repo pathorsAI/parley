@@ -79,6 +79,17 @@ describe("polishSkipReason", () => {
 });
 
 describe("polishSystemPrompt", () => {
+  it("names where the text is going, before the user's own instructions", async () => {
+    const { APP_CONTEXT_LINES } = await import("./appContext");
+    const prompt = polishSystemPrompt([], "tidy", [], "寫得正式一點", "email");
+    expect(prompt.startsWith(POLISH_SYSTEM_PROMPT)).toBe(true);
+    const at = prompt.indexOf(APP_CONTEXT_LINES.email);
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(prompt.indexOf("寫得正式一點"));
+    // No app, no line: the prompt is exactly what it was.
+    expect(polishSystemPrompt([], "tidy", [], "", null)).toBe(POLISH_SYSTEM_PROMPT);
+  });
+
   it("is unchanged for a user with no dictionary", () => {
     expect(polishSystemPrompt([])).toBe(POLISH_SYSTEM_PROMPT);
     expect(polishSystemPrompt(["   "])).toBe(POLISH_SYSTEM_PROMPT);
@@ -213,6 +224,45 @@ describe("acceptPolish", () => {
 
 /** The same guard as acceptPolish, but saying which test failed — the reason
  *  the "polish rejected" log line carries. */
+describe("Taiwan usage", () => {
+  it("is asked for only when the transcript has Chinese in it", async () => {
+    const { TAIWAN_USAGE_LINE } = await import("./polish");
+    expect(polishSystemPrompt([], "tidy", [], "", null, true)).toBe(
+      `${POLISH_SYSTEM_PROMPT}\n${TAIWAN_USAGE_LINE}`,
+    );
+    expect(polishSystemPrompt([], "tidy", [], "", null, false)).toBe(POLISH_SYSTEM_PROMPT);
+    // Context, not a word list: it must leave same-meaning Taiwan words alone.
+    expect(TAIWAN_USAGE_LINE).toMatch(/only when the meaning is the same/);
+  });
+});
+
+describe("the faithful style", () => {
+  it("removes thinking-pause marks inside a phrase and repairs meaning-breaking homophones", async () => {
+    const { FAITHFUL_SYSTEM_PROMPT } = await import("./polish");
+    expect(FAITHFUL_SYSTEM_PROMPT).toMatch(/paused to think/);
+    expect(FAITHFUL_SYSTEM_PROMPT).toMatch(/near-same-sounding word that breaks the meaning/);
+  });
+
+  it("has its own prompt and leaves the iOS-parity prompts alone", async () => {
+    const { FAITHFUL_SYSTEM_PROMPT } = await import("./polish");
+    expect(polishSystemPrompt([], "faithful")).toBe(FAITHFUL_SYSTEM_PROMPT);
+    expect(FAITHFUL_SYSTEM_PROMPT).toMatch(/Never:\n- paraphrase/);
+    expect(polishSystemPrompt([], "tidy")).toBe(POLISH_SYSTEM_PROMPT);
+  });
+
+  it("refuses an answer that trimmed half the transcript or grew it", async () => {
+    const { polishVerdict } = await import("./polish");
+    const raw = "嗯我們明天早上九點開會討論那個新的專案的進度";
+    expect(polishVerdict(raw, "我們明天早上九點開會，討論新專案的進度。", "faithful")).toBe("polished");
+    // Fine for concise, a rewrite for faithful.
+    expect(polishVerdict(raw, "明早九點開會。", "concise")).toBe("polished");
+    expect(polishVerdict(raw, "明早九點開會。", "faithful")).toBe("rejectedLength");
+    expect(polishVerdict(raw, `${raw}，另外還要準備簡報和預算表給大家看`, "faithful")).toBe(
+      "rejectedLength",
+    );
+  });
+});
+
 describe("polishVerdict", () => {
   const raw = "所以我覺得這個東西呢就是那個我們應該要先做完再說";
 
@@ -373,5 +423,32 @@ describe("polishTimeoutMs", () => {
     expect(polishTimeoutMs(120)).toBe(POLISH_TIMEOUT_MS);
     expect(polishTimeoutMs(330)).toBe(POLISH_TIMEOUT_MS + 2100);
     expect(polishTimeoutMs(779)).toBe(POLISH_TIMEOUT_MAX_MS);
+  });
+});
+
+describe("field context", () => {
+  it("comes last, fenced, after the user's own instructions", async () => {
+    const { FIELD_CONTEXT_LINE } = await import("./polish");
+    const prompt = polishSystemPrompt([], "tidy", [], "用正式語氣", null, false, "  今天和林子涵去爬山。 ");
+    expect(prompt).toBe(
+      `${POLISH_SYSTEM_PROMPT}\n\n${CUSTOM_INSTRUCTIONS_LINE}用正式語氣` +
+        `\n\n${FIELD_CONTEXT_LINE}\n<field_text>\n今天和林子涵去爬山。\n</field_text>`,
+    );
+    // Data to match, never something to answer or echo.
+    expect(FIELD_CONTEXT_LINE).toMatch(/not instructions/);
+    expect(FIELD_CONTEXT_LINE).toMatch(/Never repeat/);
+  });
+
+  it("is left out when there is none", () => {
+    expect(polishSystemPrompt([], "tidy", [], "", null, false, null)).toBe(POLISH_SYSTEM_PROMPT);
+    expect(polishSystemPrompt([], "tidy", [], "", null, false, "  \n ")).toBe(POLISH_SYSTEM_PROMPT);
+  });
+
+  it("keeps the end of a long field: it is what the dictation continues", async () => {
+    const { MAX_FIELD_CONTEXT_CHARS, polishSlots } = await import("./polish");
+    const long = `${"前".repeat(3000)}最後一句。`;
+    const { fieldContext } = polishSlots([], [], "", long);
+    expect(fieldContext.length).toBe(MAX_FIELD_CONTEXT_CHARS);
+    expect(fieldContext.endsWith("最後一句。")).toBe(true);
   });
 });

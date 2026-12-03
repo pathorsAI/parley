@@ -44,6 +44,11 @@ final class DictationCoordinator: ObservableObject {
     @Published private(set) var micLevel: Float = 0
     @Published private(set) var state: DictationChannel.Downlink.State = .starting
     @Published private(set) var errorMessage: String?
+
+    var polishNotice: String? {
+        guard state == .done, finishingPolish.outcome == .regionBlocked else { return nil }
+        return DictationHistory.polishLabel(.regionBlocked)
+    }
     /// The host app we are bouncing back to. Set optimistically the moment the
     /// jump is attempted and cleared again if it does not land, so this is the
     /// single thing the dictation screen reads to choose between "taking you
@@ -1708,8 +1713,8 @@ final class DictationCoordinator: ObservableObject {
     /// The cleanup pass with a deadline on it. Every way this can go wrong — a
     /// timeout, no network, an HTTP error, a reply that failed `verdict` —
     /// comes back with no text, which the caller reads as "keep the raw
-    /// transcript", and with the reason, which the history keeps. None of them
-    /// is ever news the user has to be told at the moment it happens.
+    /// transcript", and with the reason, which the history keeps. A region
+    /// block also reaches the app and keyboard as a delivery notice.
     ///
     /// `nonisolated` so the waiting happens off the main actor: the coordinator
     /// is the main actor, and holding it for six seconds to be polite about
@@ -2332,7 +2337,7 @@ final class DictationCoordinator: ObservableObject {
                 state: state, errorMessage: errorMessage,
                 deadline: state.isLive ? capDeadline : nil,
                 notice: state == .done ? endingNotice : nil,
-                raw: state == .done ? deliveredRaw : nil))
+                raw: state == .done ? deliveredRaw : nil, polishNotice: polishNotice))
         publishMicActivity()
     }
 

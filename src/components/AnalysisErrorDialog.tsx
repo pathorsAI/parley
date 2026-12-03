@@ -124,10 +124,14 @@ export function AnalysisErrorDialog() {
     return message === t("ai.fail.regionUnsupported", { provider: label }) || isRegionRefusalMessage(message, p);
   });
   const kind: Kind = !missing && regionProvider ? "regionUnsupported" : classify(message, missing);
-  const hint =
-    kind === "regionUnsupported" && regionProvider
-      ? t("ai.fail.regionUnsupported", { provider: PROVIDER_BY_ID[regionProvider]?.label ?? regionProvider })
-      : HINTS[lang][kind as Exclude<Kind, "regionUnsupported">];
+  let hint: string;
+  if (message === t("analysis.error.regionBlocked")) {
+    hint = message;
+  } else if (kind === "regionUnsupported" && regionProvider) {
+    hint = t("ai.fail.regionUnsupported", { provider: PROVIDER_BY_ID[regionProvider]?.label ?? regionProvider });
+  } else {
+    hint = HINTS[lang][kind as Exclude<Kind, "regionUnsupported">];
+  }
 
   function dismiss() {
     setAnalysisError(null);

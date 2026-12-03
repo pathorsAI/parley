@@ -65,6 +65,20 @@ tokio::task_local! {
     pub static BRIDGE: Option<std::sync::Arc<crate::transcription::bridge::SttBridge>>;
 }
 
+/// Whether the recognizer should close utterances on pauses (endpointing).
+///
+/// A meeting needs it: utterances are its transcript's lines. A dictation does
+/// not — its release asks for the final answer itself (`finalize` / `end`) —
+/// and endpointing hurts it: every thinking pause closed an "utterance", the
+/// recognizer ended each with a sentence-final mark (。？), and a dictation of
+/// one thought came back as fragments ("網路，中斷的功能。沒有") that
+/// `src/lib/voiceTyping/punctuation.ts` could only partly soften. So a
+/// voice-typing session (the task runs in its [`SESSION`] scope) asks for
+/// none, and the recognizer punctuates the dictation as a whole.
+pub fn wants_endpointing() -> bool {
+    !SESSION.try_with(|s| s.is_some()).unwrap_or(false)
+}
+
 /// The session id to stamp on an event for `source`. A voice-typing event
 /// emitted outside its session scope (a task spawned inside an adapter does
 /// not inherit it) would be dropped by the overlay, so that is an error here.

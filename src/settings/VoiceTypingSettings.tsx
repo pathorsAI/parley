@@ -20,6 +20,9 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import * as ipc from "../lib/ipc/commands";
 import { Field } from "./fields";
+import { AppStyleRules } from "./AppStyleRules";
+import { hostedChatRefused } from "../lib/ai/hostedAuth";
+import { cloudToken } from "../lib/cloud/client";
 
 /** The polish styles in the order the picker shows them, with their name and
  *  the one line saying what each does to the words. */
@@ -32,6 +35,11 @@ const POLISH_STYLE_OPTIONS: readonly {
     style: "off",
     label: "settings.voiceTyping.polishStyle.off",
     hint: "settings.voiceTyping.polishStyle.offHint",
+  },
+  {
+    style: "faithful",
+    label: "settings.voiceTyping.polishStyle.faithful",
+    hint: "settings.voiceTyping.polishStyle.faithfulHint",
   },
   {
     style: "tidy",
@@ -59,6 +67,95 @@ function comboFromEvent(e: KeyboardEvent): VoiceTypingShortcut | null {
   const isFKey = /^F([1-9]|1\d|2[0-4])$/.test(e.code);
   if (mods.length === 0 && !isFKey) return null;
   return `combo:${[...mods, e.code].join("+")}` as VoiceTypingShortcut;
+}
+
+/**
+ * The "paste last dictation" key: one combo, recorded the same way as the
+ * trigger's (a modifier, or an F-key, so ordinary typing is never taken),
+ * or nothing. Unset by default, and it never takes the trigger's own key.
+ */
+function PasteLastShortcut({
+  value,
+  trigger,
+  onChange,
+}: Readonly<{ value: string; trigger: string; onChange: (shortcut: string) => void }>) {
+  const { t } = useI18n();
+  const [recording, setRecording] = useState(false);
+  const [hint, setHint] = useState<TranslationKey | null>(null);
+  useEffect(() => {
+    if (!recording) return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape") {
+        setRecording(false);
+        setHint(null);
+        return;
+      }
+      if (MODIFIER_CODES.has(e.code)) return;
+      const combo = comboFromEvent(e);
+      if (!combo) {
+        setHint(
+          isMac()
+            ? "settings.voiceTyping.recorder.needModifier"
+            : "settings.voiceTyping.recorder.needModifierWindows",
+        );
+        return;
+      }
+      if (combo === trigger) {
+        setHint("settings.voiceTyping.pasteLast.sameAsTrigger");
+        return;
+      }
+      // ⌥↩ is borrowed by the dictionary bubble, which unregisters it when it
+      // goes (host.ts): as "paste last" it would quietly stop working.
+      if (combo.toLowerCase() === "combo:alt+enter") {
+        setHint("settings.voiceTyping.pasteLast.reserved");
+        return;
+      }
+      setRecording(false);
+      setHint(null);
+      onChange(combo);
+    };
+    const cancel = () => setRecording(false);
+    globalThis.addEventListener("keydown", onKey, true);
+    globalThis.addEventListener("blur", cancel);
+    return () => {
+      globalThis.removeEventListener("keydown", onKey, true);
+      globalThis.removeEventListener("blur", cancel);
+    };
+  }, [recording, trigger, onChange]);
+
+  let label = t("settings.voiceTyping.pasteLast.none");
+  if (recording) label = t("settings.voiceTyping.pasteLast.recording");
+  else if (value) label = shortcutCaps(value, t);
+  return (
+    <Field label={t("settings.voiceTyping.pasteLast")} info={t("settings.voiceTyping.pasteLast.hint")}>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          variant={recording ? "secondary" : "outline"}
+          size="sm"
+          className="h-7 px-2.5 text-[11px]"
+          onClick={() => {
+            setHint(null);
+            setRecording((r) => !r);
+          }}
+        >
+          {label}
+        </Button>
+        {value && !recording && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-[11px] text-muted-foreground"
+            onClick={() => onChange("")}
+          >
+            {t("settings.voiceTyping.pasteLast.clear")}
+          </Button>
+        )}
+      </div>
+      {hint && <p className="text-[11px] text-warning-foreground">{t(hint)}</p>}
+    </Field>
+  );
 }
 
 /**
@@ -426,6 +523,7 @@ export const VoiceTypingSettings = () => {
   };
   const mode = settings.voiceTypingMode;
   const restoreClipboard = settings.voiceTypingRestoreClipboard;
+  const fieldContext = settings.voiceTypingFieldContext !== false;
 
   const setVoiceTypingPolishStyle = (style: VoiceTypingPolishStyle) => {
     updateSettings({ voiceTypingPolishStyle: style });
@@ -493,9 +591,76 @@ export const VoiceTypingSettings = () => {
             {t("settings.voiceTyping.polishNoProvider")}
           </p>
         )}
+        {/* Parley Cloud refused the session for polish (ai/hostedAuth.ts):
+            otherwise every dictation just goes out unpolished, silently. */}
+        {settings.llmProviders.realtime === "parley" && hostedChatRefused(cloudToken()) && (
+          <p className="text-[11px] text-warning-foreground">
+            {t("settings.voiceTyping.polishAuthRefused")}
+          </p>
+        )}
+        <AppStyleRules
+          rules={settings.voiceTypingAppStyles ?? []}
+          globalStyle={polishStyle}
+          onChange={(voiceTypingAppStyles) => updateSettings({ voiceTypingAppStyles })}
+        />
       </Field>
 
       {polishStyle !== "off" && <CustomInstructionsField />}
+
+      {polishStyle !== "off" && (
+        <Field
+          label={t("settings.voiceTyping.fieldContext")}
+          info={t("settings.voiceTyping.fieldContext.hint")}
+        >
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="radiogroup"
+            aria-label={t("settings.voiceTyping.fieldContext")}
+          >
+            {([true, false] as const).map((on) => (
+              <Button
+                key={String(on)}
+                role="radio"
+                aria-checked={fieldContext === on}
+                variant={fieldContext === on ? "secondary" : "outline"}
+                size="sm"
+                className="h-7 px-2.5 text-[11px]"
+                onClick={() => updateSettings({ voiceTypingFieldContext: on })}
+              >
+                {t(on ? "settings.voiceTyping.fieldContext.on" : "settings.voiceTyping.fieldContext.off")}
+              </Button>
+            ))}
+          </div>
+        </Field>
+      )}
+
+      <Field label={t("settings.voiceTyping.keepRecordings")} info={t("settings.voiceTyping.keepRecordings.hint")}>
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="radiogroup"
+          aria-label={t("settings.voiceTyping.keepRecordings")}
+        >
+          {(["7d", "24h", "off"] as const).map((k) => (
+            <Button
+              key={k}
+              role="radio"
+              aria-checked={(settings.voiceTypingKeepRecordings ?? "7d") === k}
+              variant={(settings.voiceTypingKeepRecordings ?? "7d") === k ? "secondary" : "outline"}
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={() => updateSettings({ voiceTypingKeepRecordings: k })}
+            >
+              {t(`settings.voiceTyping.keepRecordings.${k}`)}
+            </Button>
+          ))}
+        </div>
+      </Field>
+
+      <PasteLastShortcut
+        value={settings.voiceTypingPasteLastShortcut ?? ""}
+        trigger={settings.voiceTypingShortcut}
+        onChange={(voiceTypingPasteLastShortcut) => updateSettings({ voiceTypingPasteLastShortcut })}
+      />
 
       <Field
         label={t("settings.voiceTyping.mode")}

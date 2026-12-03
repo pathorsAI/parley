@@ -31,7 +31,6 @@ import {
   clearVoiceEntries,
   deleteVoiceEntry,
   listenForVoiceHistoryChanged,
-  updateVoiceEntryText,
   VOICE_HISTORY_CHANGED_EVENT,
 } from "./history";
 
@@ -112,13 +111,34 @@ describe("appendVoiceEntry", () => {
   it("logs and broadcasts nothing when the write fails", async () => {
     routeInvoke(["append_voice_history"]);
 
-    await expect(appendVoiceEntry("hello", null)).resolves.toBeUndefined();
+    // "failed", never "empty": the caller must not delete a recording for it.
+    await expect(appendVoiceEntry("hello", null)).resolves.toEqual({ kind: "failed" });
 
     expect(mocks.emit).not.toHaveBeenCalled();
     expect(mocks.log.warn).toHaveBeenCalledWith(
       "voice typing history: append failed",
       expect.objectContaining({ error: expect.stringContaining("append_voice_history failed") }),
     );
+  });
+
+  it("keeps an empty dictation that waits on a retry from its recording", async () => {
+    await appendVoiceEntry("", null, undefined, "failed", { audioId: "rec-1", durationMs: 4200.4 });
+    const line = JSON.parse((calls("append_voice_history")[0][1] as { line: string }).line);
+    expect(line).toMatchObject({ text: "", outcome: "failed", audioId: "rec-1", durationMs: 4200 });
+  });
+
+  it("drops an empty one with nothing to retry, recording or not, and says so", async () => {
+    await expect(
+      appendVoiceEntry("", null, undefined, undefined, { audioId: "rec-1" }),
+    ).resolves.toEqual({ kind: "empty" });
+    await expect(appendVoiceEntry("", null, undefined, "failed")).resolves.toEqual({ kind: "empty" });
+    expect(calls("append_voice_history")).toHaveLength(0);
+  });
+
+  it("dates a recovered dictation when it was said", async () => {
+    await appendVoiceEntry("", null, undefined, "unsent", { audioId: "rec-2", ts: 1234 });
+    const line = JSON.parse((calls("append_voice_history")[0][1] as { line: string }).line);
+    expect(line.ts).toBe(1234);
   });
 
   it("ignores whitespace-only text", async () => {
@@ -131,35 +151,13 @@ describe("appendVoiceEntry", () => {
   it("still resolves when the broadcast itself fails", async () => {
     mocks.emit.mockRejectedValueOnce(new Error("bus down"));
 
-    await expect(appendVoiceEntry("hello")).resolves.toBeUndefined();
+    await expect(appendVoiceEntry("hello")).resolves.toEqual({ kind: "written", id: expect.any(String) });
 
     expect(calls("append_voice_history")).toHaveLength(1);
     expect(mocks.log.warn).toHaveBeenCalledWith(
       "voice typing history: change broadcast failed",
       expect.objectContaining({ kind: "append" }),
     );
-  });
-});
-
-describe("updateVoiceEntryText", () => {
-  it("rewrites the file with the new text, then broadcasts the update", async () => {
-    await updateVoiceEntryText("a1", "x");
-
-    const writes = calls("write_voice_history");
-    expect(writes).toHaveLength(1);
-    const lines = (writes[0][1] as { content: string }).content.trim().split("\n");
-    expect(lines.map((l) => (JSON.parse(l) as { text: string }).text)).toEqual(["x", "beta"]);
-    expect(mocks.emit).toHaveBeenCalledWith(VOICE_HISTORY_CHANGED_EVENT, {
-      kind: "update",
-      id: "a1",
-    });
-  });
-
-  it("neither writes nor broadcasts for an unknown id", async () => {
-    await updateVoiceEntryText("missing", "x");
-
-    expect(calls("write_voice_history")).toHaveLength(0);
-    expect(mocks.emit).not.toHaveBeenCalled();
   });
 });
 
@@ -245,5 +243,66 @@ describe("listenForVoiceHistoryChanged", () => {
     await appendVoiceEntry("hello");
     expect(mocks.invoke).not.toHaveBeenCalled();
     expect(mocks.emit).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleting recordings with their lines", () => {
+  const LINES = [
+    JSON.stringify({ id: "l1", text: "一", ts: 1, audioId: "rec-1" }),
+    JSON.stringify({ id: "l2", text: "二", ts: 2, audioId: "rec-2" }),
+  ].join("\n");
+
+  /** Record the order commands ran in; `stuck` recordings survive a delete. */
+  function route(opts: { stuck?: string[]; recordings?: string[] } = {}) {
+    const order: string[] = [];
+    mocks.invoke.mockImplementation(async (cmd: string, args?: { ids?: string[] }) => {
+      order.push(cmd);
+      if (cmd === "read_voice_history") return `${LINES}\n`;
+      if (cmd === "write_voice_history") return undefined;
+      if (cmd === "voice_audio_list") {
+        return (opts.recordings ?? ["rec-1", "rec-2"]).map((id) => ({ id, path: `/a/${id}.ogg`, startedAtMs: 1, bytes: 1 }));
+      }
+      if (cmd === "voice_audio_delete") return (args?.ids ?? []).filter((i) => opts.stuck?.includes(i));
+      throw new Error(`unexpected command ${cmd}`);
+    });
+    return order;
+  }
+
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("deletes the recording before the line, and forgets its tombstone once gone", async () => {
+    const order = route();
+    await deleteVoiceEntry("l1");
+    expect(order.indexOf("voice_audio_delete")).toBeLessThan(order.indexOf("write_voice_history"));
+    const { tombstones } = await import("./recordingState");
+    expect(tombstones().has("rec-1")).toBe(false);
+  });
+
+  it("keeps the tombstone of a recording the OS would not delete", async () => {
+    route({ stuck: ["rec-1"] });
+    await deleteVoiceEntry("l1");
+    const { tombstones } = await import("./recordingState");
+    expect(tombstones().has("rec-1")).toBe(true);
+  });
+
+  it("clear-all skips recordings still in flight", async () => {
+    route({ recordings: ["rec-1", "rec-live"] });
+    const { inFlightRecordings } = await import("./recordingState");
+    inFlightRecordings.add("rec-live");
+    try {
+      await clearVoiceEntries();
+    } finally {
+      inFlightRecordings.delete("rec-live");
+    }
+    const deleted = calls("voice_audio_delete").flatMap((c) => (c[1] as { ids: string[] }).ids);
+    expect(deleted).toEqual(["rec-1"]);
   });
 });

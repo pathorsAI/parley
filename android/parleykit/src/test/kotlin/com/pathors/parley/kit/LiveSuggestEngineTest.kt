@@ -24,6 +24,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val NO_SUGGESTIONS = """{"suggestions":[]}"""
+
 /**
  * [LiveSuggestEngine] driven tick by tick with a fake `send` and a fake wall
  * clock: the desktop's `liveSuggestRun.ts` behaviour, ported from iOS
@@ -40,7 +42,7 @@ class LiveSuggestEngineTest {
     /** A scripted cloud: records each body, answers with [respond], and can hold an answer until released. */
     private class FakeCloud {
         val bodies = mutableListOf<JsonObject>()
-        var respond: (Int) -> String = { """{"suggestions":[]}""" }
+        var respond: (Int) -> String = { NO_SUGGESTIONS }
         private var gate: CompletableDeferred<Unit>? = null
 
         val modes: List<String> get() = bodies.map { it["mode"]!!.jsonPrimitive.content }
@@ -236,7 +238,7 @@ class LiveSuggestEngineTest {
         cloud.respond = { throw HttpFailure(429) }
         engine.tick(input(talk, at = 59_200))
         settle()
-        cloud.respond = { """{"suggestions":[]}""" }
+        cloud.respond = { NO_SUGGESTIONS }
         val more = talk + seg("me", "了解", 60_000) + seg("them", "對", 70_000)
         wall.ms += 30_000 - 1
         engine.tick(input(more, at = 71_500))
@@ -314,7 +316,7 @@ class LiveSuggestEngineTest {
         engine.tick(input(talk, at = 59_200))
         settle()
         assertNotNull(engine.current.value)
-        cloud.respond = { """{"suggestions":[]}""" }
+        cloud.respond = { NO_SUGGESTIONS }
         engine.tick(input(talk, at = 59_200 + LiveSuggest.CARD_TTL_MS - 1))
         assertNotNull(engine.current.value)
         engine.tick(input(talk, at = 59_200 + LiveSuggest.CARD_TTL_MS))

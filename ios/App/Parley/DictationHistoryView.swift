@@ -171,7 +171,7 @@ struct DictationHistoryList: View {
                         .foregroundStyle(outcome.isPolished ? Theme.primary : Color(.secondaryLabel))
                 }
             }
-            .lineLimit(1)
+            .lineLimit(outcome == .regionBlocked ? nil : 1)
             if entry.rawText != nil {
                 // Borderless, for the same reason the copy button is: a tap on
                 // it is the toggle's, not the row's.

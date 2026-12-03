@@ -316,29 +316,38 @@ object LiveSuggest {
     data class Shown(val key: String, val text: String, val atMs: Long)
 
     /**
-     * The request body for `POST /v1/live/suggest`. [language] is "en" or
-     * anything else as "zh-TW". [shown] is the meeting's log, oldest first.
+     * What the meeting itself contributes to a request: [language] is "en" or
+     * anything else as "zh-TW", [context] its brief text, [agenda] its whole
+     * agenda with the ticks, and [playbook] its playbook.
+     */
+    data class RequestBrief(
+        val language: String,
+        val context: String,
+        val agenda: List<AgendaEntry>,
+        val playbook: MeetingPlaybook,
+    )
+
+    /**
+     * The request body for `POST /v1/live/suggest`. [shown] is the meeting's
+     * log, oldest first.
      */
     fun buildRequest(
         mode: Mode,
-        language: String,
-        context: String,
-        agenda: List<AgendaEntry>,
-        playbook: MeetingPlaybook,
+        brief: RequestBrief,
         turns: List<Turn>,
         shown: List<LiveSuggestCard>,
         nowMs: Long,
     ): Request {
-        val open = agenda.filter { !it.done && it.text.trim().isNotEmpty() }
+        val open = brief.agenda.filter { !it.done && it.text.trim().isNotEmpty() }
         return Request(
             mode = mode,
-            language = if (language == "en") "en" else "zh-TW",
-            context = context.take(6_000),
+            language = if (brief.language == "en") "en" else "zh-TW",
+            context = brief.context.take(6_000),
             agenda = open.take(20).map { it.text.trim() },
             playbook = RequestPlaybook(
                 questions = open.take(30).map { RequestItem(it.id, it.text.trim()) },
-                branches = playbook.branches,
-                topics = playbook.topics,
+                branches = brief.playbook.branches,
+                topics = brief.playbook.topics,
             ),
             transcript = turns.takeLast(TAIL_TURNS).map { it.copy(text = it.text.take(600)) },
             shown = shown.takeLast(SHOWN_SENT).map { Shown(it.id, it.text, it.atMs) },

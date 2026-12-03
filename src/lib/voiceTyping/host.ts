@@ -14,6 +14,13 @@
 //! tokens, or never come from a suspended overlay. The overlay is told what was
 //! delivered on `done` and ends on exactly that.
 //!
+//! Every dictation is also recorded to disk (audioStore.ts), and when its
+//! live stream fails the recording is what gets transcribed: the mic stays
+//! open through the failure (the overlay says to keep talking), and on the
+//! release the file goes through the provider's batch API instead. When even
+//! that fails (offline), the dictation lands in the history with its
+//! recording, to be retried there — it is never simply gone.
+//!
 //! Esc cancels the dictation on screen until its text is sent to the field:
 //! the mic stops as on a release, the text still settles, and the host holds
 //! it instead of delivering it, for an Undo that copies it to the clipboard.
@@ -35,6 +42,7 @@ import {
   prewarmOverlay,
   doneMessage,
   recoveredMessage,
+  REGION_NOTICE_EXTRA_MS,
 } from "./overlay";
 import {
   SessionDrains,
@@ -42,9 +50,19 @@ import {
   SessionTranscript,
 } from "./transcript";
 import { settleVerdict, type SettleReason } from "./settle";
-import { appendVoiceEntry, type PolishedStyle } from "./history";
+import { appCategory } from "./appContext";
+import { resolvePolishStyle } from "./appStyle";
+import { inFlightRecordings } from "./recordingState";
+import { lastDeliveredEntry, pasteLastAccelerator } from "./pasteLast";
+import { appendVoiceEntry, listVoiceEntries, type PolishedStyle, type VoiceEntryOutcome } from "./history";
+import {
+  deleteRecordings,
+  maintainRecordings,
+  transcribeDictationAudio,
+} from "./audioStore";
 import {
   canPolish,
+  polishBlocked,
   polishSkipReason,
   polishTranscriptOutcome,
   type PolishOutcome,
@@ -63,6 +81,7 @@ import {
   addEntry,
   applyReplacements,
   isIgnoredTwice,
+  noteCorrection,
   profileTerms,
   recognitionTerms,
   recordIgnore,
@@ -80,6 +99,7 @@ import {
   SUGGEST_STATE_EVENT,
   type CorrectionCandidatePayload,
   type SuggestActionPayload,
+  type SuggestPayload,
 } from "./suggestEvents";
 import * as ipc from "../ipc/commands";
 import { playVoiceTypingCue } from "../meeting/cue";
@@ -87,6 +107,7 @@ import {
   STT_CLOSED_EVENT,
   STT_CONNECTED_EVENT,
   TRANSCRIPT_SEGMENT_EVENT,
+  VOICE_TYPING_AUDIO_EVENT,
   VOICE_TYPING_ERROR_EVENT,
   VOICE_TYPING_PTT_EVENT,
   VOICE_TYPING_SESSION_EVENT,
@@ -123,12 +144,47 @@ const SUGGEST_ADDED_MS = 4000;
  *  in the rest of the time. */
 const SUGGEST_SHORTCUT = "Alt+Enter";
 
+/** How long a delivery that needs its recording waits for the file to be
+ *  closed (`voicetyping://audio`, sent just before the session's close). The
+ *  cut comes RELEASE_TAIL after the release and closing the file is
+ *  milliseconds, so this only bounds a session task that never got there. */
+const AUDIO_WAIT_MS = 5000;
+/** Shorter than this, a failed dictation's recording is not worth a batch
+ *  round trip: a press that failed before anything was said. */
+const MIN_RETRANSCRIBE_MS = 700;
+/** How often the recordings are tidied (orphans claimed, old ones pruned),
+ *  besides once shortly after launch. */
+const MAINTAIN_EVERY_MS = 6 * 60 * 60 * 1000;
+/** How long before the hosted per-dictation cap the overlay starts counting
+ *  down. Short dictations never see it. */
+export const CAP_WARN_MS = 60_000;
+
 /** Toggle mode: a press only toggles while "armed"; each release re-arms. So a
  *  tap is a key-down that FOLLOWS a key-up, and OS key-repeat (repeated downs
  *  with no intervening release, which the combo path can emit while held) is
  *  ignored — without a timing heuristic that could swallow a deliberate quick
  *  stop. Starts armed so the very first press acts. */
 let toggleArmed = true;
+
+/** The app the current dictation is going into, as Rust read it at the press
+ *  (a bundle id or an .exe name; null until the start returns, or unknown). */
+let currentTargetApp: string | null = null;
+/** The text before the caret in the field the current dictation is going
+ *  into, read at the press (`ipc.readFieldContext`) and awaited only by the
+ *  polish. null when the setting is off. Never logged. */
+let currentFieldContext: Promise<string | null> | null = null;
+/** The current dictation's recording id (null when it is not recorded). */
+let currentAudioId: string | null = null;
+/** Every recording a dictation still being delivered (or held for its Undo)
+ *  may use: the housekeeping must not take them for orphans. */
+// (`inFlightRecordings`, recordingState.ts: shared with the history's clear.)
+/** Each session generation's recording, for the paths that only know `gen`
+ *  (a cancelled dictation's line). */
+const genAudio = new Map<number, string>();
+/** Recordings whose file is complete (`voicetyping://audio`), and the
+ *  deliveries waiting for one. */
+const audioFiles = new Map<string, { path: string; durationMs: number }>();
+const audioWaiters = new Map<string, Array<(rec: { path: string; durationMs: number }) => void>>();
 
 /** The current session's transcript: a fresh instance per press, so a delivery
  *  still reading the previous one is never reset under it. */
@@ -153,8 +209,10 @@ let segmentCount = 0;
 let deliveryChain: Promise<void> = Promise.resolve();
 let down = false;
 let busy = false;
-/** The backend reported the STT session dead (voicetyping://error). */
+/** The backend reported the STT session dead (voicetyping://error), and its
+ *  code. */
 let failed = false;
+let failCode: string | null = null;
 /** Which backend session the events we act on must come from. */
 const owner = new SessionOwner();
 /** Released dictations a re-press took over before their recognizer had
@@ -170,6 +228,9 @@ let hideTimer: ReturnType<typeof setTimeout> | undefined;
  *  starts to auto-finalize it (the free plan caps a single dictation). Cleared
  *  whenever the session ends by any other path. */
 let capTimer: ReturnType<typeof setTimeout> | undefined;
+/** Hosted-only: fires CAP_WARN_MS before `capTimer`, so the overlay can count
+ *  the last minute down instead of the dictation ending without warning. */
+let capWarnTimer: ReturnType<typeof setTimeout> | undefined;
 /** Serialize press/release handling: a quick tap used to run endSession's
  *  `stop_voice_typing` while startSession's invoke was still in flight, so
  *  the stop reached Rust FIRST and no-op'd — leaving a live, ownerless
@@ -315,13 +376,28 @@ export function initVoiceTyping(): () => void {
       }
       if (!busy || !owner.owns(e.payload)) return;
       failed = true;
-      log.warn("voice-typing: session failed", { code: e.payload.code });
+      failCode = e.payload.code;
+      log.warn("voice-typing: session failed", {
+        code: e.payload.code,
+        recorded: currentAudioId !== null,
+        capturing,
+      });
       // A cancelled dictation keeps its Undo on screen: the failure only means
       // the text it holds is final.
       if (!cancels.isCancelled(gen)) {
-        emitEvent(VOICE_TYPING_SESSION_EVENT, { phase: "error", message: e.payload.code }).catch(
-          (error) => log.warn("voice-typing: error event emit failed", { error: String(error) }),
-        );
+        // Recorded: nothing is lost. While the mic is still open the user is
+        // told to keep talking (the recording goes on); after the release the
+        // delivery transcribes the file and says so itself. Either way the
+        // dead stream is not the news. Unrecorded: the error, as before.
+        const recorded = currentAudioId !== null && retranscribable(e.payload.code);
+        if (!recorded || capturing) {
+          const ev = recorded
+            ? ({ phase: "offline", message: e.payload.code } as const)
+            : ({ phase: "error", message: e.payload.code } as const);
+          emitEvent(VOICE_TYPING_SESSION_EVENT, ev).catch((error) =>
+            log.warn("voice-typing: error event emit failed", { error: String(error) }),
+          );
+        }
       }
       if (releasedAt > 0) waitForSettle();
     }),
@@ -348,6 +424,20 @@ export function initVoiceTyping(): () => void {
         if (releasedAt > 0) waitForSettle();
       },
     ),
+  );
+  // A recording is complete. Every dictation's, current or not: a restarted
+  // one's delivery may be the one waiting for it.
+  track(
+    listenEvent(VOICE_TYPING_AUDIO_EVENT, (e) => {
+      const { audioId, path, durationMs } = e.payload;
+      const rec = { path, durationMs };
+      // Only a recording a dictation still uses: one already released (its
+      // start failed, or it was superseded) would sit in the map for good.
+      if (inFlightRecordings.has(audioId)) audioFiles.set(audioId, rec);
+      const waiting = audioWaiters.get(audioId);
+      audioWaiters.delete(audioId);
+      waiting?.forEach((resolve) => resolve(rec));
+    }),
   );
   track(
     listenEvent(STT_CLOSED_EVENT, (e) => {
@@ -403,14 +493,113 @@ export function initVoiceTyping(): () => void {
   prewarmOverlay().catch((error) =>
     log.warn("voice-typing: overlay prewarm failed", { error: String(error) }),
   );
+  // Claim the dictations a quit or crash left with a recording and no line,
+  // and prune old recordings: shortly after launch (out of the boot's way),
+  // then now and again for an app that stays open for weeks.
+  // "Paste last dictation": registered only once the user has picked a key,
+  // and re-registered whenever they change it (Settings writes the store).
+  applyPasteLastShortcut(useStore.getState().settings.voiceTypingPasteLastShortcut);
+  const unsubscribePasteLast = useStore.subscribe?.((s) =>
+    applyPasteLastShortcut(s.settings.voiceTypingPasteLastShortcut),
+  );
+  const maintain = () =>
+    void maintainRecordings(
+      inFlightRecordings,
+      Date.now(),
+      useStore.getState().settings.voiceTypingKeepRecordings ?? "7d",
+    );
+  const maintainBoot = setTimeout(maintain, 8000);
+  const maintainTimer = setInterval(maintain, MAINTAIN_EVERY_MS);
   return () => {
+    clearTimeout(maintainBoot);
+    clearInterval(maintainTimer);
+    unsubscribePasteLast?.();
+    applyPasteLastShortcut("");
     clearTimeout(capTimer);
+    clearTimeout(capWarnTimer);
     clearTimeout(cancelTimer);
     armCancel(false);
     cancelSuggestion();
     stopObserving();
     listeners.dispose();
   };
+}
+
+/** The accelerator "paste last" is registered under now (null = none). */
+let pasteLastAccel: string | null = null;
+
+/** Register `shortcut` for "paste last dictation", dropping the previous one.
+ *  A no-op when it did not change. */
+function applyPasteLastShortcut(shortcut: string | undefined): void {
+  const accel = pasteLastAccelerator(shortcut);
+  if (accel === pasteLastAccel) return;
+  const previous = pasteLastAccel;
+  pasteLastAccel = accel;
+  if (previous) {
+    unregister(previous).catch((error) =>
+      log.warn("voice-typing: paste-last unregister failed", { error: String(error) }),
+    );
+  }
+  if (!accel) return;
+  // The dictionary bubble borrows ⌥↩ and unregisters it when it goes; sharing
+  // it would silently unbind "paste last". Settings refuses it too.
+  if (accel.toLowerCase() === SUGGEST_SHORTCUT.toLowerCase()) {
+    log.warn("voice-typing: paste-last shortcut is reserved; not registered");
+    pasteLastAccel = null;
+    return;
+  }
+  register(accel, (event) => {
+    // Behind every delivery still going out (polish, then its paste), not just
+    // the press chain: two clipboard borrow/paste/restore cycles must never
+    // interleave, and the newest delivered line is the one to paste.
+    if (event.state === "Pressed") enqueuePasteLast();
+  }).catch((error) => {
+    // Another app owns it: Settings shows the key, it just does nothing.
+    log.warn("voice-typing: paste-last register failed", { error: String(error) });
+    if (pasteLastAccel === accel) pasteLastAccel = null;
+  });
+}
+
+/** Queue "paste last" behind every delivery in flight (see `deliveryChain`). */
+function enqueuePasteLast(): void {
+  deliveryChain = deliveryChain
+    .then(onPasteLast)
+    .catch((error) => log.error("voice-typing: paste last failed", { error: String(error) }));
+}
+
+/**
+ * Type the newest delivered dictation again into the field in front, through
+ * the same paste path a dictation uses (clipboard + paste chord; left on the
+ * clipboard when the paste is refused). Ignored while a dictation is
+ * recording or settling: that one is about to be pasted itself.
+ */
+async function onPasteLast(): Promise<void> {
+  if (busy) {
+    log.info("voice-typing: paste last ignored while dictating");
+    return;
+  }
+  const entry = lastDeliveredEntry(await listVoiceEntries());
+  if (!entry) {
+    log.info("voice-typing: paste last found nothing to paste");
+    return;
+  }
+  const r = await ipc.insertText({
+    text: entry.text,
+    restoreClipboard: useStore.getState().settings.voiceTypingRestoreClipboard,
+  });
+  log.info("voice-typing: pasted last dictation", {
+    chars: entry.text.length,
+    pasted: r.pasted,
+    appBundleId: r.appBundleId,
+  });
+  clearTimeout(hideTimer);
+  await emitEvent(VOICE_TYPING_SESSION_EVENT, {
+    phase: "pasted",
+    text: entry.text,
+    message: r.pasted ? "pasted-last" : "clipboard-only",
+  });
+  await showOverlay();
+  scheduleHide();
 }
 
 /** Run `task` behind every press, release and cancel queued before it (see
@@ -552,7 +741,14 @@ async function startSession() {
   dropCancel();
   busy = true;
   failed = false;
+  failCode = null;
   gen += 1;
+  // This dictation's recording (audioStore.ts). Named here, so its history
+  // line can point at it.
+  currentAudioId = crypto.randomUUID();
+  currentTargetApp = null;
+  inFlightRecordings.add(currentAudioId);
+  genAudio.set(gen, currentAudioId);
   cancellable = gen;
   capturing = false;
   owner.begin();
@@ -567,6 +763,7 @@ async function startSession() {
   clearTimeout(settleTimer);
   clearTimeout(hideTimer);
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   // The hosted "parley" plan caps a single dictation; BYOK is uncapped. Pass
   // the cap to the backend as a safety net (a hung webview can't stream the
   // paid relay forever) and mirror it with a frontend timer that ends the
@@ -583,6 +780,7 @@ async function startSession() {
   // meeting does, so it isn't kept out of the audio — its strike lands before
   // the mic is open, and a chime is no speech to the recognizer anyway.
   void playVoiceTypingCue("start");
+  const myStartGen = gen;
   const starting = ipc.startVoiceTyping({
     provider,
     apiKey: request.apiKey,
@@ -595,7 +793,17 @@ async function startSession() {
     relayUrl: request.relayUrl,
     model: request.model,
     maxDurationSecs: hosted ? HOSTED_VOICE_TYPING_MAX_SECONDS : null,
+    audioId: currentAudioId,
   });
+  // The field as it is before anything is pasted, read behind the mic and
+  // off the main thread; nothing waits on it until the polish, seconds later.
+  currentFieldContext =
+    settings.voiceTypingFieldContext === false
+      ? null
+      : ipc.readFieldContext().catch((error) => {
+          log.warn("voice-typing: field context read failed", { error: String(error) });
+          return null;
+        });
   // Esc cancels from here on — claimed right behind the mic, never before it.
   armCancel(true);
   clearTimeout(bareEscTimer);
@@ -604,7 +812,8 @@ async function startSession() {
     log.warn("voice-typing: overlay show failed", { error: String(error) }),
   );
   try {
-    await starting;
+    const started = await starting;
+    if (gen === myStartGen) currentTargetApp = started?.targetApp ?? null;
     // Even when an Esc already landed: its cancel is queued behind this, and
     // cuts the capture once this returns.
     capturing = true;
@@ -615,10 +824,25 @@ async function startSession() {
           log.error("voice-typing: cap handler failed", { error: String(error) }),
         );
       }, HOSTED_VOICE_TYPING_MAX_SECONDS * 1000);
+      const warnGen = gen;
+      capWarnTimer = setTimeout(
+        () => {
+          // Still this dictation, still recording, and not cancelled.
+          if (gen !== warnGen || !capturing || cancels.isCancelled(warnGen)) return;
+          emitEvent(VOICE_TYPING_SESSION_EVENT, { phase: "capSoon", capInMs: CAP_WARN_MS }).catch(
+            (error) => log.warn("voice-typing: cap warning emit failed", { error: String(error) }),
+          );
+        },
+        Math.max(0, HOSTED_VOICE_TYPING_MAX_SECONDS * 1000 - CAP_WARN_MS),
+      );
     }
   } catch (e) {
     log.error("voice-typing: start failed", { error: String(e) });
     busy = false;
+    // No session, so no recording to wait for (Rust may have created the
+    // file before the mic refused; it is deleted rather than recovered).
+    if (currentAudioId) releaseAudio(currentAudioId, true);
+    currentAudioId = null;
     // No dictation, nothing to cancel: an Esc already pressed for it must not
     // cover the error below with an Undo (applyCancel finds it forgotten).
     cancellable = null;
@@ -641,6 +865,7 @@ async function endSession() {
   if (!busy || releasedAt > 0 || cancels.isCancelled(gen)) return;
   const myGen = gen;
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   releasedAt = Date.now();
   log.info("voice-typing: released", { heldMs: releasedAt - pressedAt });
   // Rust keeps a short tail of audio, then cuts the capture, which tells the
@@ -666,6 +891,7 @@ async function onCapReached() {
   if (!busy || releasedAt > 0 || cancels.isCancelled(gen)) return;
   const myGen = gen;
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   log.info("voice-typing: hosted single-session cap reached; finalizing");
   down = false;
   releasedAt = Date.now();
@@ -741,6 +967,14 @@ interface Delivery {
   segments: number;
   /** A restart's wait for its session's own close (see startSession). */
   drain?: Promise<void>;
+  /** Its recording, when it has one. */
+  audioId: string | null;
+  /** The stream failed, with this code (null = it did not). */
+  failCode: string | null;
+  /** The app it is going into (see `currentTargetApp`). */
+  targetApp: string | null;
+  /** The field's text before the caret (see `currentFieldContext`). */
+  fieldContext: Promise<string | null> | null;
 }
 
 /**
@@ -759,10 +993,15 @@ function settleNow(reason: Delivery["reason"]): Delivery | null {
     connectMs: connectedAt > 0 ? connectedAt - pressedAt : null,
     closed: closedAt > 0,
     segments: segmentCount,
+    audioId: currentAudioId,
+    failCode: failed ? (failCode ?? "unknown") : null,
+    targetApp: currentTargetApp,
+    fieldContext: currentFieldContext,
   };
   busy = false;
   clearTimeout(settleTimer);
   clearTimeout(capTimer);
+  clearTimeout(capWarnTimer);
   return d;
 }
 
@@ -774,6 +1013,124 @@ function enqueueDelivery(d: Delivery): Promise<void> {
       log.error("voice-typing: delivery failed", { reason: d.reason, error: String(error) }),
     );
   return deliveryChain;
+}
+
+/** Failure codes a second try cannot fix: the account or key is refused, or
+ *  out of credit. The recording is still kept for a retry later; it is just
+ *  not sent again right now, into the same refusal. */
+const FINAL_FAILURES = new Set(["quota", "auth", "key", "unauthorized"]);
+
+/** Whether a stream that failed with `code` is worth sending its recording
+ *  through the batch API at once. */
+function retranscribable(code: string | null): boolean {
+  return !FINAL_FAILURES.has(code ?? "");
+}
+
+/** The recording `audioId` once its file is complete, or null after
+ *  `timeoutMs` (a session task that never closed it). */
+function audioReady(
+  audioId: string,
+  timeoutMs: number,
+): Promise<{ path: string; durationMs: number } | null> {
+  const done = audioFiles.get(audioId);
+  if (done) return Promise.resolve(done);
+  return new Promise((resolve) => {
+    const onReady = (rec: { path: string; durationMs: number }) => {
+      clearTimeout(timer);
+      resolve(rec);
+    };
+    const timer = setTimeout(() => {
+      const list = audioWaiters.get(audioId)?.filter((r) => r !== onReady) ?? [];
+      if (list.length) audioWaiters.set(audioId, list);
+      else audioWaiters.delete(audioId);
+      resolve(null);
+    }, timeoutMs);
+    audioWaiters.set(audioId, [...(audioWaiters.get(audioId) ?? []), onReady]);
+  });
+}
+
+/** A dictation is done with its recording: no longer in flight, and — when
+ *  no history line points at it (`drop`) — deleted, or the housekeeping would
+ *  take it for a dictation the app never finished. */
+function releaseAudio(audioId: string, drop: boolean): void {
+  inFlightRecordings.delete(audioId);
+  audioFiles.delete(audioId);
+  if (drop) void deleteRecordings([audioId]);
+}
+
+/** Write a dictation's history line, pointing at its recording, or let the
+ *  recording go when there is no line to write (empty text, nothing to
+ *  retry). Fire-and-forget, like every history append here. */
+function recordEntry(
+  text: string,
+  audioId: string | null,
+  opts: { appBundleId?: string | null; polishStyle?: PolishedStyle; outcome?: VoiceEntryOutcome } = {},
+): void {
+  const durationMs = audioId ? audioFiles.get(audioId)?.durationMs : undefined;
+  appendVoiceEntry(text, opts.appBundleId ?? null, opts.polishStyle, opts.outcome, {
+    audioId,
+    durationMs,
+  })
+    .then((r) => {
+      if (!audioId) return;
+      // Deleted only when there was genuinely nothing to keep. A failed write
+      // leaves the recording on disk — possibly the only copy — for the
+      // launch-time recovery to claim (audioStore.ts, maintainRecordings).
+      // With recordings kept "off", a dictation that went out has no use for
+      // its file; one waiting on a retry keeps it either way.
+      const keepNone =
+        useStore.getState().settings.voiceTypingKeepRecordings === "off" &&
+        opts.outcome !== "failed" &&
+        opts.outcome !== "unsent";
+      releaseAudio(audioId, r.kind === "empty" || (r.kind === "written" && keepNone));
+    })
+    .catch((error) => log.warn("voice-typing: append history failed", { error: String(error) }));
+}
+
+/**
+ * The stream failed (or never answered): transcribe the dictation from its
+ * recording instead. Resolves to the text to deliver, or `null` when that
+ * could not be done — the caller then keeps the dictation in the history for
+ * a retry. `""` means the recording held no speech.
+ */
+async function recoverFromRecording(d: Delivery): Promise<string | null> {
+  if (!d.audioId) return null;
+  const rec = await audioReady(d.audioId, AUDIO_WAIT_MS);
+  if (!rec) {
+    log.warn("voice-typing: recording never completed; keeping it for a retry");
+    return null;
+  }
+  if (rec.durationMs < MIN_RETRANSCRIBE_MS) return "";
+  if (!retranscribable(d.failCode)) return null;
+  if (gen === d.myGen && !cancels.isCancelled(d.myGen)) {
+    await emitEvent(VOICE_TYPING_SESSION_EVENT, { phase: "retranscribing" });
+  }
+  const r = await transcribeDictationAudio(rec.path, useStore.getState().settings);
+  log.info("voice-typing: transcribed from the recording", {
+    ok: r.ok,
+    reason: r.ok ? null : r.reason,
+    recordingMs: rec.durationMs,
+    failCode: d.failCode,
+  });
+  return r.ok ? r.text.trim() : null;
+}
+
+/** Neither the stream nor the recording could be transcribed: nothing is
+ *  pasted, the dictation goes to the history with its recording (and
+ *  whatever the stream did hear), and the overlay says where to find it. */
+async function keepForRetry(d: Delivery, heard: string): Promise<void> {
+  log.warn("voice-typing: dictation kept for a retry", {
+    chars: heard.length,
+    failCode: d.failCode,
+  });
+  recordEntry(heard, d.audioId, { outcome: "failed" });
+  if (gen !== d.myGen) return;
+  await emitEvent(VOICE_TYPING_SESSION_EVENT, {
+    phase: "done",
+    message: "saved-for-retry",
+    text: heard,
+  });
+  scheduleHide();
 }
 
 /**
@@ -795,15 +1152,40 @@ function enqueueDelivery(d: Delivery): Promise<void> {
 async function polishForPaste(
   raw: string,
   myGen: number,
-  opts: { signal?: AbortSignal; recovering?: boolean; gateText?: string } = {},
+  opts: {
+    signal?: AbortSignal;
+    recovering?: boolean;
+    gateText?: string;
+    /** The app the text is going into (`Delivery.targetApp`). */
+    targetApp?: string | null;
+    /** The field's text before the caret (`Delivery.fieldContext`). */
+    fieldContext?: Promise<string | null> | null;
+  } = {},
 ): Promise<{ text: string; outcome: PolishOutcome; polishStyle?: PolishedStyle }> {
-  const { signal, recovering = false, gateText = raw } = opts;
-  const settings = useStore.getState().settings;
+  const { signal, recovering = false, gateText = raw, targetApp = null } = opts;
+  const stored = useStore.getState().settings;
+  // A per-app rule may turn polish off, on, or to another style for the app
+  // this is going into (appStyle.ts); everything below reads the result.
+  const resolved = resolvePolishStyle(
+    stored.voiceTypingPolishStyle,
+    stored.voiceTypingAppStyles,
+    targetApp,
+  );
+  if (resolved.source !== "global") {
+    log.info("voice-typing: app polish style", { style: resolved.style, source: resolved.source });
+  }
+  const settings = { ...stored, voiceTypingPolishStyle: resolved.style };
   // Checked here as well as in polish.ts so the overlay is never told
   // "polishing" for a pass that is not going to run.
   if (!canPolish(settings)) return { text: raw, outcome: "off" };
   const skip = polishSkipReason(raw, gateText);
   if (skip) return { text: raw, outcome: skip };
+  // Parley Cloud refused this session moments ago: no "polishing" beat for a
+  // request that is not going out (ai/hostedAuth.ts). The note still says
+  // the text went out as dictated.
+  if (polishBlocked(settings)) return { text: raw, outcome: "authRejected" };
+  // Read at the press and long since back (Rust gives up on a slow app).
+  const fieldContext = opts.fieldContext ? await opts.fieldContext : null;
   // Read once, before the round trip: the history records the style that
   // produced the text even if the setting changes while the request is out.
   const style = settings.voiceTypingPolishStyle;
@@ -819,6 +1201,8 @@ async function polishForPaste(
     settings,
     protectedTerms: vocabularyTerms(),
     speakerTerms: profileTerms(settings),
+    appContext: appCategory(targetApp),
+    fieldContext,
     signal,
     gateText,
   });
@@ -848,32 +1232,74 @@ async function deliver(d: Delivery): Promise<void> {
       cancellable = null;
       armCancel(false);
     }
+    // A cancelled one's line is written when its Undo offer ends, which still
+    // needs to know its recording.
+    if (!cancels.isCancelled(d.myGen)) genAudio.delete(d.myGen);
   }
 }
 
-async function deliverSettled(d: Delivery): Promise<void> {
-  // A restart: the session the next press took over finishes its flush first.
-  if (d.drain) await d.drain;
-  // Settled dictations only exist after a press, which already waited for
-  // this — but the report below reads the dictionary cache, so say so here.
-  await whenDictionaryReady();
-  const report = await d.t.report(normalizeTranscriptText);
-  const raw = (report?.text ?? "").trim();
-  // The polish length gate measures the text before softening: dropping the
-  // space after a full-width mark must not also drop it below
-  // MIN_POLISH_CHARS (punctuation.ts).
-  const gateText = report?.sttText ?? raw;
-  // Never the text itself (user data): how and when it settled, and how much.
-  const timing = { reason: d.reason, waitMs: d.waitMs, connectMs: d.connectMs, closed: d.closed };
-  if (raw) {
-    log.info("voice-typing: settled", { ...timing, chars: raw.length });
-  } else {
-    log.warn("voice-typing: dictation ended empty", { ...timing, segments: d.segments });
+type SettledText =
+  | { kind: "text"; raw: string; gateText: string; fromRecording: boolean }
+  | { kind: "stop"; done: Promise<void> };
+
+/** If the live stream broke, transcribe the recording; otherwise keep `raw`. */
+async function recoverSettledText(
+  d: Delivery,
+  raw: string,
+  gateText: string,
+): Promise<SettledText> {
+  const streamBroke = d.failCode !== null || d.reason === "timeout";
+  if (!(streamBroke && d.audioId)) {
+    return { kind: "text", raw, gateText, fromRecording: false };
   }
-  // Esc came first (while it recorded or settled, or while an earlier
-  // delivery held this one up): hold the text for Undo, deliver nothing.
-  if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
-  let text = raw;
+  const recovered = await recoverFromRecording(d);
+  if (recovered === null) {
+    if (cancels.isCancelled(d.myGen)) {
+      return { kind: "stop", done: holdCancelled(d.myGen, raw, false, gateText) };
+    }
+    return { kind: "stop", done: keepForRetry(d, raw) };
+  }
+  // Only an answer with words replaces what the stream heard.
+  if (recovered) {
+    raw = recovered;
+    gateText = recovered;
+  }
+  if (cancels.isCancelled(d.myGen)) {
+    return { kind: "stop", done: holdCancelled(d.myGen, raw, false, gateText) };
+  }
+  return { kind: "text", raw, gateText, fromRecording: Boolean(recovered) };
+}
+
+async function polishSettledText(
+  d: Delivery,
+  raw: string,
+  gateText: string,
+): Promise<{ text: string; outcome: PolishOutcome; polishStyle: PolishedStyle | undefined }> {
+  // Esc during the round trip abandons it (outcome "cancelled", not a
+  // failure) — the user is no longer waiting on this text.
+  const ctl = new AbortController();
+  polishing = { gen: d.myGen, ctl };
+  try {
+    const polished = await polishForPaste(raw, d.myGen, {
+      signal: ctl.signal,
+      gateText,
+      targetApp: d.targetApp,
+      fieldContext: d.fieldContext,
+    });
+    return { text: polished.text, outcome: polished.outcome, polishStyle: polished.polishStyle };
+  } finally {
+    if (polishing?.ctl === ctl) polishing = null;
+  }
+}
+
+async function insertSettledText(
+  d: Delivery,
+  text: string,
+  raw: string,
+  outcome: PolishOutcome,
+  polishStyle: PolishedStyle | undefined,
+  fromRecording: boolean,
+): Promise<{ pasted: boolean; copied: boolean }> {
   /** Did the paste go out? Stays true when the insert threw, because then we
    *  don't know what reached the clipboard and must not tell the user to
    *  paste something that isn't there. */
@@ -882,35 +1308,6 @@ async function deliverSettled(d: Delivery): Promise<void> {
    *  the same reason: the confirmation must not promise a ⌘V that may paste
    *  something else. */
   let copied = false;
-  let outcome: PolishOutcome = "off";
-  /** The style that produced `text`, when it is the polish. */
-  let polishStyle: PolishedStyle | undefined;
-  if (raw) {
-    // Esc during the round trip abandons it (outcome "cancelled", not a
-    // failure) — the user is no longer waiting on this text.
-    const ctl = new AbortController();
-    polishing = { gen: d.myGen, ctl };
-    try {
-      ({ text, outcome, polishStyle } = await polishForPaste(raw, d.myGen, {
-        signal: ctl.signal,
-        gateText,
-      }));
-    } finally {
-      if (polishing?.ctl === ctl) polishing = null;
-    }
-    // A polish that ran to its end (whatever came of it) is not redone on
-    // Undo; one the Esc abandoned is.
-    if (cancels.isCancelled(d.myGen)) {
-      return holdCancelled(d.myGen, text, outcome !== "cancelled", gateText);
-    }
-  }
-  // The point of no return: from here the text goes into the field, so Esc
-  // goes back to the app in front. Only this dictation's arming — a newer
-  // press may own Esc already.
-  if (cancellable === d.myGen) {
-    cancellable = null;
-    armCancel(false);
-  }
   if (raw) {
     let appBundleId: string | null = null;
     try {
@@ -926,39 +1323,61 @@ async function deliverSettled(d: Delivery): Promise<void> {
       appBundleId = r.appBundleId;
       pasted = r.pasted;
       copied = r.copied;
-      // Three refusals, one outcome: on macOS the Accessibility grant is
-      // missing or stale; on Windows UIPI blocks injection into a window
-      // running at a higher integrity level (anything launched as
-      // administrator), or the foreground window is Parley's own hidden tray
-      // window, which the tray menu leaves in front and where a paste lands
-      // nowhere. None is recoverable from here and all leave the text on the
-      // clipboard, so the overlay stops claiming an insert and names the
-      // paste key instead. Rust's log says which it was. One of Parley's own
-      // windows in front is not one of them: the overlay never activates
-      // Parley, so that is the user dictating into the Ask box, a meeting's
-      // context or Settings, and the paste lands there like anywhere else.
-      if (!pasted) {
-        log.warn("voice-typing: not pasted; text left on the clipboard", { appBundleId });
-      }
-      log.info("voice-typing: inserted", {
-        chars: text.length,
-        pasted,
-        appBundleId,
-        polish: outcome,
-      });
-      // Only a text that actually landed somewhere can be corrected in place.
-      if (pasted) {
-        observePastedField(text, d.myGen).catch((error) =>
-          log.warn("voice-typing: field observation failed", { error: String(error) }),
-        );
-      }
+      reportInsert(text, d.myGen, pasted, appBundleId, outcome, fromRecording);
     } catch (e) {
       log.error("voice-typing: insert failed", { error: String(e) });
     }
-    appendVoiceEntry(text, appBundleId, polishStyle).catch((error) =>
-      log.warn("voice-typing: append history failed", { error: String(error) }),
-    );
+    recordEntry(text, d.audioId, { appBundleId, polishStyle });
+  } else if (d.audioId) {
+    // Nothing was said: no line, so no recording to keep.
+    releaseAudio(d.audioId, true);
   }
+  return { pasted, copied };
+}
+
+async function deliverSettled(d: Delivery): Promise<void> {
+  // A restart: the session the next press took over finishes its flush first.
+  if (d.drain) await d.drain;
+  // Settled dictations only exist after a press, which already waited for
+  // this — but the report below reads the dictionary cache, so say so here.
+  await whenDictionaryReady();
+  const report = await d.t.report(normalizeTranscriptText);
+  let raw = (report?.text ?? "").trim();
+  // The polish length gate measures the text before softening: dropping the
+  // space after a full-width mark must not also drop it below
+  // MIN_POLISH_CHARS (punctuation.ts).
+  const startGate = report?.sttText ?? raw;
+  logSettled(d, raw.length);
+  // Esc came first (while it recorded or settled, or while an earlier
+  // delivery held this one up): hold the text for Undo, deliver nothing.
+  if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, startGate);
+  const recovered = await recoverSettledText(d, raw, startGate);
+  if (recovered.kind === "stop") return recovered.done;
+  raw = recovered.raw;
+  const gateText = recovered.gateText;
+  const fromRecording = recovered.fromRecording;
+  let text = raw;
+  let outcome: PolishOutcome = "off";
+  /** The style that produced `text`, when it is the polish. */
+  let polishStyle: PolishedStyle | undefined;
+  if (raw) {
+    ({ text, outcome, polishStyle } = await polishSettledText(d, raw, gateText));
+    // A polish that ran to its end (whatever came of it) is not redone on
+    // Undo; one the Esc abandoned is.
+    if (cancels.isCancelled(d.myGen)) {
+      return holdCancelled(d.myGen, text, outcome !== "cancelled", gateText);
+    }
+  }
+  // The point of no return: from here the text goes into the field, so Esc
+  // goes back to the app in front. Only this dictation's arming — a newer
+  // press may own Esc already.
+  if (cancellable === d.myGen) {
+    cancellable = null;
+    armCancel(false);
+  }
+  const { pasted, copied } = await insertSettledText(
+    d, text, raw, outcome, polishStyle, fromRecording,
+  );
   // A new press may have started a session while the delivery above was in
   // flight — its overlay is live, and this delivery's tail must not flip it
   // to "done" or hide it. The text above was still delivered (it predates the
@@ -968,17 +1387,68 @@ async function deliverSettled(d: Delivery): Promise<void> {
     phase: "done",
     message: doneMessage({ text, pasted, copied, outcome }),
     text,
+    // The live stream broke and this came from the recording: the overlay
+    // says so, or the user is left wondering why it took longer.
+    ...(fromRecording ? { fromRecording: true } : {}),
+    regionBlocked: outcome === "regionBlocked",
   });
-  scheduleHide();
+  scheduleHide(outcome === "regionBlocked" ? REGION_NOTICE_EXTRA_MS : 0);
 }
 
-function scheduleHide() {
+function logSettled(d: Delivery, chars: number): void {
+  // Never the text itself (user data): how and when it settled, and how much.
+  const timing = { reason: d.reason, waitMs: d.waitMs, connectMs: d.connectMs, closed: d.closed };
+  if (chars) {
+    log.info("voice-typing: settled", { ...timing, chars });
+  } else {
+    log.warn("voice-typing: dictation ended empty", { ...timing, segments: d.segments });
+  }
+}
+
+function reportInsert(
+  text: string,
+  myGen: number,
+  pasted: boolean,
+  appBundleId: string | null,
+  outcome: PolishOutcome,
+  fromRecording = false,
+): void {
+  // Three refusals, one outcome: on macOS the Accessibility grant is
+  // missing or stale; on Windows UIPI blocks injection into a window
+  // running at a higher integrity level (anything launched as
+  // administrator), or the foreground window is Parley's own hidden tray
+  // window, which the tray menu leaves in front and where a paste lands
+  // nowhere. None is recoverable from here and all leave the text on the
+  // clipboard, so the overlay stops claiming an insert and names the
+  // paste key instead. Rust's log says which it was. One of Parley's own
+  // windows in front is not one of them: the overlay never activates
+  // Parley, so that is the user dictating into the Ask box, a meeting's
+  // context or Settings, and the paste lands there like anywhere else.
+  if (!pasted) {
+    log.warn("voice-typing: not pasted; text left on the clipboard", { appBundleId });
+  }
+  log.info("voice-typing: inserted", {
+    chars: text.length,
+    pasted,
+    appBundleId,
+    polish: outcome,
+    fromRecording,
+  });
+  // Only a text that actually landed somewhere can be corrected in place.
+  if (pasted) {
+    observePastedField(text, myGen).catch((error) =>
+      log.warn("voice-typing: field observation failed", { error: String(error) }),
+    );
+  }
+}
+
+function scheduleHide(extraMs = 0) {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     hideOverlay().catch((error) =>
       log.warn("voice-typing: scheduled hide failed", { error: String(error) }),
     );
-  }, HIDE_DELAY_MS);
+  }, HIDE_DELAY_MS + extraMs);
 }
 
 // ── Esc and Undo ────────────────────────────────────────────────────────────
@@ -1073,6 +1543,7 @@ async function applyCancel(g: number): Promise<void> {
     // meanwhile (a server close can do that with the mic still open). The
     // recognizer still answers what it heard: that is what Undo brings back.
     clearTimeout(capTimer);
+    clearTimeout(capWarnTimer);
     releasedAt = Date.now();
     await stopCapture({ tail: false });
   }
@@ -1097,7 +1568,7 @@ async function holdCancelled(
   } else if (verdict === "discard") {
     // Its offer was already gone when it settled (the window closed, or a new
     // press took the overlay), so this is where the text arrives.
-    keepDiscarded(text);
+    keepDiscarded(text, g);
   } else if (verdict === "hold" && gen === g) {
     // Put the Undo back on screen in case a "polishing" sent just before the
     // Esc reached the overlay after the "cancelled" that followed it — with
@@ -1166,18 +1637,20 @@ async function deliverRecovered(
     } catch (e) {
       log.error("voice-typing: recovered copy failed", { error: String(e) });
     }
-    appendVoiceEntry(out, null, polishStyle).catch((error) =>
-      log.warn("voice-typing: append history failed", { error: String(error) }),
-    );
+    recordEntry(out, genAudio.get(g) ?? null, { polishStyle });
+    genAudio.delete(g);
     log.info("voice-typing: recovered to clipboard", { chars: out.length });
+  } else {
+    dropGenAudio(g);
   }
   if (gen !== g) return;
   await emitEvent(VOICE_TYPING_SESSION_EVENT, {
     phase: "done",
     message: recoveredMessage({ text: out, outcome }),
     text: out,
+    regionBlocked: outcome === "regionBlocked",
   });
-  scheduleHide();
+  scheduleHide(outcome === "regionBlocked" ? REGION_NOTICE_EXTRA_MS : 0);
 }
 
 /** The Undo offer ran out: the text goes nowhere but the history, and the
@@ -1186,7 +1659,7 @@ function expireCancel(): void {
   const dropped = cancels.expire();
   if (!dropped) return;
   log.info("voice-typing: cancelled dictation discarded", { reason: "undo window closed" });
-  keepDiscarded(dropped.text);
+  if (dropped.settled) keepDiscarded(dropped.text, dropped.gen);
   if (gen === dropped.gen) {
     hideOverlay().catch((error) =>
       log.warn("voice-typing: cancel hide failed", { error: String(error) }),
@@ -1200,7 +1673,8 @@ function dropCancel(): void {
   const dropped = cancels.supersede();
   if (dropped) {
     log.info("voice-typing: cancelled dictation discarded", { reason: "new press" });
-    keepDiscarded(dropped.text);
+    // One still settling arrives through holdCancelled's "discard".
+    if (dropped.settled) keepDiscarded(dropped.text, dropped.gen);
   }
 }
 
@@ -1216,12 +1690,21 @@ function dropCancel(): void {
  * Fire-and-forget like the delivered append, and silent on empty text, so a
  * cancel that heard nothing writes nothing.
  */
-function keepDiscarded(text: string): void {
-  if (!text.trim()) return;
-  appendVoiceEntry(text, null, undefined, "cancelled").catch((error) =>
-    log.warn("voice-typing: append history failed", { error: String(error) }),
-  );
+function keepDiscarded(text: string, g: number): void {
+  if (!text.trim()) {
+    dropGenAudio(g);
+    return;
+  }
+  recordEntry(text, genAudio.get(g) ?? null, { outcome: "cancelled" });
+  genAudio.delete(g);
   log.info("voice-typing: discarded dictation kept", { chars: text.length });
+}
+
+/** Generation `g` ended with no line: its recording goes. */
+function dropGenAudio(g: number): void {
+  const audioId = genAudio.get(g);
+  genAudio.delete(g);
+  if (audioId) releaseAudio(audioId, true);
 }
 
 // ── Learn from an in-place correction ───────────────────────────────────────
@@ -1229,6 +1712,10 @@ function keepDiscarded(text: string): void {
 // We pasted; the user fixed a word we got wrong; Rust — watching only that one
 // field, only for a minute — reports the settled value. The diff is computed
 // here, offered once in the overlay, and forgotten unless the user says yes.
+
+/** Corrections already counted toward silent learning, per dictation
+ *  (`gen` + pair). Bounded: cleared past 200, which only forgets old gens. */
+const countedCorrections = new Set<string>();
 
 /** The observation the current dictation owns. `rearmsLeft` lets a rejected
  *  candidate re-arm with a fresh baseline — a target app that transforms the
@@ -1324,8 +1811,45 @@ async function onCorrectionCandidate(p: CorrectionCandidatePayload): Promise<voi
     log.info("voice-typing: correction candidate suppressed (ignored twice)");
     return;
   }
+  // Counted once per dictation: the field watcher re-arms within one
+  // dictation, and an app that rewrites pasted text itself (autocorrect,
+  // smart quotes) would otherwise "repeat" the same correction there.
+  const pairKey = `${observation.sessionGen}\u0000${hit.from}\u0000${hit.to}`;
+  if (countedCorrections.has(pairKey)) {
+    log.info("voice-typing: correction candidate already counted for this dictation");
+    return;
+  }
+  countedCorrections.add(pairKey);
+  if (countedCorrections.size > 200) countedCorrections.clear();
+  // The same fix a second time, never declined: learn it without asking.
+  if (noteCorrection(hit.from, hit.to) === "learn") {
+    await learnSilently(hit);
+    return;
+  }
   log.info("voice-typing: correction candidate", { chars: hit.from.length });
   await showSuggestion(hit);
+}
+
+/** Add a correction the user has now made twice, and say so quietly: the
+ *  overlay comes back with the "added" confirmation and its undo, never the
+ *  question. */
+async function learnSilently(hit: { from: string; to: string }): Promise<void> {
+  cancelSuggestion();
+  clearTimeout(hideTimer);
+  const added = addEntry({ phrase: hit.to, variants: [hit.from], source: "correction" });
+  if (!added) return;
+  lastAdd = added;
+  log.info("voice-typing: correction learned without asking", { chars: hit.from.length });
+  suggestActionUnlisten = await listenEvent<SuggestActionPayload>(SUGGEST_ACTION_EVENT, (e) =>
+    onSuggestAction(e.payload.action),
+  );
+  await showOverlay();
+  await emitEvent(SUGGEST_EVENT, { ...hit, learned: true } satisfies SuggestPayload);
+  suggestTimer = setTimeout(() => {
+    hideSuggestion().catch((error) =>
+      log.warn("voice-typing: learned dwell hide failed", { error: String(error) }),
+    );
+  }, SUGGEST_ADDED_MS);
 }
 
 /** Bring the overlay back with the question bubble, and give the user 8 s. */
