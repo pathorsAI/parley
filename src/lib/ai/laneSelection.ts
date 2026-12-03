@@ -26,7 +26,7 @@ export function normalizeLaneSelections(
 
     const allowedModels = provider.laneModels[lane];
     const selectedModel = models[provider.id]?.[lane];
-    if (allowedModels?.length && !allowedModels.some((model) => model === selectedModel)) {
+    if (allowedModels?.length && (selectedModel === undefined || !allowedModels.includes(selectedModel))) {
       models = {
         ...models,
         [provider.id]: { ...models[provider.id], [lane]: provider.defaults[lane] },

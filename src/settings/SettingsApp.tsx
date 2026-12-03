@@ -100,31 +100,34 @@ export function SettingsApp() {
           aria-label={t("settings.searchPlaceholder")}
           className="mb-1 h-7 w-full rounded-md border bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
         />
-        {navMatches.map((n) => (
-          <button
-            key={n.id}
-            type="button"
-            onClick={n.kind === "link" ? openContextLibrary : () => setCat(n.id)}
-            className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${
-              n.kind === "link"
-                ? "text-muted-foreground underline-offset-4 hover:bg-muted hover:text-foreground hover:underline"
-                : cat === n.id
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-            }`}
-          >
-            {t(n.labelKey)}
-            {n.kind === "link" && <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />}
-            {n.id === "organizations" && pendingInvites > 0 && (
-              <span
-                className="min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
-                aria-label={t("settings.org.pendingBadge", { count: pendingInvites })}
-              >
-                {pendingInvites}
-              </span>
-            )}
-          </button>
-        ))}
+        {navMatches.map((n) => {
+          const panelClassName = cat === n.id
+            ? "bg-primary/10 text-primary"
+            : "text-muted-foreground hover:bg-muted hover:text-foreground";
+          const navItemClassName = n.kind === "link"
+            ? "text-muted-foreground underline-offset-4 hover:bg-muted hover:text-foreground hover:underline"
+            : panelClassName;
+
+          return (
+            <button
+              key={n.id}
+              type="button"
+              onClick={n.kind === "link" ? openContextLibrary : () => setCat(n.id)}
+              className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${navItemClassName}`}
+            >
+              {t(n.labelKey)}
+              {n.kind === "link" && <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />}
+              {n.id === "organizations" && pendingInvites > 0 && (
+                <span
+                  className="min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
+                  aria-label={t("settings.org.pendingBadge", { count: pendingInvites })}
+                >
+                  {pendingInvites}
+                </span>
+              )}
+            </button>
+          );
+        })}
         {navMatches.length === 0 && (
           <p className="px-2.5 py-2 text-xs text-muted-foreground">{t("settings.searchEmpty")}</p>
         )}
