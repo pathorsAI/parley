@@ -8,6 +8,7 @@ import {
   mergePersistedState,
   useStore,
 } from "./store";
+import { PERSIST_OPTIONS } from "./store/persistence";
 import type { Settings } from "./types";
 
 // The persist `migrate` + `merge` pair: what a user's saved localStorage turns
@@ -177,6 +178,47 @@ describe("voice typing polish style migration", () => {
     expect(on.settings.voiceTypingPolishStyle).toBe("tidy");
 
     expect(mergePersistedState(undefined, current()).settings.voiceTypingPolishStyle).toBe("tidy");
+  });
+});
+
+describe("retired evaluation templates", () => {
+  // Saved by a build that still had the template library: the active set is
+  // the user's and must come back untouched; the library itself is dropped.
+  const evaluations = [
+    { id: "my-eval", name: "Mine", description: "custom", prompt: "look for mine" },
+    { id: "other", name: "Other", description: "", prompt: "look for other" },
+  ];
+  const legacy = {
+    settings: {
+      language: "en",
+      onboarded: true,
+      evaluations,
+      evalTemplates: [
+        { id: "tpl-sales", name: "Sales", builtin: true, evals: [] },
+        { id: "custom-tpl", name: "Custom", evals: evaluations },
+      ],
+    } as Partial<Settings>,
+  };
+
+  it("loads a legacy state, keeps evaluations as stored, and drops the library", () => {
+    const merged = mergePersistedState(
+      migratePersistedState(structuredClone(legacy), PERSIST_VERSION),
+      current(),
+    );
+    expect(merged.settings.evaluations).toEqual(evaluations);
+    expect(merged.evaluations.map((e) => e.id)).toEqual(["my-eval", "other"]);
+    expect("evalTemplates" in merged.settings).toBe(false);
+  });
+
+  it("never writes the library back", () => {
+    const merged = mergePersistedState(structuredClone(legacy), current());
+    const saved = JSON.parse(JSON.stringify(PERSIST_OPTIONS.partialize(merged)));
+    expect(saved.settings).not.toHaveProperty("evalTemplates");
+    expect(saved.settings.evaluations).toEqual(evaluations);
+  });
+
+  it("does not ship a library to new users", () => {
+    expect("evalTemplates" in mergePersistedState(undefined, current()).settings).toBe(false);
   });
 });
 

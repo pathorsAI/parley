@@ -19,7 +19,7 @@ import type { useI18n } from "../i18n";
 import { fetchLatestReleaseNotes, markReleaseNotesSeen, type ReleaseNotes } from "../lib/releaseNotes";
 import * as ipc from "../lib/ipc/commands";
 import { MEETING_STATUS_EVENT, createListenerScope, listenEvent, listenIfTauri } from "../lib/ipc/events";
-import { NAV, categoryFromHash, type Category } from "./nav";
+import { NAV, categoryFromHash, categoryFromId, type Category } from "./nav";
 
 type T = ReturnType<typeof useI18n>["t"];
 
@@ -29,7 +29,7 @@ type T = ReturnType<typeof useI18n>["t"];
  * signed-in-only panel loses its sign-in. Plus the nav search.
  */
 export function useSettingsCategory(cloudAuth: CloudAuth | null, t: T) {
-  const [cat, setCat] = useState<Category>(() => categoryFromHash() ?? "basic");
+  const [cat, setCat] = useState<Category>(() => categoryFromHash(globalThis.location.hash) ?? "basic");
   useEffect(() => {
     // The scope guards the cleanup-beats-listen() race: if unmount wins, the
     // listener is detached the moment it resolves instead of left attached.
@@ -37,8 +37,9 @@ export function useSettingsCategory(cloudAuth: CloudAuth | null, t: T) {
       log.warn("settings: navigate listener failed", { error: String(error) }),
     );
     listeners.track(
-      listenIfTauri<Category>(SETTINGS_NAVIGATE_EVENT, (e) => {
-        if (NAV.some((n) => n.id === e.payload)) setCat(e.payload);
+      listenIfTauri<string>(SETTINGS_NAVIGATE_EVENT, (e) => {
+        const category = categoryFromId(e.payload);
+        if (category) setCat(category);
       }),
     );
     return listeners.dispose;

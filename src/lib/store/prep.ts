@@ -247,8 +247,6 @@ export interface PrepSlice {
   /** Tick the items the AI heard covered (checkTodos), with where it heard
    *  them — the AI's ticks, which the user can still untick. */
   markTodosDone: (checks: readonly AgendaCheck[]) => void;
-  /** Replace the checklist with a template's items (all unchecked). */
-  applyTodoTemplate: (items: string[]) => void;
 }
 
 /**
@@ -481,11 +479,4 @@ export const createPrepSlice: SliceCreator<PrepSlice> = (set) => ({
 
   markTodosDone: (checks) =>
     set((state) => ({ todos: applyAiChecks(state.todos, checks) })),
-
-  applyTodoTemplate: (items) =>
-    set({
-      todos: items
-        .filter((t) => t.trim())
-        .map((t) => ({ id: crypto.randomUUID(), text: t.trim(), done: false })),
-    }),
 });

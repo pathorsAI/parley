@@ -26,20 +26,12 @@ const NUDGE_KEY: Record<Exclude<DeliveryNudgeKind, "tone" | "filler">, Translati
  * for {@link DeliveryNudgeHost} to render. Mount once (in MeetingView). The LLM
  * *tone* nudge is pushed separately by the analysis engine. No-op off-air.
  *
- * The coach is rebuilt per meeting and whenever the toggles change (which resets
+ * The coach is rebuilt per meeting and when tone analysis changes (which resets
  * its baselines); it's driven off the `prosody` slice, which updates ~6–7×/s.
  */
 export function useDeliveryCoach(): void {
-  // The running meeting's signals live in the live store; the toggles are settings.
   const meetingStatus = useLiveStore((s) => s.meetingStatus);
   const startedAt = useLiveStore((s) => s.meetingStartedAt);
-  // Depend on primitive flags, NOT the `delivery` object: its identity changes on
-  // every settings mutation (updateSettings spreads, applySettings replaces the
-  // whole object on cross-window sync), which would otherwise rebuild the coach —
-  // wiping its calibration baselines + cooldowns — on any unrelated settings edit.
-  const pace = useStore((s) => s.settings.delivery.pace);
-  const pitch = useStore((s) => s.settings.delivery.pitch);
-  const pauses = useStore((s) => s.settings.delivery.pauses);
   const tone = useStore((s) => s.settings.delivery.tone);
   const prosody = useLiveStore((s) => s.prosody);
   const { t } = useI18n();
@@ -50,12 +42,11 @@ export function useDeliveryCoach(): void {
   const messageRef = useRef<(k: Exclude<DeliveryNudgeKind, "tone" | "filler">) => string>(() => "");
   messageRef.current = (k) => t(NUDGE_KEY[k]);
 
-  // (Re)create the coach per meeting and only when an actual delivery flag flips
-  // (primitive deps), so its baselines/cooldowns survive unrelated settings edits.
+  // Mic-derived signals are always on because they need no additional AI calls.
   useEffect(() => {
     coachRef.current =
-      meetingStatus === "recording" ? new DeliveryCoach({ pace, pitch, pauses, tone }) : null;
-  }, [meetingStatus, startedAt, pace, pitch, pauses, tone]);
+      meetingStatus === "recording" ? new DeliveryCoach({ pace: true, pitch: true, pauses: true, tone }) : null;
+  }, [meetingStatus, startedAt, tone]);
 
   // Drop any stored assessment when the tone/filler toggle flips, so re-enabling
   // shows the waiting state until a fresh pass populates it (never a stale read).

@@ -10,9 +10,9 @@ import type { TodoItem } from "../../lib/types";
 
 /**
  * The live meeting checklist: the agenda rail beside the coach feed. Items are
- * ACTION items ("get the budget signed off"), added by hand or from a TODO
- * template; the background engine auto-checks them off as they get covered, and
- * the AI button runs that same check on demand.
+ * action items ("get the budget signed off") from meeting setup or entered by
+ * hand. The background engine checks them off as they get covered, and the AI
+ * button runs that same check on demand.
  */
 
 /** One checklist item: toggle, text, hover-to-remove. Also the meeting draft's agenda rows. */

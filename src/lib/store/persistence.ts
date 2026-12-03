@@ -16,7 +16,7 @@ import type {
 import { createJSONStorage } from "zustand/middleware";
 import type { CloudAuth } from "../cloud/types";
 import { isMac } from "../platform";
-import { buildBuiltinEvalLabels, defaultEvalDefs, buildPresetEvalTemplates, evalsFromDefs } from "../evaluations/presets";
+import { buildBuiltinEvalLabels, defaultEvalDefs, evalsFromDefs } from "../evaluations/presets";
 import { reconcileTemplates } from "../templates";
 import { buildPresetTodoTemplates } from "../todoTemplates";
 import {
@@ -31,6 +31,7 @@ import type { ParleyState } from "./types";
 import type { MeetingDraft } from "./prep";
 import { normalizePlaybook, withLegacyQuestions } from "../meeting/playbook";
 import { sanitizeMutedApps } from "../meeting/detect";
+import { normalizeLaneSelections } from "../ai/laneSelection";
 import { CLOUD_ENABLED } from "../flags";
 import { resolveSetupMode } from "../onboarding/setupMode";
 
@@ -235,15 +236,18 @@ export function restoredDrafts(persisted: unknown): MeetingDraft[] {
 
 export function mergePersistedState(persisted: unknown, current: ParleyState): ParleyState {
   const persistedSettings =
-    (persisted as { settings?: Partial<Settings> & { voiceTypingPolish?: unknown } } | undefined)
-      ?.settings ?? {};
+    (
+      persisted as
+        | { settings?: Partial<Settings> & { voiceTypingPolish?: unknown; evalTemplates?: unknown } }
+        | undefined
+    )?.settings ?? {};
   // The retired on/off polish switch is read once, below, and not carried
-  // forward into the live settings.
-  const { voiceTypingPolish: legacyPolish, ...p } = persistedSettings;
+  // forward into the live settings. The retired evaluation-template library is
+  // dropped outright: the active set (`evaluations`) is all that survives.
+  const { voiceTypingPolish: legacyPolish, evalTemplates: _retiredEvalTemplates, ...p } = persistedSettings;
   // Template shapes changed over time; fall back to defaults if the
   // persisted value is an old shape (e.g. todoTemplates used to be string[]).
   const validTodoTpls = isTemplateList(p.todoTemplates, "items");
-  const validEvalTpls = isTemplateList(p.evalTemplates, "evals");
   const { llmProviders, models, reasoningEffort } = migrateLlmSettings(p);
 
   // Resolve built-in templates into the persisted language so they match
@@ -262,10 +266,11 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
   const layout: Settings["layout"] =
     rawLayout === "transcript" ? "transcript" : DEFAULT_SETTINGS.layout;
 
+  const cloudAuth = (persisted as { cloudAuth?: CloudAuth } | undefined)?.cloudAuth ?? null;
   return {
     ...current,
     drafts: restoredDrafts(persisted),
-    settings: {
+    settings: normalizeLaneSelections({
       ...DEFAULT_SETTINGS,
       ...p,
       layout,
@@ -304,10 +309,6 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
         buildPresetTodoTemplates(t),
         validTodoTpls ? p.todoTemplates! : []
       ),
-      evalTemplates: reconcileTemplates(
-        buildPresetEvalTemplates(t),
-        validEvalTpls ? p.evalTemplates! : []
-      ),
       // Backfill checklist flags / seen hints for states saved before them.
       gettingStarted: backfillGettingStarted(p.gettingStarted),
       hintsSeen: Array.isArray(p.hintsSeen)
@@ -316,10 +317,10 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
       meetingDetectEnabled:
         typeof p.meetingDetectEnabled === "boolean" ? p.meetingDetectEnabled : DEFAULT_SETTINGS.meetingDetectEnabled,
       meetingDetectMutedApps: sanitizeMutedApps(p.meetingDetectMutedApps),
-    },
+    }, DEFAULT_SETTINGS.llmProviders, { cloudEnabled: CLOUD_ENABLED, signedIn: !!cloudAuth }),
     evaluations: evalsFromDefs(relabeledEvals),
     // Restore the persisted cloud sign-in (re-validated on startup).
-    cloudAuth: (persisted as { cloudAuth?: CloudAuth } | undefined)?.cloudAuth ?? null,
+    cloudAuth,
   };
 }
 

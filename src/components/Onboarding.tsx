@@ -878,11 +878,14 @@ function ModelStep({
             <FieldLabel label={t("onboarding.llm.provider")} tag={t("onboarding.account.optional")} />
             <Select
               value={settings.llmProviders.deep}
-              onValueChange={(v) =>
-                // Onboarding keeps it simple: one pick drives both lanes; the
-                // per-workload split lives in Settings.
-                patch({ llmProviders: { realtime: v as LlmProvider, deep: v as LlmProvider } })
-              }
+              onValueChange={(v) => {
+                const deep = v as LlmProvider;
+                // Deep-only providers leave the live coach on its existing provider.
+                const realtime = PROVIDER_BY_ID[deep].laneModels.realtime
+                  ? deep
+                  : settings.llmProviders.realtime;
+                patch({ llmProviders: { realtime, deep } });
+              }}
             >
               <SelectTrigger className="w-full">
                 <SelectValue />

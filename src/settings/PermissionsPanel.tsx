@@ -98,10 +98,7 @@ export function PermissionsPanel() {
 
   return (
     <div className="flex max-w-xl flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-muted-foreground">
-          {t(isMac() ? "settings.permissions.subtitle" : "settings.permissions.subtitle.windows")}
-        </p>
+      <div className="flex justify-end">
         <Button
           variant="ghost"
           size="sm"
@@ -119,7 +116,6 @@ export function PermissionsPanel() {
 
       <Row
         label={t("settings.permissions.microphone")}
-        desc={t("settings.permissions.microphoneDesc")}
         status={microphone}
         // "Grant" promises a prompt that macOS delivers and Windows does not:
         // there the one and only step is the Settings pane, so the button says
@@ -130,7 +126,6 @@ export function PermissionsPanel() {
       {isWindows() && (
         <Row
           label={t("settings.permissions.systemAudio.windows")}
-          desc={t("settings.permissions.systemAudioDesc.windows")}
           status={systemAudio}
           // Nothing to grant: the only thing that can be missing is an output
           // device, and that is chosen in Sound settings.
@@ -142,7 +137,6 @@ export function PermissionsPanel() {
       {isMac() && systemAudioSupported && (
         <Row
           label={t("settings.permissions.systemAudio")}
-          desc={t("settings.permissions.systemAudioDesc")}
           status={systemAudio}
           onGrant={() =>
             grant("system-audio", "system-audio", async () => {
@@ -160,14 +154,12 @@ export function PermissionsPanel() {
 
 function Row({
   label,
-  desc,
   help,
   status,
   actionLabel,
   onGrant,
 }: Readonly<{
   label: string;
-  desc: string;
   help?: string;
   status: Status;
   /** Defaults to "Grant" — pass one when the click does something else. */
@@ -179,10 +171,9 @@ function Row({
   const tone = toneFor(status);
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+    <div className="flex items-center justify-between gap-3">
       <div className="flex min-w-0 flex-col">
         <span className="text-sm font-medium">{label}</span>
-        <span className="text-[11px] leading-relaxed text-muted-foreground">{desc}</span>
         {help && <span className="mt-1 text-[11px] leading-relaxed text-warning-foreground">{help}</span>}
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -190,9 +181,9 @@ function Row({
           <span className={`text-[11px] font-medium ${tone}`}>{t("settings.voiceTyping.granted")}</span>
         ) : (
           <>
-            {status === "denied" && (
-              <span className={`text-[11px] font-medium ${tone}`}>{t("settings.permissions.denied")}</span>
-            )}
+            <span className={`text-[11px] font-medium ${tone}`}>
+              {t(status === "denied" ? "settings.permissions.denied" : "settings.permissions.notDetermined")}
+            </span>
             <Button variant="outline" size="sm" className="h-7 px-2 text-[11px]" onClick={onGrant}>
               {actionLabel ?? t("settings.voiceTyping.grant")}
             </Button>

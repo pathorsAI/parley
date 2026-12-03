@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Check, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -8,20 +8,19 @@ import { isProviderListed } from "../../lib/providerListing";
 import { STT_PROVIDERS, STT_BY_ID, sttLabel } from "../../lib/transcription/providers";
 import { useLocalSttModels } from "../../lib/transcription/useLocalSttModels";
 import type { SttProviderInfo } from "../../lib/transcription/registry";
-import type { Settings, SttProviderId } from "../../lib/types";
+import type { SttProviderId } from "../../lib/types";
 import * as ipc from "../../lib/ipc/commands";
 import { DIARIZE_PROGRESS_EVENT, listenEvent } from "../../lib/ipc/events";
 import { LevelMeter } from "../../components/LevelMeter";
 import { LocalSttModelPicker } from "../../components/LocalSttModelPicker";
 import { SttCredentialField } from "../../components/SttCredentialField";
-import { useI18n, type TranslationKey } from "../../i18n";
+import { useI18n } from "../../i18n";
 import { Field, Section } from "../fields";
 import { MeetingDetectField } from "../MeetingDetectField";
 import type { ProviderListing, SettingsPanelProps } from "./types";
 
 /** Settings › Transcription: STT provider + credential, speaker model,
- *  microphone (with a live test), the call prompt and the delivery-coaching
- *  toggles. */
+ *  microphone (with a live test), the call prompt and the optional tone analysis. */
 export function TranscriptionCategory({
   settings,
   patch,
@@ -42,15 +41,16 @@ export function TranscriptionCategory({
   }
 >) {
   const { t } = useI18n();
+  const fieldId = useId();
   const sttInfo = STT_BY_ID[settings.transcriptionProvider];
   return (
     <Section title={t("settings.transcription.title")}>
-      <Field label={t("settings.transcription.provider")}>
+      <Field label={t("settings.transcription.provider")} htmlFor={`${fieldId}-provider`}>
         <Select
           value={settings.transcriptionProvider}
           onValueChange={(v) => patch({ transcriptionProvider: v as SttProviderId })}
         >
-          <SelectTrigger className="w-full max-w-sm"><SelectValue /></SelectTrigger>
+          <SelectTrigger id={`${fieldId}-provider`} className="w-full max-w-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             {STT_PROVIDERS.filter(
               // Hosted "parley" STT only exists in the cloud build and only
@@ -101,7 +101,7 @@ export function TranscriptionCategory({
       <Field label={t("settings.transcription.speakerModel")}>
         <DiarizeModelField />
       </Field>
-      <Field label={t("settings.transcription.microphone")}>
+      <Field label={t("settings.transcription.microphone")} htmlFor={`${fieldId}-mic`}>
         <div className="flex max-w-sm flex-col gap-2">
           <Select
             value={settings.inputDevice || "__default__"}
@@ -124,7 +124,7 @@ export function TranscriptionCategory({
               }
             }}
           >
-            <SelectTrigger className="w-full"><SelectValue placeholder={t("settings.transcription.systemDefault")} /></SelectTrigger>
+            <SelectTrigger id={`${fieldId}-mic`} className="w-full"><SelectValue placeholder={t("settings.transcription.systemDefault")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="__default__">{t("settings.transcription.systemDefault")}</SelectItem>
               {devices.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
@@ -147,42 +147,21 @@ export function TranscriptionCategory({
               {t("settings.transcription.lockedWhileRecording")}
             </p>
           )}
-          {/* Mic troubleshooting lives with the mic field, not as a
-              section-wide footnote. */}
-          <p className="text-[11px] text-muted-foreground">
-            {t("settings.transcription.help")}
-          </p>
         </div>
       </Field>
 
       {/* Ask to record when another app starts a call (#606). */}
       <MeetingDetectField settings={settings} patch={patch} />
 
-      {/* Live delivery coaching (issue #22): mic-only pace/pitch/pause/tone. */}
-      <div className="flex max-w-md flex-col gap-2 rounded-lg border p-3">
-        <p className="text-xs font-medium">{t("settings.delivery.title")}</p>
-        <p className="text-[11px] text-muted-foreground">{t("settings.delivery.desc")}</p>
-        {(
-          [
-            ["pace", "settings.delivery.pace"],
-            ["pitch", "settings.delivery.pitch"],
-            ["pauses", "settings.delivery.pauses"],
-            ["tone", "settings.delivery.tone"],
-          ] as [keyof Settings["delivery"], TranslationKey][]
-        ).map(([key, labelKey]) => (
-          <label key={key} className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="size-3.5 accent-primary"
-              checked={settings.delivery[key]}
-              onChange={(e) =>
-                patch({ delivery: { ...settings.delivery, [key]: e.target.checked } })
-              }
-            />
-            {t(labelKey)}
-          </label>
-        ))}
-      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="size-3.5 accent-primary"
+          checked={settings.delivery.tone}
+          onChange={(e) => patch({ delivery: { ...settings.delivery, tone: e.target.checked } })}
+        />
+        {t("settings.delivery.tone")}
+      </label>
     </Section>
   );
 }
@@ -320,7 +299,6 @@ function DiarizeModelField() {
           )}
         </>
       )}
-      <p className="text-[11px] text-muted-foreground">{t("settings.transcription.speakerModelHelp")}</p>
     </div>
   );
 }

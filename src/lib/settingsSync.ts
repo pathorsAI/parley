@@ -104,16 +104,17 @@ export async function listenForSettings(): Promise<UnlistenFn> {
   const onStorage = (e: StorageEvent) => {
     if (e.key !== PERSIST_KEY) return;
     const settings = settingsFromPersist(e.newValue);
+    const cloudAuth = cloudAuthFromPersist(e.newValue);
     if (settings) {
       log.info("settings: applied (storage event)", {
         llm: settings.llmProviders,
         language: settings.language,
         transcriptionProvider: settings.transcriptionProvider,
       });
-      useStore.getState().applySettings(settings);
+      useStore.getState().applySettings(settings, !!cloudAuth);
     }
     // Cloud sign-in/out done in the other window (it's persisted under the same key).
-    useStore.getState().setCloudAuth(cloudAuthFromPersist(e.newValue));
+    useStore.getState().setCloudAuth(cloudAuth);
   };
   globalThis.addEventListener("storage", onStorage);
 

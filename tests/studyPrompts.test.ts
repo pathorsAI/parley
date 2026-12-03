@@ -76,11 +76,10 @@ import { fillerWatchlist, FILLER_WORDS } from "../src/lib/analysis/fillerWords";
 import {
   buildBuiltinEvalLabels,
   buildPresetEvalDefs,
-  buildPresetEvalTemplates,
   defaultEvalDefs,
   evalsFromDefs,
 } from "../src/lib/evaluations/presets";
-import { EVAL_TEMPLATE_OF, lensOf } from "../src/lib/analysis/lens";
+import { lensOf } from "../src/lib/analysis/lens";
 import { useStore } from "../src/lib/store";
 import { translate, type TranslationKey } from "../src/i18n";
 import STUDY from "../shared/prompts/study.json";
@@ -167,10 +166,20 @@ function settingsFor(language: AppLanguage, withProfile = false): Settings {
 
 const tFor = (language: AppLanguage) => (key: TranslationKey) => translate(language, key);
 
+/** The per-kind watcher set study.json carries (what Android analyzes with),
+ *  localized the way the desktop labels built-in evals. */
 function templateEvals(kind: MeetingKind, language: AppLanguage): EvalDef[] {
-  const tpl = buildPresetEvalTemplates(tFor(language)).find((x) => x.id === EVAL_TEMPLATE_OF[kind]);
-  if (!tpl) throw new Error(`no template for ${kind}`);
-  return tpl.evals;
+  const tplId = (STUDY.kinds as Record<string, { template: string }>)[kind]?.template;
+  const ids = (STUDY.templates as Record<string, string[]>)[tplId];
+  if (!ids) throw new Error(`no template for ${kind}`);
+  const labels = buildBuiltinEvalLabels(tFor(language));
+  const prompts = STUDY.evals as Record<string, { prompt: string }>;
+  return ids.map((id) => ({
+    id,
+    name: labels.get(id)!.name,
+    description: labels.get(id)!.description,
+    prompt: prompts[id].prompt,
+  }));
 }
 
 function setStoreContext(ctx: Partial<{ meetingContext: string; meetingBatna: string; meetingTarget: string; meetingFloor: string }>) {
@@ -400,9 +409,6 @@ describe("study prompts — delivery", () => {
 describe("study prompts — presets and filler words", () => {
   for (const language of LANGUAGES) {
     const t = tFor(language);
-    it(`buildPresetEvalTemplates (${language})`, () => {
-      expect(buildPresetEvalTemplates(t)).toMatchSnapshot();
-    });
     it(`buildPresetEvalDefs (${language})`, () => {
       expect(buildPresetEvalDefs(t)).toMatchSnapshot();
     });
@@ -443,7 +449,6 @@ describe("shared/prompts/study.json", () => {
     for (const [kind, k] of Object.entries(STUDY.kinds as Record<string, { lens: string; template: string }>)) {
       expect((STUDY.templates as Record<string, string[]>)[k.template], kind).toBeDefined();
       expect(k.lens).toBe(lensOf(kind as MeetingKind));
-      expect(k.template).toBe(EVAL_TEMPLATE_OF[kind as MeetingKind]);
     }
   });
 });
