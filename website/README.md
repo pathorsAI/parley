@@ -120,7 +120,8 @@ python3 website/tools/hero-rms/generate.py
 
 Desktop screenshots are rendered from the real app frontend by the harness in
 `tools/desktop-shots/` (see its README for the scenes and what is faked). The home page no longer
-shows them; they illustrate the repository README. The iPhone ones are the App Store screenshots in
+shows them; the repository README uses only the voice-typing overlay, and leads with the 30-second
+promo in `assets/video/` (an animated WebP that links to the MP4 with sound). The iPhone ones are the App Store screenshots in
 `ios/AppStore/screenshots/{zh-Hant,en-US}/`. To refresh the desktop set:
 
 ```bash
