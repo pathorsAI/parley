@@ -39,6 +39,10 @@ function tailwindSourceRepo(): Plugin {
 export default defineConfig({
   root: path.join(HERE, "app"),
   base: "./",
+  // The app references its static assets (folder art, flags, provider logos)
+  // by absolute path, e.g. `/library/folder-front.svg`; they live in the repo's
+  // `public/`, not under this harness root.
+  publicDir: path.join(REPO, "public"),
   plugins: [tailwindSourceRepo(), react(), tailwindcss()],
   resolve: {
     alias: {

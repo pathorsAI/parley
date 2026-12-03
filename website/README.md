@@ -119,37 +119,22 @@ python3 website/tools/hero-rms/generate.py
 ## Screenshots
 
 Desktop screenshots are rendered from the real app frontend by the harness in
-`tools/desktop-shots/` (see its README). The iPhone ones are the App Store screenshots in
-`ios/AppStore/screenshots/{zh-Hant,en-US}/`. To refresh what the site shows:
+`tools/desktop-shots/` (see its README for the scenes and what is faked). The home page no longer
+shows them; the repository README uses only the voice-typing overlay, and `README.zh-TW.md` leads with the
+30-second promo in `assets/video/` (an animated WebP that links to the MP4 with sound). The iPhone ones are the App Store screenshots in
+`ios/AppStore/screenshots/{zh-Hant,en-US}/`. To refresh the desktop set:
 
 ```bash
-# 1. desktop: render → website/tools/desktop-shots/out/
 cd website/tools/desktop-shots && (cd shooter && bun install) \
   && ../../../node_modules/.bin/vite build --config vite.config.ts \
-  && node shooter/shoot.mjs live report library && cd -
-
-# 2. publish web versions (each file must stay under 250 KB)
-O=website/tools/desktop-shots/out; A=website/assets/shots
-for l in zh en; do
-  for s in live report library; do
-    cwebp -q 82 -m 6 -resize 2000 0 $O/$s-$l-light.png -o $A/desktop-$s-$l.webp
-    cp $O/$s-$l-light.jpg $A/desktop-$s-$l.jpg
-  done
-  # ⌘K: the palette alone, cropped to its own edges (2880×1800 capture coordinates).
-  # The dimmed library behind it would read as a grey slab; the page's panel stands in for it.
-  sips -c 282 1083 --cropOffset 272 898 $O/library-cmdk-$l-light.png --out /tmp/cmdk-$l.png
-  cwebp -q 86 -m 6 /tmp/cmdk-$l.png -o $A/desktop-cmdk-$l.webp
-  sips -s format jpeg -s formatOptions 85 /tmp/cmdk-$l.png --out $A/desktop-cmdk-$l.jpg
-done
-
-for l in zh:zh-Hant en:en-US; do for s in record:02-record library:03-library transcript:04-transcript; do
-  cwebp -q 82 -m 6 -resize 600 0 ios/AppStore/screenshots/${l#*:}/${s#*:}.png -o $A/iphone-${s%%:*}-${l%%:*}.webp
-  sips -s format jpeg -s formatOptions 80 -Z 1304 ios/AppStore/screenshots/${l#*:}/${s#*:}.png --out $A/iphone-${s%%:*}-${l%%:*}.jpg
-done; done
+  && node shooter/shoot.mjs && cd -
 ```
 
-`desktop-library-en.jpg`, `desktop-live-en.jpg` and `desktop-report-en.jpg` are also used by the
-repository README.
+Then copy the shots the README uses from `tools/desktop-shots/out/` into `assets/shots/`:
+main-window scenes as `desktop-<scene>-<lang>.jpg` (JPEG q82, 2000 px wide), and the floating
+windows (meeting window, voice-typing overlay) as transparent PNGs at native @2x size, run
+through `pngquant`. The ⌘K palette is cropped to its own edges:
+`sips -c 282 1083 --cropOffset 272 898 out/library-cmdk-<lang>-light.png`.
 
 Screenshots stay light in the site's dark mode; they are framed with a hairline and a soft
 shadow. The desktop harness uses fictional demo data (北風工業 / Northwind, 晴光實驗室 /
