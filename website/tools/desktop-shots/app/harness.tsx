@@ -29,8 +29,8 @@ const NOW = Date.now();
 
 // Secondary windows load the same bundle at a `#<route>` hash (main.tsx routes
 // on it at import), with their own window label.
-const WINDOW_LABEL =
-  scene === "meeting" ? "meeting" : scene === "voicetyping-overlay" ? "voice-typing" : "main";
+const SCENE_WINDOW: Record<string, string> = { meeting: "meeting", "voicetyping-overlay": "voice-typing" };
+const WINDOW_LABEL = SCENE_WINDOW[scene] ?? "main";
 if (WINDOW_LABEL !== "main") location.hash = WINDOW_LABEL;
 /** The main-window scenes set before the renewal call: it is still a draft. */
 const BEFORE_RENEWAL = scene === "home" || scene === "draft" || scene === "voicetyping";

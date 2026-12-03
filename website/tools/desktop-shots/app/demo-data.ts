@@ -486,23 +486,13 @@ function renewalAgenda(lang: Lang): TodoItem[] {
 function renewalPlaybook(lang: Lang) {
   const zh = lang === "zh";
   return {
-    branches: [
-      {
-        id: "pb-b1",
-        when: zh ? "說席次太多、預算不夠" : "They say the seat count is over budget",
-        then: zh ? "不降席次，改提今年價格鎖到下次續約" : "Keep the seats; offer to hold this year's price through the next renewal",
-      },
-      {
-        id: "pb-b2",
-        when: zh ? "追問導入要多久" : "They press on onboarding time",
-        then: zh ? "SSO 已接 Okta 就是兩週，沒有就多一週" : "Two weeks if SSO is on Okta; add a week if not",
-      },
-      {
-        id: "pb-b3",
-        when: zh ? "提到在比較其他廠商" : "They mention another vendor",
-        then: zh ? "問他們最在意哪一項，別先談價格" : "Ask what matters most to them before talking price",
-      },
-    ],
+    branches: (
+      [
+        ["pb-b1", zh ? "說席次太多、預算不夠" : "The seat count is over budget", zh ? "不降席次，改提今年價格鎖到下次續約" : "Keep the seats; offer to hold this year's price through the next renewal"],
+        ["pb-b2", zh ? "追問導入要多久" : "Pushing on onboarding time", zh ? "SSO 已接 Okta 就是兩週，沒有就多一週" : "Two weeks if SSO is on Okta; add a week if not"],
+        ["pb-b3", zh ? "提到在比較其他廠商" : "Comparing another vendor", zh ? "問他們最在意哪一項，別先談價格" : "Ask what matters most to them before talking price"],
+      ] as const
+    ).map(([id, when, response]) => ({ id, when, then: response })), // NOSONAR typescript:S7739 — `then` is the playbook schema field (src/lib/meeting/playbook.ts)
     topics: [
       { id: "pb-t1", text: zh ? "財務審核要多久、誰簽核" : "How long finance review takes, and who signs" },
       { id: "pb-t2", text: zh ? "資安問卷進度" : "Where the security questionnaire stands" },
