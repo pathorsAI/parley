@@ -2,9 +2,11 @@ package com.pathors.parley.kit
 
 import java.io.File
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -30,15 +32,21 @@ class GapBackfillSharedCasesTest {
     }
 
     private fun JsonObject.long(key: String): Long = this[key]!!.jsonPrimitive.long
+    private fun JsonObject.double(key: String): Double = this[key]!!.jsonPrimitive.double
     private fun JsonObject.str(key: String): String = this[key]!!.jsonPrimitive.content
     private fun JsonObject.isFinal(): Boolean = this["isFinal"]?.jsonPrimitive?.booleanOrNull ?: true
 
     private fun liveOf(c: JsonObject): List<TranscriptSegment> = c["live"]!!.jsonArray.map {
         val o = it.jsonObject
-        TranscriptSegment(o.str("id"), "mix", 1, o.str("id"), o.isFinal(), o.long("startMs"), o.long("endMs"))
+        val text = o["text"]?.jsonPrimitive?.content ?: o.str("id")
+        TranscriptSegment(o.str("id"), "mix", 1, text, o.isFinal(), o.long("startMs"), o.long("endMs"))
     }
 
-    private fun timing(s: TranscriptSegment) = GapBackfill.Timing(s.id, s.isFinal, s.startMs, s.endMs)
+    private fun rangesOf(c: JsonObject, key: String): List<List<Long>> = c[key]!!.jsonArray.map { r ->
+        r.jsonArray.let { listOf(it[0].jsonPrimitive.long, it[1].jsonPrimitive.long) }
+    }
+
+    private fun timing(s: TranscriptSegment) = GapBackfill.Timing(s.id, s.isFinal, s.startMs, s.endMs, s.text)
 
     @Test
     fun `the constants are the shared ones`() {
@@ -46,6 +54,18 @@ class GapBackfillSharedCasesTest {
         assertEquals(c.long("gapMinMs"), GapBackfill.GAP_MIN_MS)
         assertEquals(c.long("gapPadMs"), GapBackfill.GAP_PAD_MS)
         assertEquals(c.long("gapJoinMs"), GapBackfill.GAP_JOIN_MS)
+        assertEquals(c.double("mergeTimeCover"), GapBackfill.MERGE_TIME_COVER, 0.0)
+        assertEquals(c.long("mergeNovelMinTokens"), GapBackfill.MERGE_NOVEL_MIN_TOKENS.toLong())
+        assertEquals(c.double("mergeNovelMinRatio"), GapBackfill.MERGE_NOVEL_MIN_RATIO, 0.0)
+        assertEquals(c.long("mergeTextWindowMs"), GapBackfill.MERGE_TEXT_WINDOW_MS)
+        assertEquals(c.long("energyFrameMs"), GapBackfill.ENERGY_FRAME_MS)
+        assertEquals(c.long("silenceMinMs"), GapBackfill.SILENCE_MIN_MS)
+        assertEquals(c.double("energyFloorDbfs"), GapBackfill.ENERGY_FLOOR_DBFS, 0.0)
+        assertEquals(c.long("noiseFloorPercentile"), GapBackfill.NOISE_FLOOR_PERCENTILE.toLong())
+        assertEquals(c.double("speechMarginDb"), GapBackfill.SPEECH_MARGIN_DB, 0.0)
+        assertEquals(c.double("speechThresholdMinDbfs"), GapBackfill.SPEECH_THRESHOLD_MIN_DBFS, 0.0)
+        assertEquals(c.double("speechThresholdMaxDbfs"), GapBackfill.SPEECH_THRESHOLD_MAX_DBFS, 0.0)
+        assertEquals(c.long("speechEdgeMinMs"), GapBackfill.SPEECH_EDGE_MIN_MS)
     }
 
     @Test
@@ -57,11 +77,8 @@ class GapBackfillSharedCasesTest {
             val total = c.long("totalMs")
             val report = TranscriptCoverage.report(liveOf(c), total)
             assertEquals(name, c["needsBackfill"]!!.jsonPrimitive.boolean, report.needsBackfill())
-            val want = c["ranges"]!!.jsonArray.map { r ->
-                r.jsonArray.let { listOf(it[0].jsonPrimitive.long, it[1].jsonPrimitive.long) }
-            }
             val plan = GapBackfill.plan(report)
-            assertEquals(name, want, plan.map { listOf(it.startMs, it.endMs) })
+            assertEquals(name, rangesOf(c, "ranges"), plan.map { listOf(it.startMs, it.endMs) })
             assertEquals(name, c["wholeFile"]!!.jsonPrimitive.boolean, GapBackfill.isWholeFile(plan, total))
         }
     }
@@ -99,6 +116,29 @@ class GapBackfillSharedCasesTest {
             assertEquals(name, wantMerged, merged.map { it.text })
             assertEquals(name, c["added"]!!.jsonPrimitive.int, merged.size - live.size)
             for (l in live) assertTrue("$name: live ${l.id} changed", merged.contains(l))
+        }
+    }
+
+    @Test
+    fun `every shared case leaves the same silence out`() {
+        val silences = cases["silences"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(silences.isNotEmpty())
+        for (c in silences) {
+            val name = c.str("name")
+            val report = TranscriptCoverage.report(liveOf(c), c.long("totalMs"))
+            val plan = GapBackfill.plan(report)
+            assertEquals(name, rangesOf(c, "ranges"), plan.map { listOf(it.startMs, it.endMs) })
+            // Run-length encoded per range: [dBFS, frames] pairs.
+            val levels = c["levels"]!!.jsonArray.map { range ->
+                range.jsonArray.flatMap { entry ->
+                    val pair = entry.jsonArray
+                    List(pair[1].jsonPrimitive.int) { pair[0].jsonPrimitive.double }
+                }.toDoubleArray()
+            }
+            val threshold = c["thresholdDbfs"]!!.let { if (it is JsonNull) null else it.jsonPrimitive.double }
+            assertEquals(name, threshold, GapBackfill.speechThresholdDbfs(levels))
+            val refined = GapBackfill.refine(report, plan, levels)
+            assertEquals(name, rangesOf(c, "refined"), refined.map { listOf(it.startMs, it.endMs) })
         }
     }
 }

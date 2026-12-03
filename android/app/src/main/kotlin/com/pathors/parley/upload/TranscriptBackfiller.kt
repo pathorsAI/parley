@@ -136,6 +136,16 @@ class TranscriptBackfiller(
      * `LexiconStore.recognitionTerms()` the same way).
      */
     private val recognitionTerms: () -> List<String> = { emptyList() },
+    /**
+     * The audio level of each planned gap range, one dBFS value per
+     * [GapBackfill.ENERGY_FRAME_MS] frame, so silence inside the gaps is never
+     * sent to STT ([GapBackfill.refine]). Null when it could not be read: the
+     * plan is then sent unchanged. Injectable because decoding needs a Context
+     * and `MediaCodec`, which plain JVM tests have neither of; the default
+     * measures nothing.
+     */
+    private val gapLevels: suspend (File, List<TranscriptCoverage.Span>) -> List<DoubleArray>? =
+        { _, _ -> null },
 ) {
     private val drainMutex = Mutex()
 
@@ -410,17 +420,16 @@ class TranscriptBackfiller(
         val id = request.id
         if (!request.isManual) {
             val report = coverage(request.pending)
-            val plan = GapBackfill.plan(report)
-            // Only pauses shorter than a gap worth sending: no STT at all.
+            val planned = GapBackfill.plan(report)
+            // No live transcript at all: the whole file, silence and all.
+            val wholeFile = GapBackfill.isWholeFile(planned, report.totalMs)
+            val plan = if (wholeFile) planned else withoutSilence(audio, planned, report)
+            // Only pauses shorter than a gap worth sending, or silence: no STT at all.
             if (plan.isEmpty()) {
                 finish(id, audio)
                 return
             }
-            if (!GapBackfill.isWholeFile(plan, report.totalMs) &&
-                runGaps(request, audio, plan, report.totalMs)
-            ) {
-                return
-            }
+            if (!wholeFile && runGaps(request, audio, plan, report.totalMs)) return
         }
         // Same call the import path makes: no language hints, so the cloud
         // auto-detects exactly as the desktop does with an empty list.
@@ -497,6 +506,17 @@ class TranscriptBackfiller(
         finish(id, audio)
     }
 
+    /** [plan] with the silence in its gaps left out; unchanged when the levels cannot be read. */
+    private suspend fun withoutSilence(
+        audio: File,
+        plan: List<TranscriptCoverage.Span>,
+        report: TranscriptCoverage.Report,
+    ): List<TranscriptCoverage.Span> {
+        if (plan.isEmpty()) return plan
+        val levels = gapLevels(audio, plan) ?: return plan
+        return GapBackfill.refine(report, plan, levels)
+    }
+
     /**
      * The gap path of [run]: slice [plan] out of [audio], transcribe that, merge
      * it into the recording's current transcript and push. False when the file
@@ -549,7 +569,7 @@ class TranscriptBackfiller(
                     live = current.segments,
                     mapped = mapped,
                     totalMs = maxOf(totalMs, current.durationMs.toLong()),
-                ) { GapBackfill.Timing(it.id, it.isFinal, it.startMs, it.endMs) }
+                ) { GapBackfill.Timing(it.id, it.isFinal, it.startMs, it.endMs, it.text) }
                     ?: return@withLock
                 // The recording's own duration: the job's is the slice's length.
                 val meta = current.replacingTranscript(merged, current.durationMs)
@@ -638,6 +658,7 @@ class TranscriptBackfiller(
                 transcriber = BatchTranscriber(cloud, jobs = jobStore(context)),
                 localAudio = LocalAudioStore.default(context),
                 keepsAudioOnPhone = retention::keepsAudioOnPhoneNow,
+                gapLevels = { audio, ranges -> GapAudioLevels.measure(context, audio, ranges) },
             )
         }
 

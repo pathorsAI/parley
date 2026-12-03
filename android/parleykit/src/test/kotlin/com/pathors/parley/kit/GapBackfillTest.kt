@@ -26,7 +26,7 @@ class GapBackfillTest {
         speaker: Int = 2,
     ) = TranscriptSegment(id, "mix", speaker, text, isFinal, start, end)
 
-    private fun timing(s: TranscriptSegment) = GapBackfill.Timing(s.id, s.isFinal, s.startMs, s.endMs)
+    private fun timing(s: TranscriptSegment) = GapBackfill.Timing(s.id, s.isFinal, s.startMs, s.endMs, s.text)
 
     // ── planning ─────────────────────────────────────────────────────────────
 
@@ -141,6 +141,28 @@ class GapBackfillTest {
         val merged = GapBackfill.merge(live, listOf(seg(1_000, 2_000, "new")), 40_000, ::timing)!!
         assertEquals(3, merged.size)
         assertEquals("new", merged.last().text)
+    }
+
+    @Test
+    fun `a mostly covered line with enough words live missed is kept`() {
+        val live = listOf(seg(0, 10_000, "我們下週三開會討論報價"))
+        val repeat = seg(8_600, 10_000, "開會討論報價", id = "gapfill-8600-0")
+        val more = seg(8_800, 11_000, "討論報價，跟合約細節", id = "gapfill-8800-1")
+        val merged = GapBackfill.merge(live, listOf(repeat, more), 40_000, ::timing)!!
+        assertEquals(listOf("我們下週三開會討論報價", "討論報價，跟合約細節"), merged.map { it.text })
+    }
+
+    @Test
+    fun `text tokens are one per CJK character and one per folded Latin word`() {
+        assertEquals(listOf("我", "們", "下", "週", "三", "開", "會", "ok"), GapText.tokens("我們下週三開會，OK？"))
+        assertEquals(
+            listOf("let", "s", "send", "the", "q4", "quote", "abc123"),
+            GapText.tokens("Let's send the Q4 quote — ＡＢＣ１２３!"),
+        )
+        assertEquals(listOf("café", "école", "naïve"), GapText.tokens("Café ÉCOLE naïve"))
+        assertEquals(listOf("こ", "ん", "に", "ち", "は", "안", "녕", "𠀋"), GapText.tokens("こんにちは 안녕 𠀋"))
+        assertTrue(GapText.tokens(" …, ！ ").isEmpty())
+        assertEquals(2, GapText.novelCount(listOf("a", "a", "b"), listOf("a")))
     }
 
     @Test

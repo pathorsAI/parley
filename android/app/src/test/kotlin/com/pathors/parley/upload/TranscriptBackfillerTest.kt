@@ -14,6 +14,7 @@ import com.pathors.parley.kit.PersistedBatchJob
 import com.pathors.parley.kit.FileBatchJobStore
 import com.pathors.parley.kit.BatchTranscriptResponse
 import com.pathors.parley.kit.BatchTranscriptionService
+import com.pathors.parley.kit.TranscriptCoverage
 import com.pathors.parley.playback.LocalAudioStore
 import java.io.File
 import java.io.IOException
@@ -109,6 +110,7 @@ class TranscriptBackfillerTest {
         store: LocalAudioStore? = null,
         keep: Boolean = false,
         terms: List<String> = emptyList(),
+        levels: suspend (File, List<TranscriptCoverage.Span>) -> List<DoubleArray>? = { _, _ -> null },
     ) = TranscriptBackfiller(
         cloud = cloud(),
         queue = queue,
@@ -117,6 +119,7 @@ class TranscriptBackfillerTest {
         localAudio = store,
         keepsAudioOnPhone = { keep },
         recognitionTerms = { terms },
+        gapLevels = levels,
     )
 
     private fun queue(name: String) = PendingBackfillQueue(temporary.newFolder(name))
@@ -902,6 +905,81 @@ class TranscriptBackfillerTest {
         backfiller(queue, ledger("manual-gap-l"), service).drain()
 
         assertEquals(listOf("rec-m.ogg"), service.uploaded)
+    }
+
+    /** Levels for the gappy recording's one planned range (18.5–41.5 s): loud, except [silentMs]. */
+    private fun gappyLevels(silentMs: LongRange): List<DoubleArray> =
+        listOf(DoubleArray(1_150) { if (18_500L + it * 20L in silentMs) -100.0 else -20.0 })
+
+    @Test
+    fun `an automatic run whose gap is silent measures it, sends nothing and finishes`() = runBlocking {
+        val queue = queue("silent")
+        queue.enqueueMoving(BackfillRequest(pending = gappy("rec-s")), oggAudio("s.ogg", 60))
+        val service = FakeBatch(fullTranscript())
+        val asked = mutableListOf<List<TranscriptCoverage.Span>>()
+
+        val result = backfiller(queue, ledger("silent-l"), service, levels = { _, ranges ->
+            asked += ranges
+            gappyLevels(20_000L until 40_000L)
+        }).drain()
+
+        assertEquals(listOf(listOf(TranscriptCoverage.Span(18_500, 41_500))), asked)
+        assertEquals(1, result.repaired)
+        assertTrue("no STT at all", service.uploaded.isEmpty())
+        assertEquals("no re-read, no push", 0, server.requestCount)
+        assertEquals(0, queue.count())
+        assertEquals(0L, queue.bytesOnDisk())
+    }
+
+    @Test
+    fun `an automatic run sends only the spoken part of a partly silent gap`() = runBlocking {
+        val queue = queue("part")
+        cloudMeta["rec-q"] = MeetingUploader.buildMeta(gappy("rec-q")).raw
+        queue.enqueueMoving(BackfillRequest(pending = gappy("rec-q")), oggAudio("q.ogg", 60))
+        val service = FakeBatch(BatchTranscriptResponse(listOf(BatchToken(RECOVERED, 3_000, 5_000, 2))))
+
+        // 20–25 s spoken, 25–40 s silent: only 18.5–26.5 s is cut.
+        backfiller(queue, ledger("part-l"), service, levels = { _, _ -> gappyLevels(25_000L until 40_000L) }).drain()
+
+        assertEquals(listOf("rec-q.gaps.ogg"), service.uploaded)
+        assertTrue(
+            "about 9 s of pages, not the 24 s of the whole gap",
+            service.uploadedBytes.single().size < queueBytesFor(12),
+        )
+    }
+
+    @Test
+    fun `levels that cannot be read send the planned gap unchanged`() = runBlocking {
+        val queue = queue("unread")
+        cloudMeta["rec-u"] = MeetingUploader.buildMeta(gappy("rec-u")).raw
+        queue.enqueueMoving(BackfillRequest(pending = gappy("rec-u")), oggAudio("u.ogg", 60))
+        val service = FakeBatch(BatchTranscriptResponse(listOf(BatchToken(RECOVERED, 3_000, 5_000, 2))))
+
+        backfiller(queue, ledger("unread-l"), service, levels = { _, _ -> null }).drain()
+
+        assertEquals(listOf("rec-u.gaps.ogg"), service.uploaded)
+        assertTrue(
+            "the whole 18.5–41.5 s gap",
+            service.uploadedBytes.single().size > queueBytesFor(20),
+        )
+    }
+
+    @Test
+    fun `whole-file and manual runs never measure levels`() = runBlocking {
+        val queue = queue("no-levels")
+        queue.enqueueMoving(
+            BackfillRequest(pending = gappy("rec-w").copy(segments = emptyList())),
+            oggAudio("w.ogg", 10),
+        )
+        queue.enqueueCopying(BackfillRequest(pending = gappy("rec-n"), manualRetries = 1), oggAudio("n.ogg", 60))
+        var asked = 0
+
+        backfiller(queue, ledger("no-levels-l"), FakeBatch(fullTranscript()), levels = { _, _ ->
+            asked++
+            null
+        }).drain()
+
+        assertEquals(0, asked)
     }
 
     @Test
