@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { useCommandScope, useCommandShortcut } from "../lib/commands/bind";
 import { useTabShortcuts } from "../lib/commands/tabs";
 import { useStore } from "../lib/store";
@@ -28,7 +28,6 @@ import { DictionaryCategory } from "./categories/DictionaryCategory";
 import { VoiceTypingCategory } from "./categories/VoiceTypingCategory";
 import { PermissionsCategory } from "./categories/PermissionsCategory";
 import { EvaluationsCategory } from "./categories/EvaluationsCategory";
-import { TodosCategory } from "./categories/TodosCategory";
 import { McpCategory } from "./categories/McpCategory";
 import { UsageCategory } from "./categories/UsageCategory";
 
@@ -77,7 +76,6 @@ export function SettingsApp() {
   const { testing, toggleTest } = useMicTest(recording, settings.inputDevice, t);
   const update = useUpdateCheck(t);
   const notes = useReleaseNotes(t);
-  const [newTplName, setNewTplName] = useState("");
 
   return (
     <div className="flex h-screen bg-background text-foreground">
@@ -169,15 +167,7 @@ export function SettingsApp() {
         {cat === "dictionary" && <DictionaryCategory />}
         {cat === "voiceTyping" && <VoiceTypingCategory />}
         {cat === "permissions" && <PermissionsCategory />}
-        {cat === "evaluations" && (
-          <EvaluationsCategory
-            settings={settings}
-            patch={patch}
-            newTplName={newTplName}
-            setNewTplName={setNewTplName}
-          />
-        )}
-        {cat === "todos" && <TodosCategory settings={settings} patch={patch} />}
+        {cat === "evaluations" && <EvaluationsCategory settings={settings} patch={patch} />}
         {cat === "mcp" && (
           <McpCategory
             settings={settings}

@@ -68,26 +68,6 @@ exports[`store action trace > every action changes exactly what it did before, a
     "changed": {
       "todos": [
         {
-          "done": false,
-          "id": "uuid-2",
-          "text": "a",
-        },
-        {
-          "done": false,
-          "id": "uuid-3",
-          "text": "b",
-        },
-      ],
-    },
-    "persistWrites": 1,
-    "persisted": "unchanged",
-    "speakerNameWrites": [],
-    "step": "applyTodoTemplate",
-  },
-  {
-    "changed": {
-      "todos": [
-        {
           "done": true,
           "doneBy": "user",
           "id": "uuid-2",
