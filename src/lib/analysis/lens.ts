@@ -49,13 +49,6 @@ const LENS_OF: Record<MeetingKind, AnalysisLens> = {
   rivalry: "adversarial",
 };
 
-/** The built-in evaluation template each kind activates. */
-export const EVAL_TEMPLATE_OF: Record<MeetingKind, string> = {
-  internal: "tpl-internal",
-  sales: "tpl-sales",
-  pricing: "tpl-pricing",
-  rivalry: "tpl-rivalry",
-};
 
 /**
  * The lens for a kind. `null` (never classified — an old entry, or a failed

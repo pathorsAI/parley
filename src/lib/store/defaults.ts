@@ -3,7 +3,7 @@
 
 import type { AppLanguage, GettingStartedState, HintId, Settings } from "../types";
 import { isMac } from "../platform";
-import { defaultEvalDefs, buildPresetEvalTemplates } from "../evaluations/presets";
+import { defaultEvalDefs } from "../evaluations/presets";
 import { buildPresetTodoTemplates } from "../todoTemplates";
 import { translate, type TranslationKey } from "../../i18n/messages";
 import { DEFAULT_MODELS } from "../ai/providers";
@@ -106,7 +106,6 @@ export const DEFAULT_SETTINGS: Settings = {
   // The polish sees the field's text before the caret. See Settings.voiceTypingFieldContext.
   voiceTypingFieldContext: true,
   evaluations: defaultEvalDefs(tDefault),
-  evalTemplates: buildPresetEvalTemplates(tDefault),
   todoTemplates: buildPresetTodoTemplates(tDefault),
   // Pace + pauses are free (timing/DSP) so default on; pitch + tone (LLM cost)
   // are opt-in. See DeliveryToggles.

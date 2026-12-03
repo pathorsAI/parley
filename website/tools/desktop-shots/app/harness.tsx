@@ -161,10 +161,21 @@ async function stage(): Promise<void> {
   } else if (scene === "library") {
     st().openLibrary({ kind: "personal", node: { kind: "all" } });
   } else if (scene === "live") {
-    // The user picked the sales watcher set for this call (Settings → templates);
-    // it is what the transcript rail's timeline names as its template.
-    const tpl = st().settings.evalTemplates.find((x) => x.id === "tpl-sales");
-    if (tpl) st().updateSettings({ evaluations: tpl.evals.map((e) => ({ ...e })) });
+    // The user watches for sales signals on this call: the built-in sales
+    // evaluations from shared/prompts/study.json, labeled in the UI language.
+    const { STUDY } = await import("@repo/lib/ai/studyPrompt");
+    const { buildBuiltinEvalLabels } = await import("@repo/lib/evaluations/presets");
+    const { translate } = await import("@repo/i18n/messages");
+    const labels = buildBuiltinEvalLabels((key) => translate(st().settings.language, key));
+    const salesIds = (STUDY.templates as Record<string, string[]>)["tpl-sales"] ?? [];
+    st().updateSettings({
+      evaluations: salesIds.map((id) => ({
+        id,
+        name: labels.get(id)?.name ?? id,
+        description: labels.get(id)?.description ?? "",
+        prompt: (STUDY.evals as Record<string, { prompt: string }>)[id].prompt,
+      })),
+    });
     st().startMeeting();
     useStore.setState({ meetingStartedAt: Date.now() - demo.LIVE_ELAPSED_MS + 1000 });
     for (const t of demo.liveTodos(lang)) {

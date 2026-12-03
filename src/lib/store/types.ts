@@ -42,7 +42,6 @@ export type SettingsCategory =
   | "voiceTyping"
   | "permissions"
   | "evaluations"
-  | "todos"
   | "mcp"
   | "usage";
 

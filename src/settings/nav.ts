@@ -34,7 +34,6 @@ export const NAV: {
   { id: "voiceTyping", labelKey: "settings.nav.voiceTyping", keywordsKey: "settings.kw.voiceTyping" },
   { id: "permissions", labelKey: "settings.nav.permissions", keywordsKey: "settings.kw.permissions" },
   { id: "evaluations", labelKey: "settings.nav.evaluations", keywordsKey: "settings.kw.evaluations" },
-  { id: "todos", labelKey: "settings.nav.todos", keywordsKey: "settings.kw.todos" },
   { id: "mcp", labelKey: "settings.nav.mcp", keywordsKey: "settings.kw.mcp" },
   { id: "usage", labelKey: "settings.nav.usage", keywordsKey: "settings.kw.usage" },
 ];

@@ -102,7 +102,7 @@ export function ReplayScreen() {
     );
   }
 
-  // Which eval template is active, and whether the findings predate an eval change.
+  // Whether the findings predate a change to the meeting kind or the eval set.
   const templateStale =
     findings.length > 0 &&
     analysisStatus === "done" &&

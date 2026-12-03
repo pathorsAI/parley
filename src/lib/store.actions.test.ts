@@ -759,7 +759,7 @@ describe("todos + action items", () => {
   });
 
   it("markTodosDone marks only the given ids done, as the AI's ticks with their time", () => {
-    useStore.getState().applyTodoTemplate(["a", "b", "c"]);
+    for (const text of ["a", "b", "c"]) useStore.getState().addTodo(text);
     const [a, b] = useStore.getState().todos;
     useStore.getState().markTodosDone([{ id: a.id, atMs: 3_000 }, { id: b.id }]);
     const todos = useStore.getState().todos;
@@ -770,7 +770,7 @@ describe("todos + action items", () => {
   });
 
   it("unticking an AI tick dismisses it: the AI's next pass leaves it unticked", () => {
-    useStore.getState().applyTodoTemplate(["a"]);
+    useStore.getState().addTodo("a");
     const [a] = useStore.getState().todos;
     useStore.getState().markTodosDone([{ id: a.id, atMs: 3_000 }]);
     useStore.getState().toggleTodo(a.id);
@@ -782,21 +782,13 @@ describe("todos + action items", () => {
   });
 
   it("a user's tick is the user's, with no time point", () => {
-    useStore.getState().applyTodoTemplate(["a"]);
+    useStore.getState().addTodo("a");
     const [a] = useStore.getState().todos;
     useStore.getState().toggleTodo(a.id);
     expect(useStore.getState().todos[0]).toMatchObject({ done: true, doneBy: "user" });
     useStore.getState().toggleTodo(a.id);
     expect(useStore.getState().todos[0].done).toBe(false);
     expect(useStore.getState().todos[0].aiDismissed).toBeUndefined();
-  });
-
-  it("applyTodoTemplate replaces the checklist (blank items dropped, all unchecked)", () => {
-    useStore.getState().addTodo("stale");
-    useStore.getState().applyTodoTemplate(["  agenda 1 ", "", "agenda 2"]);
-    const todos = useStore.getState().todos;
-    expect(todos.map((t) => t.text)).toEqual(["agenda 1", "agenda 2"]);
-    expect(todos.every((t) => !t.done)).toBe(true);
   });
 
   it("toggleActionItem flips done by id", () => {
