@@ -91,7 +91,8 @@ beforeAll(() => {
   vi.spyOn(Date, "now").mockImplementation(() => now);
 });
 
-type Step = [name: string, run: (s: ReturnType<typeof useStore.getState>) => void];
+type Store = ReturnType<typeof useStore.getState>;
+type Step = [name: string, run: (s: Store) => void, prepare?: (s: Store) => void];
 
 const session = replaySession(
   [seg({ id: "r1", source: "them", speaker: 1, text: "hello", startMs: 0, endMs: 1000 }),
@@ -128,8 +129,16 @@ const STEPS: Step[] = [
   ["setMeetingOrgShare", (s) => s.setMeetingOrgShare({ orgId: "o1", folderId: null, mode: "copy" })],
   ["addTodo", (s) => s.addTodo("  first  ")],
   ["addTodo blank", (s) => s.addTodo("   ")],
-  ["applyTodoTemplate", (s) => s.applyTodoTemplate(["a", " ", "b "])],
-  ["toggleTodo", (s) => s.toggleTodo(useStore.getState().todos[0].id)],
+  [
+    "toggleTodo",
+    (s) => s.toggleTodo(s.todos[0].id),
+    (s) => {
+      // Seed the checklist for the toggle, AI check, and removal steps.
+      useStore.setState({ todos: [] });
+      s.addTodo("a");
+      s.addTodo("b");
+    },
+  ],
   ["markTodosDone", (s) => s.markTodosDone([{ id: useStore.getState().todos[1].id, atMs: 65_000 }])],
   ["removeTodo", (s) => s.removeTodo(useStore.getState().todos[0].id)],
   ["openLibrary", (s) => s.openLibrary({ kind: "voice" })],
@@ -240,9 +249,10 @@ const STEPS: Step[] = [
 describe("store action trace", () => {
   it("every action changes exactly what it did before, and persists the same bytes", async () => {
     const trace: Plain[] = [];
-    let prev = plainState();
-    let prevPersisted = storage.getItem("parley-settings");
-    for (const [name, run] of STEPS) {
+    for (const [name, run, prepare] of STEPS) {
+      prepare?.(useStore.getState());
+      const prev = plainState();
+      const prevPersisted = storage.getItem("parley-settings");
       writes.count = 0;
       writeSpeakerNames.mockClear();
       run(useStore.getState());
@@ -258,8 +268,6 @@ describe("store action trace", () => {
         persisted: persisted === prevPersisted ? "unchanged" : hash(persisted),
         speakerNameWrites: writeSpeakerNames.mock.calls,
       });
-      prev = next;
-      prevPersisted = persisted;
     }
     expect(trace).toMatchSnapshot();
   });

@@ -44,7 +44,7 @@ describe("CancelLedger", () => {
     l.cancel(1);
     // Nothing had settled, so the drop carries no text: the host records this
     // one off the late settle's "discard" instead (see host.keepDiscarded).
-    expect(l.expire()).toEqual({ gen: 1, text: "" });
+    expect(l.expire()).toEqual({ gen: 1, text: "", settled: false });
     expect(l.isCancelled(1)).toBe(true);
     expect(l.undo()).toEqual({ kind: "none" });
     expect(l.settle(1, "太晚了", false)).toBe("discard");
@@ -55,14 +55,14 @@ describe("CancelLedger", () => {
     const l = new CancelLedger();
     l.cancel(1);
     l.settle(1, "整段六分鐘的聽寫", false);
-    expect(l.expire()).toEqual({ gen: 1, text: "整段六分鐘的聽寫" });
+    expect(l.expire()).toEqual({ gen: 1, text: "整段六分鐘的聽寫", settled: true });
   });
 
   it("drops an un-recovered cancel on a new press, which still never delivers", () => {
     const l = new CancelLedger();
     l.cancel(1);
     l.settle(1, "舊的", false);
-    expect(l.supersede()).toEqual({ gen: 1, text: "舊的" });
+    expect(l.supersede()).toEqual({ gen: 1, text: "舊的", settled: true });
     expect(l.isCancelled(1)).toBe(true);
     expect(l.undo()).toEqual({ kind: "none" });
   });

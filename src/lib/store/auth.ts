@@ -1,7 +1,10 @@
 // The Parley Cloud sign-in (persisted with the settings).
 
+import { normalizeLaneSelections } from "../ai/laneSelection";
+import { CLOUD_ENABLED } from "../flags";
 import type { CloudAuth } from "../cloud/types";
 import { FALLBACK_STT_PROVIDER, sttRequiresAccount } from "../transcription/registry";
+import { DEFAULT_SETTINGS } from "./defaults";
 import type { SliceCreator } from "./types";
 
 export interface AuthSlice {
@@ -15,14 +18,15 @@ export const createAuthSlice: SliceCreator<AuthSlice> = (set) => ({
 
   setCloudAuth: (cloudAuth) =>
     set((s) => {
-      // Signing out (or an expired session): a stale account-only STT
-      // selection (hosted "parley") can no longer authenticate. Fall back to a
-      // BYOK default so the next meeting fails loud (or works) instead of
-      // silently starting a mock stream, and so the Settings picker doesn't
-      // render blank.
-      if (!cloudAuth && sttRequiresAccount(s.settings.transcriptionProvider)) {
-        return { cloudAuth, settings: { ...s.settings, transcriptionProvider: FALLBACK_STT_PROVIDER } };
+      if (cloudAuth) return { cloudAuth };
+      // Hosted providers lose their credential when the session ends.
+      let settings = normalizeLaneSelections(s.settings, DEFAULT_SETTINGS.llmProviders, {
+        cloudEnabled: CLOUD_ENABLED,
+        signedIn: false,
+      });
+      if (sttRequiresAccount(settings.transcriptionProvider)) {
+        settings = { ...settings, transcriptionProvider: FALLBACK_STT_PROVIDER };
       }
-      return { cloudAuth };
+      return { cloudAuth, settings };
     }),
 });

@@ -3,12 +3,10 @@
  * Cost is computed at record time and frozen into each usage event, so these
  * numbers only affect NEW events. Prices are USD; researched 2026-06.
  *
- * Caveats (see PRICING_NOTES): some rates are estimates or context-tiered, and
+ * Caveats: some rates are estimates or context-tiered, and
  * STT is billed by audio minute (Gemini/OpenAI/Soniox actually bill per token —
  * the per-minute rate is the published/derived equivalent).
  */
-
-export const PRICING_AS_OF = "2026-06";
 
 interface LlmRate {
   /** USD per 1M (non-cached) input tokens. */
@@ -131,9 +129,3 @@ export function sttCostUsd(provider: string, seconds: number): number {
   if (perMin == null) return 0;
   return (seconds / 60) * perMin;
 }
-
-/** Short, user-facing caveats shown under the dashboard. */
-export const PRICING_NOTES =
-  "Costs are estimates based on published rates (2026-06). Cached-token discounts are applied; " +
-  "Gemini 2.5 Pro >200k context and provider context/thinking tiers may differ. STT is billed " +
-  "per audio minute streamed (some providers meter per token).";

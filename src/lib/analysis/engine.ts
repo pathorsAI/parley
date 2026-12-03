@@ -4,7 +4,6 @@ import { hasProviderKey } from "../ai/settings";
 import { analyzeTimeline } from "../ai/timeline";
 import { detectMeetingKind } from "../ai/meetingKind";
 import { analysisSignature, lensOf } from "./lens";
-import { applyKindTemplate, evalsImpliedBy } from "./kindTemplate";
 import { readJsonCache, writeJsonCache, clearCacheByPrefix, ANALYSIS_CACHE_PREFIX } from "../cache";
 import { clearStudyCache } from "../history/studyCache";
 import { landStage, makeRunGuard } from "./runGuard";
@@ -104,10 +103,7 @@ function applyFindings(events: TimelineEvent[], kind: MeetingKind | null, evalSi
   const store = useStore.getState();
   // A kind detected while the recording was off screen (the user left and came
   // back mid-pass) arrives here instead of from resolveMeetingKind.
-  if (kind && store.meetingKind === null) {
-    store.setMeetingKind(kind);
-    applyKindTemplate(kind);
-  }
+  if (kind && store.meetingKind === null) store.setMeetingKind(kind);
   store.setFindings(events);
   store.setAnalysisStatus("done");
   store.setAnalyzedEvalSig(evalSig);
@@ -125,7 +121,7 @@ function applyFindings(events: TimelineEvent[], kind: MeetingKind | null, evalSi
  * Only REPLAY classifies: a live meeting is still arriving, and the frame it
  * would be judged by should not flip mid-conversation.
  *
- * The detected kind only goes into the store (and swaps the watchers) while the
+ * The detected kind only goes into the store while the
  * recording is still on screen — `alive` — so a classification that outlives it
  * can never retag whatever the user opened next. Either way it is returned, and
  * persisted with the findings it shaped.
@@ -145,12 +141,7 @@ async function resolveMeetingKind(args: {
 
   const kind = await detectMeetingKind({ settings, segments, meetingContext, names: speakerNames, signal });
   if (!kind) return null;
-  if (alive()) {
-    useStore.getState().setMeetingKind(kind);
-    // Watchers follow the kind — but only when the user hasn't hand-picked a set.
-    // A custom eval list is a deliberate choice; do not stomp it on a guess.
-    applyKindTemplate(kind);
-  }
+  if (alive()) useStore.getState().setMeetingKind(kind);
   return kind;
 }
 
@@ -219,11 +210,8 @@ export async function runAnalysis(opts?: {
     // so don't spend the deep lane on one that would be dropped.
     if (run.superseded()) return;
     const lens = lensOf(kind);
-    // On screen, applyKindTemplate may have swapped the eval set — re-read it.
-    // Off screen nothing was swapped, so take the set the kind implies.
-    const evals = run.alive()
-      ? useStore.getState().settings.evaluations
-      : evalsImpliedBy(kind, useStore.getState().settings);
+    // The kind picks the lens only; the watchers are always the user's own set.
+    const evals = settings.evaluations;
 
     // REPLAY: reuse a cached analysis for the exact same recording + template +
     // speaker names + model — re-analyzing the same upload is then instant + free.
@@ -298,9 +286,7 @@ let liveRunSeq = 0;
  * the LIVE store. It has its own lock (the live store's `analysisStatus`) and
  * its own run tracking, so it never waits on, cancels or writes over a replay
  * pass the main window runs at the same time — and vice versa. No meeting-kind
- * detection (a live meeting's frame should not flip mid-conversation), so the
- * watcher set a recording's kind picks (applyKindTemplate) is never touched
- * from here. Not cached: the transcript keeps growing.
+ * detection (a live meeting's frame should not flip mid-conversation). Not cached: the transcript keeps growing.
  */
 export async function runLiveAnalysis(): Promise<void> {
   const live = useLiveStore.getState();

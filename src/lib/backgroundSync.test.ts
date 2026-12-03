@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Timing contract of the two store → file mirrors: session.json (600 ms after
 // the last change, seeded at start, a pending write dropped on teardown) and
-// templates.json (400 ms after the template lists change, never echoing a load
+// templates.json (400 ms after the to-do templates change, never echoing a load
 // from the file back, a pending save still landing after teardown).
 
 vi.mock("./log", () => ({
@@ -74,7 +74,7 @@ describe("session.json mirror", () => {
 
 describe("templates.json mirror", () => {
   it("loads from the file without echoing, then saves 400 ms after a template edit", async () => {
-    files.templates = JSON.stringify({ evalTemplates: [], todoTemplates: [] });
+    files.templates = JSON.stringify({ todoTemplates: [] });
     const stop = initTemplatesSync();
     await vi.advanceTimersByTimeAsync(0);
     // The load writes the reconciled set back once, directly — not via the debounce.
@@ -91,7 +91,7 @@ describe("templates.json mirror", () => {
     const s = useStore.getState().settings;
     useStore.getState().updateSettings({ todoTemplates: [...s.todoTemplates] });
     await vi.advanceTimersByTimeAsync(200);
-    useStore.getState().updateSettings({ evalTemplates: [...s.evalTemplates] });
+    useStore.getState().updateSettings({ todoTemplates: [...s.todoTemplates] });
     await vi.advanceTimersByTimeAsync(399);
     expect(callsOf("write_templates")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -112,8 +112,32 @@ describe("templates.json mirror", () => {
     expect(callsOf("write_templates")).toHaveLength(before + 1);
   });
 
+  // Evaluation templates were retired: a file from an older version still
+  // carrying them loads its to-do templates as before, and the leftover key is
+  // neither read into settings nor written back.
+  it("ignores a leftover evalTemplates array and drops it on the next write", async () => {
+    const custom = { id: "todo-custom", name: "Mine", items: ["a", "b"] };
+    files.templates = JSON.stringify({
+      evalTemplates: [{ id: "tpl-sales", name: "Sales", builtin: true, evals: [] }],
+      todoTemplates: [custom],
+    });
+    const evaluationsBefore = useStore.getState().settings.evaluations;
+    const stop = initTemplatesSync();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const settings = useStore.getState().settings;
+    expect(settings.todoTemplates).toContainEqual(custom);
+    expect(settings).not.toHaveProperty("evalTemplates");
+    expect(settings.evaluations).toBe(evaluationsBefore);
+
+    const written = JSON.parse((callsOf("write_templates")[0][1] as { json: string }).json);
+    expect(Object.keys(written)).toEqual(["todoTemplates"]);
+    expect(written.todoTemplates).toContainEqual(custom);
+    stop();
+  });
+
   it("focus reloads from the file", async () => {
-    files.templates = JSON.stringify({ evalTemplates: [], todoTemplates: [] });
+    files.templates = JSON.stringify({ todoTemplates: [] });
     const stop = initTemplatesSync();
     await vi.advanceTimersByTimeAsync(0);
     focus.get("focus")!();

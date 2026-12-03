@@ -3,7 +3,7 @@
 
 import type { AppLanguage, GettingStartedState, HintId, Settings } from "../types";
 import { isMac } from "../platform";
-import { defaultEvalDefs, buildPresetEvalTemplates } from "../evaluations/presets";
+import { defaultEvalDefs } from "../evaluations/presets";
 import { buildPresetTodoTemplates } from "../todoTemplates";
 import { translate, type TranslationKey } from "../../i18n/messages";
 import { DEFAULT_MODELS } from "../ai/providers";
@@ -98,14 +98,18 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceTypingMode: "hold",
   voiceTypingPolishStyle: "tidy",
   voiceTypingCustomInstructions: "",
+  voiceTypingAppStyles: [],
+  voiceTypingPasteLastShortcut: "",
+  voiceTypingKeepRecordings: "7d",
   // The dictation stays on the clipboard. See Settings.voiceTypingRestoreClipboard.
   voiceTypingRestoreClipboard: false,
+  // The polish sees the field's text before the caret. See Settings.voiceTypingFieldContext.
+  voiceTypingFieldContext: true,
   evaluations: defaultEvalDefs(tDefault),
-  evalTemplates: buildPresetEvalTemplates(tDefault),
   todoTemplates: buildPresetTodoTemplates(tDefault),
   // Pace + pauses are free (timing/DSP) so default on; pitch + tone (LLM cost)
   // are opt-in. See DeliveryToggles.
-  delivery: { pace: true, pitch: false, pauses: true, tone: false },
+  delivery: { pace: true, pitch: true, pauses: true, tone: false },
   // Signed-in users sync by default (prior behavior); the toggle lets a user
   // keep this device local-only. Finished meetings save to the personal root.
   syncEnabled: true,

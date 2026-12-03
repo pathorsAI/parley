@@ -33,6 +33,9 @@ extern "C" {
         attribute: *const c_void,
         value: CFTypeRef,
     ) -> i32;
+    fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, seconds: f32) -> i32;
+    fn AXValueGetType(value: CFTypeRef) -> u32;
+    fn AXValueGetValue(value: CFTypeRef, value_type: u32, out: *mut c_void) -> bool;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -47,6 +50,19 @@ extern "C" {
 /// pasteboard UTI, and it keeps the extern block to the functions.
 const AX_FOCUSED_UI_ELEMENT: &str = "AXFocusedUIElement";
 const AX_VALUE: &str = "AXValue";
+const AX_FOCUSED_APPLICATION: &str = "AXFocusedApplication";
+const AX_ROLE: &str = "AXRole";
+const AX_SUBROLE: &str = "AXSubrole";
+const AX_SELECTED_TEXT_RANGE: &str = "AXSelectedTextRange";
+/// The role (or, in web content, the subrole) of a password field.
+const AX_SECURE_TEXT_FIELD: &str = "AXSecureTextField";
+/// `kAXValueCFRangeType`: an AXValue wrapping a `CFRange`.
+const AX_VALUE_CF_RANGE_TYPE: u32 = 4;
+/// Bound on each AX query for the field context. It is read at the press, off
+/// the main thread, and never waited on longer than the caller's own budget;
+/// this only keeps a hung app from holding the reading thread for AX's
+/// default six seconds.
+const CONTEXT_MESSAGING_TIMEOUT_SECS: f32 = 0.25;
 /// Electron's documented switch for its lazily-enabled accessibility tree.
 /// Chromium ships with the tree OFF until an assistive client shows up, and
 /// "no focused element" is what that looks like from outside. Setting this on
@@ -340,5 +356,100 @@ fn poll(armed: Armed, nudged: bool) {
     });
     if nudged && watch::is_current(generation) {
         unsafe { set_manual_accessibility(target_pid, false) };
+    }
+}
+
+/// `CFRange`, as `AXValueGetValue` writes it for [`AX_VALUE_CF_RANGE_TYPE`].
+#[repr(C)]
+#[derive(Default)]
+struct CFRange {
+    location: isize,
+    length: isize,
+}
+
+/// A string attribute of `element`, or `None` when it is missing or not a string.
+unsafe fn copy_string_attribute(element: AXUIElementRef, attribute: &str) -> Option<String> {
+    let value = copy_attribute(element, attribute)?;
+    if CFGetTypeID(value) != CFStringGetTypeID() {
+        CFRelease(value);
+        return None;
+    }
+    Some(CFString::wrap_under_create_rule(value as _).to_string())
+}
+
+/// The focused element of the focused app, asked of the app itself: Chromium
+/// apps often answer this while the system-wide query comes back empty. Found
+/// through AX rather than NSWorkspace, which is AppKit and wants the main
+/// thread.
+unsafe fn copy_focused_app_focus() -> Option<OwnedElement> {
+    let system = AXUIElementCreateSystemWide();
+    if system.is_null() {
+        return None;
+    }
+    let app = copy_attribute(system, AX_FOCUSED_APPLICATION);
+    CFRelease(system);
+    let app = app?;
+    if CFGetTypeID(app) != AXUIElementGetTypeID() {
+        CFRelease(app);
+        return None;
+    }
+    let app = OwnedElement(app);
+    let focused = copy_attribute(app.0, AX_FOCUSED_UI_ELEMENT)?;
+    if CFGetTypeID(focused) != AXUIElementGetTypeID() {
+        CFRelease(focused);
+        return None;
+    }
+    Some(OwnedElement(focused))
+}
+
+/// Whether `element` is a password field. Its value is never read.
+unsafe fn is_secure(element: AXUIElementRef) -> bool {
+    [AX_ROLE, AX_SUBROLE]
+        .iter()
+        .any(|a| copy_string_attribute(element, a).as_deref() == Some(AX_SECURE_TEXT_FIELD))
+}
+
+/// Where the selection starts, in UTF-16 units; `None` when the field does
+/// not say.
+unsafe fn selection_start(element: AXUIElementRef) -> Option<usize> {
+    let value = copy_attribute(element, AX_SELECTED_TEXT_RANGE)?;
+    let mut range = CFRange::default();
+    let ok = AXValueGetType(value) == AX_VALUE_CF_RANGE_TYPE
+        && AXValueGetValue(
+            value,
+            AX_VALUE_CF_RANGE_TYPE,
+            &mut range as *mut CFRange as *mut c_void,
+        );
+    CFRelease(value);
+    if !ok {
+        return None;
+    }
+    usize::try_from(range.location).ok()
+}
+
+/// The text just before the caret in the focused field of the frontmost app,
+/// bounded by [`super::context`]. `None` without Accessibility, in a password
+/// field, or when the field exposes no readable value (an Electron app whose
+/// tree is still off answers nothing, and is not nudged for this: the press
+/// must not wait on it).
+///
+/// Blocking: call it off the main thread, because Parley's own fields are
+/// answered there.
+pub fn read_context() -> Option<String> {
+    if !crate::voice_typing::is_accessibility_trusted() {
+        return None;
+    }
+    unsafe {
+        let element = copy_focused_element().or_else(|| copy_focused_app_focus())?;
+        AXUIElementSetMessagingTimeout(element.0, CONTEXT_MESSAGING_TIMEOUT_SECS);
+        if is_secure(element.0) {
+            return None;
+        }
+        let value = copy_string_attribute(element.0, AX_VALUE)?;
+        if value.chars().count() > super::context::MAX_SOURCE_CHARS {
+            return None;
+        }
+        let caret = selection_start(element.0);
+        super::context::tail(super::context::before_caret(&value, caret))
     }
 }

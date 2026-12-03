@@ -104,10 +104,10 @@ function McpServerSection({
   const { t } = useI18n();
   return (
     <Section title={t("settings.mcp.title")} info={t("settings.mcp.description")}>
-      {/* One card: is the server up, where is it, who is talking to it.
+      {/* Server status, endpoint, and connected clients.
           The recent-activity list (same data as the titlebar chip, so MCP
           data access stays auditable) folds away until asked for. */}
-      <div className="flex max-w-xl flex-col gap-2 rounded-lg border p-3">
+      <div className="flex max-w-xl flex-col gap-2">
         <div className="flex items-center gap-2">
           <span
             aria-hidden
@@ -118,7 +118,7 @@ function McpServerSection({
           <span className="text-sm font-medium">
             {mcpInfo?.running ? t("settings.mcp.running") : t("settings.mcp.starting")}
           </span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate rounded border bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground">
             {mcpInfo?.endpoint || t("settings.mcp.endpointPending")}
           </span>
           {mcpInfo?.endpoint && (
@@ -172,7 +172,7 @@ function McpServerSection({
       {/* Connecting is a copy-and-paste job, so each way in is one row with
           one copy button; the command and JSON themselves are what the
           button copies, not something to read on this page. */}
-      <div className="flex max-w-xl flex-col divide-y rounded-lg border">
+      <div className="flex max-w-xl flex-col gap-3">
         <CopyRow
           label={t("settings.mcp.claudeCodeInstructions")}
           info={t("settings.mcp.claudeCodeHelp")}
@@ -227,10 +227,10 @@ function CloudMcpSection({ children }: Readonly<{ children: React.ReactNode }>) 
   const { t } = useI18n();
   return (
     <Section title={t("settings.mcp.cloud.title")} info={t("settings.mcp.cloud.description")}>
-      <div className="flex max-w-xl flex-col gap-2 rounded-lg border p-3">
+      <div className="flex max-w-xl flex-col gap-2">
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">{t("settings.mcp.cloud.url")}</span>
-          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">{CLOUD_MCP_URL}</span>
+          <span className="min-w-0 flex-1 truncate rounded border bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground">{CLOUD_MCP_URL}</span>
           <CopyButton
             iconOnly
             value={CLOUD_MCP_URL}
@@ -241,14 +241,14 @@ function CloudMcpSection({ children }: Readonly<{ children: React.ReactNode }>) 
         <p className="text-[11px] text-muted-foreground">{t("mcp.cloud.synced")}</p>
       </div>
 
-      <div className="flex max-w-xl flex-col divide-y rounded-lg border">
+      <div className="flex max-w-xl flex-col gap-3">
         <CopyRow
           label={t("settings.mcp.claudeCodeInstructions")}
           info={t("settings.mcp.cloud.claudeCodeHelp")}
           value={() => claudeCodeCommand(CLOUD_MCP_URL)}
           copyLabel={t("settings.mcp.copyCommand")}
         />
-        <div className="flex flex-col gap-1 px-3 py-2">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <span className="text-xs font-medium">{t("mcp.cloud.connector")}</span>
             <button
@@ -338,7 +338,7 @@ function CopyRow({
 }: Readonly<{ label: string; info: string; value: string | (() => string); copyLabel: string }>) {
   const { t } = useI18n();
   return (
-    <div className="flex items-center gap-2 px-3 py-2">
+    <div className="flex items-center gap-2">
       <span className="text-xs font-medium">{label}</span>
       {info && <InfoTip label={t("settings.info")}>{info}</InfoTip>}
       <CopyButton

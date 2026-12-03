@@ -1,6 +1,8 @@
 //! Voice typing: a lightweight push-to-talk dictation session that reuses the
 //! meeting transcription stack (microphone -> one STT provider) but with none of
-//! the meeting overhead (no diarization, no system-audio capture, no recording).
+//! the meeting overhead (no diarization, no system-audio capture). Its audio is
+//! still kept on disk (`audio`), so a dictation whose stream fails can be
+//! transcribed from the file instead of said again.
 //!
 //! It emits the same `transcript://segment` and `audio://level` events as a
 //! meeting, tagged `source: "voice-typing"`, which the floating overlay window
@@ -20,10 +22,14 @@
 //! - `paste`: typing the result into the frontmost app.
 //! - `overlay`, `hit_rects`: the floating overlay and its click-through.
 //! - `history`: the dictation history file.
+//! - `audio`: every dictation's recording, kept on disk while it is spoken.
+//! - `cue_guard`: keeping the start cue's chime out of the recording.
 //! - `clipboard`: borrowing the clipboard and giving it back.
 //! - `imp` (`platform_*.rs`): the native side, one file per platform.
 
+pub(crate) mod audio;
 mod clipboard;
+pub(crate) mod cue_guard;
 pub(crate) mod commands;
 pub(crate) mod hit_rects;
 pub(crate) mod history;

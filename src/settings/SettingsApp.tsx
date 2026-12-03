@@ -1,4 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
+import { ArrowUpRight } from "lucide-react";
+import { log } from "../lib/log";
+import { openInMainWindow } from "../lib/nav/mainWindow";
+import { isTauri } from "../lib/tauriEvents";
 import { useCommandScope, useCommandShortcut } from "../lib/commands/bind";
 import { useTabShortcuts } from "../lib/commands/tabs";
 import { useStore } from "../lib/store";
@@ -24,11 +28,9 @@ import { OrganizationsCategory } from "./categories/OrganizationsCategory";
 import { BasicCategory } from "./categories/BasicCategory";
 import { ProviderCategory } from "./categories/ProviderCategory";
 import { TranscriptionCategory } from "./categories/TranscriptionCategory";
-import { DictionaryCategory } from "./categories/DictionaryCategory";
 import { VoiceTypingCategory } from "./categories/VoiceTypingCategory";
 import { PermissionsCategory } from "./categories/PermissionsCategory";
 import { EvaluationsCategory } from "./categories/EvaluationsCategory";
-import { TodosCategory } from "./categories/TodosCategory";
 import { McpCategory } from "./categories/McpCategory";
 import { UsageCategory } from "./categories/UsageCategory";
 
@@ -59,7 +61,7 @@ export function SettingsApp() {
   // as it is shown (a search narrows it). ⌘F is the list's search box.
   useCommandScope("settings");
   useTabShortcuts(
-    navMatches.map((n) => n.id),
+    navMatches.flatMap((n) => n.kind === "panel" ? [n.id] : []),
     cat,
     setCat
   );
@@ -77,7 +79,6 @@ export function SettingsApp() {
   const { testing, toggleTest } = useMicTest(recording, settings.inputDevice, t);
   const update = useUpdateCheck(t);
   const notes = useReleaseNotes(t);
-  const [newTplName, setNewTplName] = useState("");
 
   return (
     <div className="flex h-screen bg-background text-foreground">
@@ -99,26 +100,34 @@ export function SettingsApp() {
           aria-label={t("settings.searchPlaceholder")}
           className="mb-1 h-7 w-full rounded-md border bg-background px-2 text-xs outline-none focus:ring-1 focus:ring-ring"
         />
-        {navMatches.map((n) => (
-          <button
-            key={n.id}
-            type="button"
-            onClick={() => setCat(n.id)}
-            className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${
-              cat === n.id ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"
-            }`}
-          >
-            {t(n.labelKey)}
-            {n.id === "organizations" && pendingInvites > 0 && (
-              <span
-                className="min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
-                aria-label={t("settings.org.pendingBadge", { count: pendingInvites })}
-              >
-                {pendingInvites}
-              </span>
-            )}
-          </button>
-        ))}
+        {navMatches.map((n) => {
+          const panelClassName = cat === n.id
+            ? "bg-primary/10 text-primary"
+            : "text-muted-foreground hover:bg-muted hover:text-foreground";
+          const navItemClassName = n.kind === "link"
+            ? "text-muted-foreground underline-offset-4 hover:bg-muted hover:text-foreground hover:underline"
+            : panelClassName;
+
+          return (
+            <button
+              key={n.id}
+              type="button"
+              onClick={n.kind === "link" ? openContextLibrary : () => setCat(n.id)}
+              className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${navItemClassName}`}
+            >
+              {t(n.labelKey)}
+              {n.kind === "link" && <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />}
+              {n.id === "organizations" && pendingInvites > 0 && (
+                <span
+                  className="min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
+                  aria-label={t("settings.org.pendingBadge", { count: pendingInvites })}
+                >
+                  {pendingInvites}
+                </span>
+              )}
+            </button>
+          );
+        })}
         {navMatches.length === 0 && (
           <p className="px-2.5 py-2 text-xs text-muted-foreground">{t("settings.searchEmpty")}</p>
         )}
@@ -152,7 +161,7 @@ export function SettingsApp() {
           />
         )}
         {cat === "provider" && (
-          <ProviderCategory settings={settings} patch={patch} listing={listing} cloudEmail={cloudEmail} />
+          <ProviderCategory settings={settings} patch={patch} listing={listing} />
         )}
         {cat === "transcription" && (
           <TranscriptionCategory
@@ -166,18 +175,9 @@ export function SettingsApp() {
             onToggleTest={toggleTest}
           />
         )}
-        {cat === "dictionary" && <DictionaryCategory />}
         {cat === "voiceTyping" && <VoiceTypingCategory />}
         {cat === "permissions" && <PermissionsCategory />}
-        {cat === "evaluations" && (
-          <EvaluationsCategory
-            settings={settings}
-            patch={patch}
-            newTplName={newTplName}
-            setNewTplName={setNewTplName}
-          />
-        )}
-        {cat === "todos" && <TodosCategory settings={settings} patch={patch} />}
+        {cat === "evaluations" && <EvaluationsCategory settings={settings} patch={patch} />}
         {cat === "mcp" && (
           <McpCategory
             settings={settings}
@@ -192,4 +192,21 @@ export function SettingsApp() {
       </div>
     </div>
   );
+}
+
+async function openContextLibrary() {
+  try {
+    await openInMainWindow({ kind: "library", selection: { kind: "context" } });
+  } catch (error) {
+    log.warn("settings: open context library failed", { error: String(error) });
+    return;
+  }
+
+  if (!isTauri()) return;
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().close();
+  } catch (error) {
+    log.warn("settings: close window after opening context library failed", { error: String(error) });
+  }
 }

@@ -19,6 +19,10 @@ export const CORRECTION_CANDIDATE_EVENT = "voicetyping://correction-candidate";
 export interface SuggestPayload {
   from: string;
   to: string;
+  /** Already added: the user made this correction a second time, so it was
+   *  learned without asking. The overlay shows the confirmation (with undo)
+   *  instead of the question. */
+  learned?: boolean;
 }
 
 export interface SuggestStatePayload {

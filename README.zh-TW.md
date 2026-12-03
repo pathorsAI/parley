@@ -46,7 +46,7 @@
 claude mcp add --transport http parley http://127.0.0.1:3011/mcp
 ```
 
-58 個工具，本機或雲端連接器都能用。[設定教學](https://parley.tw/guides/connect-claude-chatgpt/)
+54 個工具，本機或雲端連接器都能用。[設定教學](https://parley.tw/guides/connect-claude-chatgpt/)
 
 ## 本機或雲端
 

@@ -51,7 +51,7 @@ Hold <kbd>Option</kbd>+<kbd>Space</kbd> (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Spa
 claude mcp add --transport http parley http://127.0.0.1:3011/mcp
 ```
 
-58 tools, local or as a cloud connector. [Setup guide](https://parley.tw/guides/connect-claude-chatgpt/) · [Tool list](src-tauri/src/mcp/snapshots/tools_list.json)
+54 tools, local or as a cloud connector. [Setup guide](https://parley.tw/guides/connect-claude-chatgpt/) · [Tool list](src-tauri/src/mcp/snapshots/tools_list.json)
 
 ## Local or cloud
 

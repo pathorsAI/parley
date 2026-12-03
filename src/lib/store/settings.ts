@@ -2,9 +2,11 @@
 // and the Settings-window broadcast every edit made there goes out through.
 
 import type { Evaluation, Settings } from "../types";
-import { buildPresetEvalTemplates, evalsFromDefs } from "../evaluations/presets";
+import { evalsFromDefs } from "../evaluations/presets";
 import { reconcileTemplates } from "../templates";
 import { buildPresetTodoTemplates } from "../todoTemplates";
+import { normalizeLaneSelections } from "../ai/laneSelection";
+import { CLOUD_ENABLED } from "../flags";
 import { log } from "../log";
 import { DEFAULT_SETTINGS, tFor } from "./defaults";
 import { relabelBuiltinEvals } from "./persistence";
@@ -19,21 +21,20 @@ export interface SettingsSlice {
   updateSettings: (patch: Partial<Settings>) => void;
   /** Replace settings wholesale — used to sync from the settings window. Never
    *  broadcasts, so a received update can't echo back. */
-  applySettings: (settings: Settings) => void;
+  applySettings: (settings: Settings, signedIn?: boolean) => void;
 }
 
 /**
- * Re-resolve all built-in template content (eval templates, to-do templates, and
- * the labels of any active built-in evaluations) into `settings.language`,
- * keeping the user's own custom templates. Called whenever the language changes
- * so built-in content follows the UI language. Custom templates and custom
- * evaluations (ids not in the built-in set) are left untouched.
+ * Re-resolve all built-in content (to-do templates and the labels of any active
+ * built-in evaluations) into `settings.language`, keeping the user's own custom
+ * templates. Called whenever the language changes so built-in content follows
+ * the UI language. Custom templates and custom evaluations (ids not in the
+ * built-in set) are left untouched.
  */
 function relocalizeBuiltins(settings: Settings): Settings {
   const t = tFor(settings.language);
   return {
     ...settings,
-    evalTemplates: reconcileTemplates(buildPresetEvalTemplates(t), settings.evalTemplates),
     todoTemplates: reconcileTemplates(buildPresetTodoTemplates(t), settings.todoTemplates),
     evaluations: relabelBuiltinEvals(settings.evaluations, settings.language),
   };
@@ -76,6 +77,12 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get) => ({
   updateSettings: (patch) => {
     set((state) => {
       let settings = { ...state.settings, ...patch };
+      if (patch.llmProviders || patch.models) {
+        settings = normalizeLaneSelections(settings, DEFAULT_SETTINGS.llmProviders, {
+          cloudEnabled: CLOUD_ENABLED,
+          signedIn: !!state.cloudAuth,
+        });
+      }
       // When the UI language changes, re-resolve built-in templates so they
       // follow the new language (this is the onboarding language-switch path).
       if (patch.language && patch.language !== state.settings.language) {
@@ -89,12 +96,15 @@ export const createSettingsSlice: SliceCreator<SettingsSlice> = (set, get) => ({
     broadcast(get().settings);
   },
 
-  applySettings: (settings) =>
+  applySettings: (settings, signedIn) =>
     set((state) => ({
       // Trust the incoming settings: the broadcasting window already re-resolves
       // built-in templates whenever its language changes, so they arrive in the
       // right language (and any user edits are preserved).
-      settings,
+      settings: normalizeLaneSelections(settings, DEFAULT_SETTINGS.llmProviders, {
+        cloudEnabled: CLOUD_ENABLED,
+        signedIn: signedIn ?? !!state.cloudAuth,
+      }),
       evaluations: evalsFromDefs(settings.evaluations, state.evaluations),
     })),
 });

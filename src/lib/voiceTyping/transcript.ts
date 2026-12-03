@@ -1,4 +1,5 @@
 import { softenPausePeriods } from "./punctuation";
+import { applySpokenPunctuation } from "./spokenPunctuation";
 
 /** A `transcript://segment` payload as the host and the overlay see it. */
 export interface Segment {
@@ -18,11 +19,22 @@ export interface Segment {
  *  `cancelled` is an Esc: the overlay offers Undo (see cancel.ts). */
 export type SessionEvent =
   | { phase: "start"; session: number }
-  | { phase: "done"; message?: string; text?: string; regionBlocked?: boolean }
+  /** `fromRecording`: the live stream broke and the text was transcribed
+   *  from the dictation's recording instead. */
+  | { phase: "done"; message?: string; text?: string; fromRecording?: boolean; regionBlocked?: boolean }
   /** `undoMs` is how long the host leaves the Undo on offer for THIS
    *  dictation (undoWindowMs); absent means the floor, CANCEL_UNDO_MS. */
   | { phase: "cancelled"; message?: string; undoMs?: number }
-  | { phase: "stop" | "polishing" | "error" | "limit"; message?: string };
+  | { phase: "stop" | "polishing" | "error" | "limit"; message?: string }
+  /** `offline`: the stream died while the mic is still open; the dictation is
+   *  still being recorded and is transcribed from the file once it ends.
+   *  `retranscribing`: that file is being transcribed now. */
+  | { phase: "offline" | "retranscribing"; message?: string }
+  /** "Paste last dictation" typed `text` again (pasteLast.ts); `message` is
+   *  its DoneMessage. Not a dictation: the overlay just confirms it. */
+  | { phase: "pasted"; text: string; message: string }
+  /** The hosted per-dictation cap ends this dictation in `capInMs`. */
+  | { phase: "capSoon"; capInMs: number; message?: string };
 
 /** One dictation's text as `report()` renders it: what the overlay shows while
  *  it runs and what the host delivers once it settles — the two windows fold
@@ -126,7 +138,9 @@ export class SessionTranscript {
     // meetings and replay, which keep the STT's punctuation as it came. The
     // host and the overlay both report through here, so what the overlay shows
     // and what the host copies, polishes, pastes and saves stay the same text.
-    const joined = (finals + interim).trim();
+    // Spoken punctuation first ("逗號" → "，", spokenPunctuation.ts): its marks
+    // are real clause breaks, which the softening must see as such.
+    const joined = applySpokenPunctuation((finals + interim).trim());
     return { text: softenPausePeriods(joined), session, sttText: joined };
   }
 }
