@@ -13,6 +13,7 @@ final class GapBackfillSharedCasesTests: XCTestCase {
 
     private struct LiveLine: Decodable {
         var id: String
+        var text: String?
         var startMs: UInt64
         var endMs: UInt64
         var isFinal: Bool?
@@ -57,16 +58,40 @@ final class GapBackfillSharedCasesTests: XCTestCase {
         var added: Int
     }
 
+    private struct SilenceCase: Decodable {
+        var name: String
+        var totalMs: UInt64
+        var live: [LiveLine]
+        var ranges: [[UInt64]]
+        /// Per range, run-length encoded `[dBFS, frames]` pairs.
+        var levels: [[[Double]]]
+        var thresholdDbfs: Double?
+        var refined: [[UInt64]]
+    }
+
     private struct Constants: Decodable {
         var gapMinMs: UInt64
         var gapPadMs: UInt64
         var gapJoinMs: UInt64
+        var mergeTimeCover: Double
+        var mergeNovelMinTokens: Int
+        var mergeNovelMinRatio: Double
+        var mergeTextWindowMs: UInt64
+        var energyFrameMs: UInt64
+        var silenceMinMs: UInt64
+        var energyFloorDbfs: Double
+        var noiseFloorPercentile: Int
+        var speechMarginDb: Double
+        var speechThresholdMinDbfs: Double
+        var speechThresholdMaxDbfs: Double
+        var speechEdgeMinMs: UInt64
     }
 
     private struct Cases: Decodable {
         var constants: Constants
         var plans: [PlanCase]
         var merges: [MergeCase]
+        var silences: [SilenceCase]
     }
 
     private func loadCases() throws -> Cases {
@@ -82,7 +107,7 @@ final class GapBackfillSharedCasesTests: XCTestCase {
 
     private func live(_ l: LiveLine) -> TranscriptSegment {
         TranscriptSegment(
-            id: l.id, source: "mix", speaker: 1, text: l.id, isFinal: l.isFinal ?? true,
+            id: l.id, source: "mix", speaker: 1, text: l.text ?? l.id, isFinal: l.isFinal ?? true,
             startMs: l.startMs, endMs: l.endMs)
     }
 
@@ -91,6 +116,18 @@ final class GapBackfillSharedCasesTests: XCTestCase {
         XCTAssertEqual(GapBackfill.gapMinMs, c.gapMinMs)
         XCTAssertEqual(GapBackfill.gapPadMs, c.gapPadMs)
         XCTAssertEqual(GapBackfill.gapJoinMs, c.gapJoinMs)
+        XCTAssertEqual(GapBackfill.mergeTimeCover, c.mergeTimeCover)
+        XCTAssertEqual(GapBackfill.mergeNovelMinTokens, c.mergeNovelMinTokens)
+        XCTAssertEqual(GapBackfill.mergeNovelMinRatio, c.mergeNovelMinRatio)
+        XCTAssertEqual(GapBackfill.mergeTextWindowMs, c.mergeTextWindowMs)
+        XCTAssertEqual(GapBackfill.energyFrameMs, c.energyFrameMs)
+        XCTAssertEqual(GapBackfill.silenceMinMs, c.silenceMinMs)
+        XCTAssertEqual(GapBackfill.energyFloorDbfs, c.energyFloorDbfs)
+        XCTAssertEqual(GapBackfill.noiseFloorPercentile, c.noiseFloorPercentile)
+        XCTAssertEqual(GapBackfill.speechMarginDb, c.speechMarginDb)
+        XCTAssertEqual(GapBackfill.speechThresholdMinDbfs, c.speechThresholdMinDbfs)
+        XCTAssertEqual(GapBackfill.speechThresholdMaxDbfs, c.speechThresholdMaxDbfs)
+        XCTAssertEqual(GapBackfill.speechEdgeMinMs, c.speechEdgeMinMs)
     }
 
     func testPlans() throws {
@@ -132,6 +169,22 @@ final class GapBackfillSharedCasesTests: XCTestCase {
             for l in liveSegments {
                 XCTAssertTrue(merged.segments.contains(l), "\(c.name): live \(l.id) changed")
             }
+        }
+    }
+
+    func testSilenceIsLeftOut() throws {
+        let cases = try loadCases().silences
+        XCTAssertFalse(cases.isEmpty)
+        for c in cases {
+            let report = TranscriptCoverage.report(segments: c.live.map(live), totalMs: c.totalMs)
+            let plan = GapBackfill.plan(report)
+            XCTAssertEqual(plan.map { [$0.startMs, $0.endMs] }, c.ranges, c.name)
+            let levels = c.levels.map { runs in
+                runs.flatMap { [Double](repeating: $0[0], count: Int($0[1])) }
+            }
+            XCTAssertEqual(GapBackfill.speechThresholdDbfs(levels), c.thresholdDbfs, c.name)
+            let refined = GapBackfill.refine(report, plan: plan, levels: levels)
+            XCTAssertEqual(refined.map { [$0.startMs, $0.endMs] }, c.refined, c.name)
         }
     }
 }

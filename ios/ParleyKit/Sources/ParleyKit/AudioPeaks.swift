@@ -94,28 +94,7 @@ public struct AudioPeaks: Sendable {
     ) throws -> Overview {
         guard buckets > 0 else { throw AudioPeaksError.unreadable("buckets must be positive") }
 
-        var ref: ExtAudioFileRef?
-        let opened = ExtAudioFileOpenURL(url as CFURL, &ref)
-        guard opened == noErr, let file = ref else {
-            throw AudioPeaksError.unreadable("ExtAudioFileOpenURL failed (\(opened))")
-        }
-        defer { ExtAudioFileDispose(file) }
-
-        // Mono float at the recording rate: the converter does the Opus decode,
-        // the 48 kHz → 16 kHz resample and the downmix, so everything below is
-        // plain arithmetic over one channel.
-        var client = AudioStreamBasicDescription(
-            mSampleRate: Float64(OggOpusEncoder.sampleRate),
-            mFormatID: kAudioFormatLinearPCM,
-            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-            mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4,
-            mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
-        let configured = ExtAudioFileSetProperty(
-            file, kExtAudioFileProperty_ClientDataFormat,
-            UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &client)
-        guard configured == noErr else {
-            throw AudioPeaksError.unreadable("client format rejected (\(configured))")
-        }
+        let reader = try MonoFloatReader(url: url)
 
         var scratch = [Float](repeating: 0, count: readSamples)
         /// RMS per 20 ms, in order. Reduced to `buckets` once the length is known.
@@ -129,21 +108,10 @@ public struct AudioPeaks: Sendable {
 
         while true {
             if isCancelled?() == true { throw AudioPeaksError.cancelled }
-            var count = UInt32(readSamples)
-            let status = scratch.withUnsafeMutableBytes { raw -> OSStatus in
-                var list = AudioBufferList(
-                    mNumberBuffers: 1,
-                    mBuffers: AudioBuffer(
-                        mNumberChannels: 1, mDataByteSize: UInt32(raw.count),
-                        mData: raw.baseAddress))
-                return ExtAudioFileRead(file, &count, &list)
-            }
-            guard status == noErr else {
-                throw AudioPeaksError.unreadable("ExtAudioFileRead failed (\(status))")
-            }
+            let count = try reader.read(into: &scratch)
             if count == 0 { break }
 
-            for index in 0..<Int(count) {
+            for index in 0..<count {
                 let sample = Double(scratch[index])
                 windowSum += sample * sample
                 windowCount += 1
@@ -153,7 +121,7 @@ public struct AudioPeaks: Sendable {
                     windowCount = 0
                 }
             }
-            totalFrames += Int(count)
+            totalFrames += count
 
             if let expectedSeconds, expectedSeconds > 0, let onProgress {
                 let fraction = min(
@@ -255,6 +223,56 @@ public struct AudioPeaks: Sendable {
             peaks.append(value)
         }
         return Overview(peaks: peaks, seconds: seconds)
+    }
+}
+
+/// `ExtAudioFile` reading any file AudioToolbox can open (the app's Ogg/Opus
+/// included) as mono float at the recording rate: the converter does the Opus
+/// decode, the 48 kHz → 16 kHz resample and the downmix, so callers do plain
+/// arithmetic over one channel. Shared by `AudioPeaks` and `AudioLevels`.
+final class MonoFloatReader {
+    private let file: ExtAudioFileRef
+
+    init(url: URL) throws {
+        var ref: ExtAudioFileRef?
+        let opened = ExtAudioFileOpenURL(url as CFURL, &ref)
+        guard opened == noErr, let file = ref else {
+            throw AudioPeaksError.unreadable("ExtAudioFileOpenURL failed (\(opened))")
+        }
+        var client = AudioStreamBasicDescription(
+            mSampleRate: Float64(OggOpusEncoder.sampleRate),
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4,
+            mChannelsPerFrame: 1, mBitsPerChannel: 32, mReserved: 0)
+        let configured = ExtAudioFileSetProperty(
+            file, kExtAudioFileProperty_ClientDataFormat,
+            UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &client)
+        guard configured == noErr else {
+            ExtAudioFileDispose(file)
+            throw AudioPeaksError.unreadable("client format rejected (\(configured))")
+        }
+        self.file = file
+    }
+
+    deinit { ExtAudioFileDispose(file) }
+
+    /// Fill `buffer` from the current position; how many samples came back,
+    /// 0 at the end of the file.
+    func read(into buffer: inout [Float]) throws -> Int {
+        var count = UInt32(buffer.count)
+        let status = buffer.withUnsafeMutableBytes { raw -> OSStatus in
+            var list = AudioBufferList(
+                mNumberBuffers: 1,
+                mBuffers: AudioBuffer(
+                    mNumberChannels: 1, mDataByteSize: UInt32(raw.count),
+                    mData: raw.baseAddress))
+            return ExtAudioFileRead(file, &count, &list)
+        }
+        guard status == noErr else {
+            throw AudioPeaksError.unreadable("ExtAudioFileRead failed (\(status))")
+        }
+        return Int(count)
     }
 }
 

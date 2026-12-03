@@ -1563,16 +1563,20 @@ final class MeetingUploader {
         // request for a fresh transcript, so it stays whole-file below.
         if request.manualRetries == 0 {
             let totalMs = UInt64(max(0, request.pending.durationMs))
-            let plan = GapBackfill.plan(
-                TranscriptCoverage.report(segments: request.pending.segments, totalMs: totalMs))
+            let report = TranscriptCoverage.report(
+                segments: request.pending.segments, totalMs: totalMs)
+            let planned = GapBackfill.plan(report)
+            // A plan that is the whole recording (no live transcript at all, a
+            // crash-adopted Ogg) has nothing to merge with: whole-file path,
+            // silence and all.
+            let wholeFile = GapBackfill.isWholeFile(planned, totalMs: totalMs)
+            let plan = wholeFile ? planned : withoutSilence(planned, report: report, id: id)
             if plan.isEmpty {
-                // Every hole is a pause between utterances: nothing to send.
+                // Every hole is a pause between utterances, or silence: nothing to send.
                 finishBackfill(id: id)
                 return
             }
-            // A plan that is the whole recording (no live transcript at all, a
-            // crash-adopted Ogg) has nothing to merge with: whole-file path.
-            if !GapBackfill.isWholeFile(plan, totalMs: totalMs) {
+            if !wholeFile {
                 if let slice = OggOpusSlicer.slice(audio, ranges: plan) {
                     try await runGapBackfill(request, slice: slice, totalMs: totalMs, cloud: cloud)
                     return
@@ -1711,6 +1715,31 @@ final class MeetingUploader {
     }
 
     private static func gapJobKey(for id: String) -> String { "\(id)#gaps" }
+
+    /// `plan` with the silence in its gaps left out (`GapBackfill.refine`),
+    /// measured from the queued Ogg: long silences are never sent to STT. A
+    /// file whose levels cannot be read is sent as planned — correctness over
+    /// savings.
+    private static func withoutSilence(
+        _ plan: [GapBackfill.Span], report: TranscriptCoverage.Report, id: String
+    ) -> [GapBackfill.Span] {
+        guard !plan.isEmpty else { return plan }
+        do {
+            let levels = try AudioLevels.frameLevels(url: backfillAudioURL(for: id), ranges: plan)
+            let refined = GapBackfill.refine(report, plan: plan, levels: levels)
+            let plannedMs = plan.reduce(0) { $0 + $1.durationMs }
+            let sendMs = refined.reduce(0) { $0 + $1.durationMs }
+            AppLog.sync.info(
+                "backfill \(id, privacy: .public) silence left out: \(plannedMs) ms planned, \(sendMs) ms to send"
+            )
+            return refined
+        } catch {
+            AppLog.sync.error(
+                "backfill \(id, privacy: .public) gap levels unreadable (\(error.localizedDescription, privacy: .public)); sending the gaps whole"
+            )
+            return plan
+        }
+    }
 
     /// The summary that goes up beside a re-pushed meta on the automatic path,
     /// derived from that meta rather than from the queued request.

@@ -21,11 +21,16 @@ public enum GapBackfill {
     /// The ranges to transcribe, ordered and non-overlapping. Empty means there
     /// is nothing worth sending.
     public static func plan(_ report: TranscriptCoverage.Report) -> [Span] {
-        let total = report.totalMs
+        padAndJoin(report.gaps.filter { $0.durationMs >= gapMinMs }, totalMs: report.totalMs)
+    }
+
+    /// `spans` (ordered) widened by `gapPadMs`, clamped to the recording, and
+    /// joined when closer than `gapJoinMs`.
+    static func padAndJoin(_ spans: [Span], totalMs: UInt64) -> [Span] {
         var planned: [Span] = []
-        for gap in report.gaps where gap.durationMs >= gapMinMs {
-            let start = gap.startMs > gapPadMs ? gap.startMs - gapPadMs : 0
-            let end = min(total, gap.endMs + gapPadMs)
+        for span in spans {
+            let start = span.startMs > gapPadMs ? span.startMs - gapPadMs : 0
+            let end = min(totalMs, span.endMs + gapPadMs)
             guard end > start else { continue }
             if let last = planned.last, start < last.endMs + gapJoinMs {
                 planned[planned.count - 1].endMs = max(last.endMs, end)
@@ -85,27 +90,16 @@ public enum GapBackfill {
     /// speak for added, sorted by start. `added` is how many survived; zero
     /// means the backfill changed nothing and nothing should be pushed.
     ///
-    /// A mapped segment at least half covered by live speech is dropped: that
-    /// is the padding around a hole, which the live transcript already has.
-    /// Live segments are kept exactly as they are.
+    /// A mapped segment that only repeats live speech — the padding around a
+    /// hole re-hears the edges of live lines — is dropped (`isRepeat`). Live
+    /// segments are kept exactly as they are.
     public static func merge(
-        live: [TranscriptSegment], mapped: [TranscriptSegment]
+        live: [TranscriptSegment], mapped: [TranscriptSegment], rule: MergeRule = .standard
     ) -> (segments: [TranscriptSegment], added: Int) {
+        let counted = live.filter { $0.isFinal && !$0.id.hasSuffix("-tail") }
         let covered = TranscriptCoverage.merge(
-            live
-                .filter { $0.isFinal && !$0.id.hasSuffix("-tail") }
-                .map { Span(startMs: $0.startMs, endMs: $0.endMs) })
-
-        let kept = mapped.filter { segment in
-            let duration = segment.endMs - segment.startMs
-            guard duration > 0 else { return false }
-            let overlap = covered.reduce(UInt64(0)) { sum, span in
-                let start = max(span.startMs, segment.startMs)
-                let end = min(span.endMs, segment.endMs)
-                return end > start ? sum + (end - start) : sum
-            }
-            return overlap * 2 < duration
-        }
+            counted.map { Span(startMs: $0.startMs, endMs: $0.endMs) })
+        let kept = mapped.filter { !isRepeat($0, live: counted, covered: covered, rule: rule) }
 
         // Stable: equal starts keep live before mapped, and their own order.
         let merged = (live + kept).enumerated()
