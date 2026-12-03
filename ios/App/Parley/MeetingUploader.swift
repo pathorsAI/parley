@@ -1701,8 +1701,12 @@ final class MeetingUploader {
         try await cloud.pushRecording(id: id, summary: summary, meta: meta)
         finishBackfill(id: id)
 
+        // As on the whole-file path: what the user named or filed on the live
+        // screen is not proposed over.
         if !request.pending.defaultSave.isOrg {
-            FilingPass.shared.start(id: id, cloud: cloud)
+            FilingPass.shared.start(
+                id: id, cloud: cloud,
+                named: request.pending.namedByUser, filed: request.pending.filedByUser)
         }
     }
 
