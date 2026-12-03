@@ -1,4 +1,5 @@
 import { Loader2, LogIn, LogOut } from "lucide-react";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Button } from "@/components/ui/button";
 import { SwapContent } from "../../components/SwapContent";
 import { log } from "../../lib/log";
@@ -42,33 +43,31 @@ export function AccountCategory({
       />
       <SetupModeField settings={settings} patch={patch} signedIn={!!cloudAuth} />
       {cloudAuth && (
-        <Field label={t("settings.account.sync.title")}>
-          <div className="flex max-w-md flex-col gap-2 rounded-lg border p-3">
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-3.5 accent-primary"
-                checked={settings.syncEnabled}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  const p: Partial<Settings> = { syncEnabled: on };
-                  // An org default needs sync; turning sync off would leave the
-                  // picker showing "Personal" while the stored value stays org
-                  // (and silently reactivates on re-enable). Normalize it now.
-                  if (!on && settings.defaultSaveLocation.scope === "org") {
-                    p.defaultSaveLocation = { scope: "personal", folderId: null };
-                  }
-                  patch(p);
-                }}
-              />
-              {t("settings.account.sync.title")}
-            </label>
-            <p className="text-[11px] text-muted-foreground">{t("settings.account.sync.desc")}</p>
-          </div>
-        </Field>
+        <div className="flex items-center gap-1.5">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-3.5 accent-primary"
+              checked={settings.syncEnabled}
+              onChange={(e) => {
+                const on = e.target.checked;
+                const p: Partial<Settings> = { syncEnabled: on };
+                // An org default needs sync; turning sync off would leave the
+                // picker showing "Personal" while the stored value stays org
+                // (and silently reactivates on re-enable). Normalize it now.
+                if (!on && settings.defaultSaveLocation.scope === "org") {
+                  p.defaultSaveLocation = { scope: "personal", folderId: null };
+                }
+                patch(p);
+              }}
+            />
+            {t("settings.account.sync.title")}
+          </label>
+          <InfoTip label={t("settings.info")}>{t("settings.account.sync.desc")}</InfoTip>
+        </div>
       )}
       {cloudAuth && (
-        <Field label={t("settings.account.defaultSave.title")}>
+        <Field label={t("settings.account.defaultSave.title")} info={t("settings.account.defaultSave.desc")}>
           <div className="flex max-w-md flex-col gap-2">
             {/* Personal here means "don't share": the auto-share default
                 only ever adds an org copy, so Personal has no folders. */}
@@ -96,7 +95,6 @@ export function AccountCategory({
                 })
               }
             />
-            <p className="text-[11px] text-muted-foreground">{t("settings.account.defaultSave.desc")}</p>
             {!settings.syncEnabled && (
               <p className="text-[11px] text-warning-foreground">{t("settings.account.defaultSave.syncOffHint")}</p>
             )}
@@ -108,7 +106,7 @@ export function AccountCategory({
   );
 }
 
-/** Account sign-in field: the signed-in profile card, or the Google sign-in form. */
+/** Account sign-in field: the signed-in profile, or the Google sign-in form. */
 function AccountSignInField({
   cloudAuth,
   signingIn,
@@ -124,7 +122,7 @@ function AccountSignInField({
   return (
     <Field label={t("settings.account.signIn")}>
       {cloudAuth ? (
-        <div className="flex max-w-sm items-center gap-3 rounded-lg border p-2.5">
+        <div className="flex max-w-sm items-center gap-3">
           {cloudAuth.user.image ? (
             <img src={cloudAuth.user.image} alt="" className="size-9 shrink-0 rounded-full" />
           ) : (
@@ -184,10 +182,11 @@ function AccountSignInField({
               </button>
             )}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            {signingIn && t("settings.account.finishInBrowser")}
-            {!signingIn && (isTauri() ? t("settings.account.signedOutHelp") : t("settings.account.desktopOnly"))}
-          </p>
+          {(signingIn || !isTauri()) && (
+            <p className="text-[11px] text-muted-foreground">
+              {t(signingIn ? "settings.account.finishInBrowser" : "settings.account.desktopOnly")}
+            </p>
+          )}
         </div>
       )}
     </Field>
@@ -219,7 +218,7 @@ function SetupModeField({
     patch(next === "cloud" ? cloudRoutePatch() : localRoutePatch(settings));
   };
   return (
-    <Field label={t("settings.account.setup.title")}>
+    <Field label={t("settings.account.setup.title")} info={t("settings.account.setup.desc")}>
       <div className="flex max-w-md flex-col gap-1.5">
         <div
           role="radiogroup"
@@ -244,7 +243,6 @@ function SetupModeField({
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-muted-foreground">{t("settings.account.setup.desc")}</p>
         {!signedIn && <p className="text-[11px] text-muted-foreground">{t("settings.account.setup.signInFirst")}</p>}
       </div>
     </Field>

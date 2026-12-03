@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Textarea } from "@/components/ui/textarea";
 import * as ipc from "../lib/ipc/commands";
+import { Field } from "./fields";
 import { AppStyleRules } from "./AppStyleRules";
 import { hostedChatRefused } from "../lib/ai/hostedAuth";
 import { cloudToken } from "../lib/cloud/client";
@@ -128,38 +129,32 @@ function PasteLastShortcut({
   if (recording) label = t("settings.voiceTyping.pasteLast.recording");
   else if (value) label = shortcutCaps(value, t);
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-          {t("settings.voiceTyping.pasteLast")}
-          <InfoTip label={t("settings.info")}>{t("settings.voiceTyping.pasteLast.hint")}</InfoTip>
-        </span>
-        <div className="flex shrink-0 items-center gap-1">
+    <Field label={t("settings.voiceTyping.pasteLast")} info={t("settings.voiceTyping.pasteLast.hint")}>
+      <div className="flex flex-wrap items-center gap-1">
+        <Button
+          variant={recording ? "secondary" : "outline"}
+          size="sm"
+          className="h-7 px-2.5 text-[11px]"
+          onClick={() => {
+            setHint(null);
+            setRecording((r) => !r);
+          }}
+        >
+          {label}
+        </Button>
+        {value && !recording && (
           <Button
-            variant={recording ? "secondary" : "outline"}
+            variant="ghost"
             size="sm"
-            className="h-7 px-2.5 text-[11px]"
-            onClick={() => {
-              setHint(null);
-              setRecording((r) => !r);
-            }}
+            className="h-7 px-2 text-[11px] text-muted-foreground"
+            onClick={() => onChange("")}
           >
-            {label}
+            {t("settings.voiceTyping.pasteLast.clear")}
           </Button>
-          {value && !recording && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-[11px] text-muted-foreground"
-              onClick={() => onChange("")}
-            >
-              {t("settings.voiceTyping.pasteLast.clear")}
-            </Button>
-          )}
-        </div>
+        )}
       </div>
       {hint && <p className="text-[11px] text-warning-foreground">{t(hint)}</p>}
-    </div>
+    </Field>
   );
 }
 
@@ -295,11 +290,11 @@ function CustomInstructionsField() {
     }
   };
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor="voice-typing-instructions" className="flex items-center gap-1.5 text-sm font-medium">
-        {t("settings.voiceTyping.customInstructions")}
-        <InfoTip label={t("settings.info")}>{t("settings.voiceTyping.customInstructions.hint")}</InfoTip>
-      </label>
+    <Field
+      label={t("settings.voiceTyping.customInstructions")}
+      htmlFor="voice-typing-instructions"
+      info={t("settings.voiceTyping.customInstructions.hint")}
+    >
       <Textarea
         id="voice-typing-instructions"
         value={instructionsDraft}
@@ -315,7 +310,7 @@ function CustomInstructionsField() {
           max: MAX_CUSTOM_INSTRUCTIONS_CHARS,
         })}
       </p>
-    </div>
+    </Field>
   );
 }
 
@@ -556,56 +551,40 @@ export const VoiceTypingSettings = () => {
 
   return (
     <div className="flex max-w-md flex-col gap-6">
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-3">
-          <span className="flex flex-col gap-0.5">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              {t("settings.voiceTyping.pushToTalk")}
-              <InfoTip label={t("settings.info")}>
-                {`${t("settings.voiceTyping.hint")}\n${t("settings.voiceTyping.cancelHint", {
-                  seconds: CANCEL_UNDO_MS / 1000,
-                })}`}
-              </InfoTip>
-            </span>
-          </span>
-          <Button
-            variant={settings.voiceTypingEnabled ? "outline" : "default"}
-            size="sm"
-            className="h-7 shrink-0 px-2 text-[11px]"
-            onClick={() => setVoiceTypingEnabled(!settings.voiceTypingEnabled)}
-          >
-            {settings.voiceTypingEnabled
-              ? t("settings.voiceTyping.disable")
-              : t("settings.voiceTyping.enable")}
-          </Button>
-        </div>
-      </div>
+      <Field
+        label={t("settings.voiceTyping.pushToTalk")}
+        info={`${t("settings.voiceTyping.hint")}\n${t("settings.voiceTyping.cancelHint", {
+          seconds: CANCEL_UNDO_MS / 1000,
+        })}`}
+      >
+        <Button
+          variant={settings.voiceTypingEnabled ? "outline" : "default"}
+          size="sm"
+          className="h-7 w-fit px-2 text-[11px]"
+          onClick={() => setVoiceTypingEnabled(!settings.voiceTypingEnabled)}
+        >
+          {t(settings.voiceTypingEnabled ? "settings.voiceTyping.disable" : "settings.voiceTyping.enable")}
+        </Button>
+      </Field>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between gap-3">
-          <span className="flex flex-col gap-0.5">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              {t("settings.voiceTyping.polish")}
-              <InfoTip label={t("settings.info")}>
-                {POLISH_STYLE_OPTIONS.map((o) => `${t(o.label)}${sep}${t(o.hint)}`).join("\n")}
-              </InfoTip>
-            </span>
-          </span>
-          <div className="flex shrink-0 gap-1.5" role="radiogroup">
-            {POLISH_STYLE_OPTIONS.map((o) => (
-              <Button
-                key={o.style}
-                role="radio"
-                aria-checked={polishStyle === o.style}
-                variant={polishStyle === o.style ? "secondary" : "outline"}
-                size="sm"
-                className="h-7 px-2.5 text-[11px]"
-                onClick={() => setVoiceTypingPolishStyle(o.style)}
-              >
-                {t(o.label)}
-              </Button>
-            ))}
-          </div>
+      <Field
+        label={t("settings.voiceTyping.polish")}
+        info={POLISH_STYLE_OPTIONS.map((o) => `${t(o.label)}${sep}${t(o.hint)}`).join("\n")}
+      >
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t("settings.voiceTyping.polish")}>
+          {POLISH_STYLE_OPTIONS.map((o) => (
+            <Button
+              key={o.style}
+              role="radio"
+              aria-checked={polishStyle === o.style}
+              variant={polishStyle === o.style ? "secondary" : "outline"}
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={() => setVoiceTypingPolishStyle(o.style)}
+            >
+              {t(o.label)}
+            </Button>
+          ))}
         </div>
         {polishStyle !== "off" && !polishHasProvider && (
           <p className="text-[11px] text-warning-foreground">
@@ -624,17 +603,20 @@ export const VoiceTypingSettings = () => {
           globalStyle={polishStyle}
           onChange={(voiceTypingAppStyles) => updateSettings({ voiceTypingAppStyles })}
         />
-      </div>
+      </Field>
 
       {polishStyle !== "off" && <CustomInstructionsField />}
 
       {polishStyle !== "off" && (
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-            {t("settings.voiceTyping.fieldContext")}
-            <InfoTip label={t("settings.info")}>{t("settings.voiceTyping.fieldContext.hint")}</InfoTip>
-          </span>
-          <div className="flex shrink-0 gap-1.5" role="radiogroup">
+        <Field
+          label={t("settings.voiceTyping.fieldContext")}
+          info={t("settings.voiceTyping.fieldContext.hint")}
+        >
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="radiogroup"
+            aria-label={t("settings.voiceTyping.fieldContext")}
+          >
             {([true, false] as const).map((on) => (
               <Button
                 key={String(on)}
@@ -649,32 +631,30 @@ export const VoiceTypingSettings = () => {
               </Button>
             ))}
           </div>
-        </div>
+        </Field>
       )}
 
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-muted-foreground">
-            {t("settings.voiceTyping.keepRecordings")}
-          </span>
-          <div className="flex shrink-0 gap-1.5" role="radiogroup">
-            {(["7d", "24h", "off"] as const).map((k) => (
-              <Button
-                key={k}
-                role="radio"
-                aria-checked={(settings.voiceTypingKeepRecordings ?? "7d") === k}
-                variant={(settings.voiceTypingKeepRecordings ?? "7d") === k ? "secondary" : "outline"}
-                size="sm"
-                className="h-7 px-2.5 text-[11px]"
-                onClick={() => updateSettings({ voiceTypingKeepRecordings: k })}
-              >
-                {t(`settings.voiceTyping.keepRecordings.${k}`)}
-              </Button>
-            ))}
-          </div>
+      <Field label={t("settings.voiceTyping.keepRecordings")} info={t("settings.voiceTyping.keepRecordings.hint")}>
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="radiogroup"
+          aria-label={t("settings.voiceTyping.keepRecordings")}
+        >
+          {(["7d", "24h", "off"] as const).map((k) => (
+            <Button
+              key={k}
+              role="radio"
+              aria-checked={(settings.voiceTypingKeepRecordings ?? "7d") === k}
+              variant={(settings.voiceTypingKeepRecordings ?? "7d") === k ? "secondary" : "outline"}
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={() => updateSettings({ voiceTypingKeepRecordings: k })}
+            >
+              {t(`settings.voiceTyping.keepRecordings.${k}`)}
+            </Button>
+          ))}
         </div>
-        <p className="text-[11px] text-muted-foreground">{t("settings.voiceTyping.keepRecordings.hint")}</p>
-      </div>
+      </Field>
 
       <PasteLastShortcut
         value={settings.voiceTypingPasteLastShortcut ?? ""}
@@ -682,63 +662,46 @@ export const VoiceTypingSettings = () => {
         onChange={(voiceTypingPasteLastShortcut) => updateSettings({ voiceTypingPasteLastShortcut })}
       />
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-            {t("settings.voiceTyping.mode")}
-            <InfoTip label={t("settings.info")}>
-              {`${t("settings.voiceTyping.mode.hold")}${sep}${t("settings.voiceTyping.mode.holdHint")}\n${t("settings.voiceTyping.mode.toggle")}${sep}${t("settings.voiceTyping.mode.toggleHint")}`}
-            </InfoTip>
-          </span>
-          <div className="flex shrink-0 gap-1.5">
-            {(["hold", "toggle"] as const).map((m) => (
-              <Button
-                key={m}
-                variant={mode === m ? "secondary" : "outline"}
-                size="sm"
-                className="h-7 px-2.5 text-[11px]"
-                onClick={() => setVoiceTypingMode(m)}
-              >
-                {t(
-                  m === "hold"
-                    ? "settings.voiceTyping.mode.hold"
-                    : "settings.voiceTyping.mode.toggle",
-                )}
-              </Button>
-            ))}
-          </div>
+      <Field
+        label={t("settings.voiceTyping.mode")}
+        info={`${t("settings.voiceTyping.mode.hold")}${sep}${t("settings.voiceTyping.mode.holdHint")}\n${t("settings.voiceTyping.mode.toggle")}${sep}${t("settings.voiceTyping.mode.toggleHint")}`}
+      >
+        <div className="flex flex-wrap gap-1.5">
+          {(["hold", "toggle"] as const).map((m) => (
+            <Button
+              key={m}
+              aria-pressed={mode === m}
+              variant={mode === m ? "secondary" : "outline"}
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={() => setVoiceTypingMode(m)}
+            >
+              {t(m === "hold" ? "settings.voiceTyping.mode.hold" : "settings.voiceTyping.mode.toggle")}
+            </Button>
+          ))}
         </div>
-      </div>
+      </Field>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-            {t("settings.voiceTyping.clipboard")}
-            <InfoTip label={t("settings.info")}>
-              {`${t("settings.voiceTyping.clipboard.keep")}${sep}${t("settings.voiceTyping.clipboard.keepHint")}\n${t("settings.voiceTyping.clipboard.restore")}${sep}${t("settings.voiceTyping.clipboard.restoreHint")}`}
-            </InfoTip>
-          </span>
-          <div className="flex shrink-0 gap-1.5" role="radiogroup">
-            {([false, true] as const).map((restore) => (
-              <Button
-                key={String(restore)}
-                role="radio"
-                aria-checked={restoreClipboard === restore}
-                variant={restoreClipboard === restore ? "secondary" : "outline"}
-                size="sm"
-                className="h-7 px-2.5 text-[11px]"
-                onClick={() => updateSettings({ voiceTypingRestoreClipboard: restore })}
-              >
-                {t(
-                  restore
-                    ? "settings.voiceTyping.clipboard.restore"
-                    : "settings.voiceTyping.clipboard.keep",
-                )}
-              </Button>
-            ))}
-          </div>
+      <Field
+        label={t("settings.voiceTyping.clipboard")}
+        info={`${t("settings.voiceTyping.clipboard.keep")}${sep}${t("settings.voiceTyping.clipboard.keepHint")}\n${t("settings.voiceTyping.clipboard.restore")}${sep}${t("settings.voiceTyping.clipboard.restoreHint")}`}
+      >
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t("settings.voiceTyping.clipboard")}>
+          {([false, true] as const).map((restore) => (
+            <Button
+              key={String(restore)}
+              role="radio"
+              aria-checked={restoreClipboard === restore}
+              variant={restoreClipboard === restore ? "secondary" : "outline"}
+              size="sm"
+              className="h-7 px-2.5 text-[11px]"
+              onClick={() => updateSettings({ voiceTypingRestoreClipboard: restore })}
+            >
+              {t(restore ? "settings.voiceTyping.clipboard.restore" : "settings.voiceTyping.clipboard.keep")}
+            </Button>
+          ))}
         </div>
-      </div>
+      </Field>
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">

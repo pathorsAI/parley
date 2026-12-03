@@ -77,7 +77,7 @@ function UsageMetric({
   const axisNumber = new Intl.NumberFormat(language, { notation: "compact", maximumFractionDigits: 1 });
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-lg border bg-muted/20 p-4">
+    <div className="flex min-w-0 flex-col gap-2">
       <h4 className="text-xs font-medium text-muted-foreground">{label}</h4>
       <p className="text-2xl font-semibold tabular-nums">
         {total.toLocaleString(language, { maximumFractionDigits: metric === "minutes" ? 2 : 0 })}
@@ -200,7 +200,7 @@ function HostedQuotaMeter() {
   const fmtCredits = (n: number) => n.toFixed(n >= 10 ? 0 : 1);
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-4">
+    <div className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between">
         <h3 className="text-xs font-semibold tracking-tight">{t("settings.usage.quota.title")}</h3>
         <span className="text-[11px] text-muted-foreground tabular-nums">

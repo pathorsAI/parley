@@ -598,9 +598,6 @@ export function DeliveryPanel({
 }: Readonly<{ mode: "live" | "replay"; variant?: "compact" | "full" }>) {
   const { t } = useI18n();
   const toneOn = useStore((s) => s.settings.delivery.tone);
-  const paceOn = useStore((s) => s.settings.delivery.pace);
-  const pitchOn = useStore((s) => s.settings.delivery.pitch);
-  const pausesOn = useStore((s) => s.settings.delivery.pauses);
   const filledPauseCount = useStore((s) => s.filledPauseCount);
   const assessment = useStore((s) => s.deliveryAssessment);
   const status = useStore((s) => s.deliveryStatus);
@@ -613,7 +610,8 @@ export function DeliveryPanel({
   const voiceSelf = useStore((s) => s.voiceSelfKey);
   const self = resolveSelf(segments, selfSpeaker, micActivity, voiceSelf);
 
-  const toggles: DeliveryToggles = { tone: toneOn, pace: paceOn, pitch: pitchOn, pauses: pausesOn };
+  // Match the always-on mic-derived signals in useDeliveryCoach.
+  const toggles: DeliveryToggles = { tone: toneOn, pace: true, pitch: true, pauses: true };
   const full = variant === "full" && mode === "replay";
   const replayTrim = useStore((s) => s.replayTrim);
   // Trimmed-away speech is left out, matching what the delivery pass reads.

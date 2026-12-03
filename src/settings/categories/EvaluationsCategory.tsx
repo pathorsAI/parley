@@ -12,9 +12,6 @@ export function EvaluationsCategory({ settings, patch }: Readonly<SettingsPanelP
   const { t } = useI18n();
   return (
     <Section title={t("settings.evaluations.title")}>
-      <p className="text-[11px] text-muted-foreground">
-        {t("settings.evaluations.activeHelp")}
-      </p>
       <div className="flex flex-col gap-4">
         {settings.evaluations.map((ev) => (
           <EvalEditor

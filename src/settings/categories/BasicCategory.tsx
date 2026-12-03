@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Download, Loader2, Monitor, Moon, ScrollText, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,46 +49,49 @@ export function BasicCategory({
   }
 >) {
   const { t } = useI18n();
+  const fieldId = useId();
   return (
     <Section title={t("settings.basic.title")}>
-      <Field label={t("settings.basic.name")}>
+      <Field label={t("settings.basic.name")} htmlFor={`${fieldId}-name`}>
         <Input
+          id={`${fieldId}-name`}
           className="max-w-sm"
           placeholder={t("settings.basic.namePlaceholder")}
           value={settings.userName}
           onChange={(e) => patch({ userName: e.target.value })}
         />
       </Field>
-      <Field label={t("settings.basic.role")}>
+      <Field label={t("settings.basic.role")} htmlFor={`${fieldId}-role`}>
         <Input
+          id={`${fieldId}-role`}
           className="max-w-sm"
           placeholder={t("settings.basic.rolePlaceholder")}
           value={settings.userRole}
           onChange={(e) => patch({ userRole: e.target.value })}
         />
       </Field>
-      <Field label={t("settings.basic.company")}>
+      <Field label={t("settings.basic.company")} htmlFor={`${fieldId}-company`} info={t("settings.basic.profileHelp")}>
         <Input
+          id={`${fieldId}-company`}
           className="max-w-sm"
           placeholder={t("settings.basic.companyPlaceholder")}
           value={settings.userCompany}
           onChange={(e) => patch({ userCompany: e.target.value })}
         />
-        <p className="max-w-sm text-[11px] text-muted-foreground">{t("settings.basic.profileHelp")}</p>
       </Field>
-      <Field label={t("settings.basic.background")}>
+      <Field label={t("settings.basic.background")} htmlFor={`${fieldId}-background`} info={t("settings.basic.backgroundHelp")}>
         <Textarea
+          id={`${fieldId}-background`}
           className="max-w-sm max-h-64 overflow-y-auto resize-none"
           rows={4}
           placeholder={t("settings.basic.backgroundPlaceholder")}
           value={settings.userBackground}
           onChange={(e) => patch({ userBackground: e.target.value })}
         />
-        <p className="max-w-sm text-[11px] text-muted-foreground">{t("settings.basic.backgroundHelp")}</p>
       </Field>
-      <Field label={t("settings.basic.language")}>
+      <Field label={t("settings.basic.language")} htmlFor={`${fieldId}-language`}>
         <Select value={settings.language} onValueChange={(v) => patch({ language: v as AppLanguage })}>
-          <SelectTrigger className="w-full max-w-sm">
+          <SelectTrigger id={`${fieldId}-language`} className="w-full max-w-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -161,14 +165,14 @@ export function BasicCategory({
           </Button>
         </div>
       </Field>
-      <Field label={t("settings.update.title")}>
+      <Field label={t("settings.update.title")} info={t("settings.update.help")}>
         {appVersion && (
           <p className="flex items-center gap-2 text-sm">
             {t("settings.update.current", { version: appVersion })}
             <EditionBadge />
           </p>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -191,7 +195,6 @@ export function BasicCategory({
           </Button>
           {updateMsg && <span className="text-[11px] text-muted-foreground">{updateMsg}</span>}
         </div>
-        <p className="max-w-sm text-[11px] text-muted-foreground">{t("settings.update.help")}</p>
       </Field>
     </Section>
   );

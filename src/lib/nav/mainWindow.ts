@@ -5,7 +5,7 @@ import type { Location } from "./location";
 
 /**
  * The other direction of SETTINGS_NAVIGATE_EVENT (settingsSync): a secondary
- * window asking the MAIN window to go somewhere — Settings › 詞庫's 前往語境庫.
+ * window asking the MAIN window to go somewhere — the Context link in Settings.
  * The payload is a {@link Location}, so the main window replays it through
  * navigateTo exactly as ⌘K or back/forward would (and refuses the same way
  * during a meeting). Its listener is listenForMainNavigate in ./navigate.ts,
