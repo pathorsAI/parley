@@ -635,6 +635,7 @@
     <string name="study_failure_network">no connection</string>
     <string name="study_failure_quota">Parley AI credits used up — wait for the reset</string>
     <string name="study_failure_signed_out">your session expired — sign in again</string>
+    <string name="study_failure_region_blocked">the AI model may be blocked in your country or region — we\'ve reported it to the Parley team</string>
     <string name="study_failure_server">the server returned an error</string>
     <string name="study_failure_unreadable">the answer could not be read</string>
     <string name="delivery_pace">Pace</string>
@@ -684,6 +685,7 @@
     <string name="ime_status_finishing">Tidying up what you said…</string>
     <string name="ime_time_elapsed">%1$d:%2$02d</string>
     <string name="ime_countdown">Stops in %1$d s</string>
+    <string name="ai_error_region_blocked">This AI model may be blocked in your country or region. We\'ve reported this to the Parley team and are working on a fix.</string>
     <string name="ime_notice_limit_reached">Single dictation limit reached (%1$d min)</string>
 
     <!-- Voice typing: the standing hint under the key -->

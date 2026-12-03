@@ -88,6 +88,8 @@ class ChatGateTest {
     fun `client errors and transport failures are not retried`() {
         assertNull(policy.delayBeforeRetry(HttpFailure(400), 0))
         assertNull(policy.delayBeforeRetry(HttpFailure(402), 0))
+        assertNull(policy.delayBeforeRetry(HttpFailure(451), 0))
+        assertNull(policy.delayBeforeRetry(HttpFailure(502, errorCode = ChatRetryPolicy.REGION_BLOCKED), 0))
         assertNull(policy.delayBeforeRetry(HttpFailure(504), 0))
         assertNull(policy.delayBeforeRetry(IOException("reset"), 0))
     }

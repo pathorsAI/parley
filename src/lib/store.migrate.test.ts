@@ -138,6 +138,7 @@ describe("setupMode backfill", () => {
 // change behind their back: off stays off, on becomes exactly what "on" did.
 describe("voice typing polish style migration", () => {
   it("maps the old switch: off → off, on → tidy", () => {
+    expect(migrateVoiceTypingPolishStyle({ voiceTypingPolishStyle: "faithful" })).toBe("faithful");
     expect(migrateVoiceTypingPolishStyle({ voiceTypingPolish: false })).toBe("off");
     expect(migrateVoiceTypingPolishStyle({ voiceTypingPolish: true })).toBe("tidy");
   });

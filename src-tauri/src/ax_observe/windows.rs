@@ -18,7 +18,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
-    IUIAutomationValuePattern, UIA_TextPatternId, UIA_ValuePatternId,
+    IUIAutomationValuePattern, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+    TextUnit_Character, UIA_TextPatternId, UIA_ValuePatternId,
 };
 
 use super::watch::{self, Tick, Watch, MAX_VALUE_CHARS};
@@ -265,4 +266,59 @@ pub fn observe(app: AppHandle, inserted_text: String) -> bool {
         return false;
     }
     true
+}
+
+/// The text just before the caret, through `TextPattern`: the selection's
+/// start, widened backwards by [`super::context::BEFORE_CHARS`] characters, so
+/// only that stretch crosses from the target process.
+fn text_before_caret(element: &IUIAutomationElement) -> Option<String> {
+    let limit = super::context::BEFORE_CHARS as i32;
+    // SAFETY: live interfaces on this apartment's thread; any failure (no
+    // TextPattern, no selection, a stale range) answers with an error.
+    unsafe {
+        let pattern: IUIAutomationTextPattern =
+            element.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+        let selection = pattern.GetSelection().ok()?;
+        if selection.Length().ok()? < 1 {
+            return None;
+        }
+        let caret = selection.GetElement(0).ok()?;
+        let before = caret.Clone().ok()?;
+        before
+            .MoveEndpointByRange(TextPatternRangeEndpoint_End, &caret, TextPatternRangeEndpoint_Start)
+            .ok()?;
+        before
+            .MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -limit)
+            .ok()?;
+        before.GetText(limit).ok().map(|t| t.to_string())
+    }
+}
+
+/// The context read, on the calling thread (see [`read_context`]).
+fn read_context_here() -> Option<String> {
+    let _apartment = Apartment::enter().ok()?;
+    let uia = Uia::new().ok()?;
+    let element = uia.focused()?;
+    // SAFETY: live interface; a stale element answers with an error, which
+    // counts as a password field — nothing is read.
+    let secure = unsafe { element.CurrentIsPassword() }.map_or(true, |b| b.as_bool());
+    if secure {
+        return None;
+    }
+    // No caret from ValuePattern: a paste with no known position lands at
+    // the end, so the end is what it continues.
+    let before = text_before_caret(&element).or_else(|| read_text(&element))?;
+    super::context::tail(&before)
+}
+
+/// The text just before the caret in the focused field, bounded by
+/// [`super::context`]. `None` in a password field, when UI Automation is
+/// unavailable, or when the field exposes no text.
+///
+/// Blocking, and UIA must stay off the main thread: run it on a worker.
+pub fn read_context() -> Option<String> {
+    if UIA_UNAVAILABLE.load(Ordering::SeqCst) {
+        return None;
+    }
+    read_context_here()
 }

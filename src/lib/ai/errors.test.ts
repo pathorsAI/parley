@@ -6,7 +6,7 @@ vi.mock("../log", () => ({
 }));
 
 import { log } from "../log";
-import { logAiError, stripUrlCredentials } from "./errors";
+import { logAiError, redactSecrets, stripUrlCredentials } from "./errors";
 
 /** The fields of the one WARN line `logAiError` wrote. */
 function warned(): Record<string, unknown> {
@@ -133,8 +133,8 @@ describe("logAiError", () => {
 });
 
 describe("httpStatusOf / isCapacityFailure", () => {
-  const apiError = (statusCode: number) =>
-    new APICallError({ message: "x", url: "u", requestBodyValues: {}, statusCode });
+  const apiError = (statusCode: number, responseBody?: string) =>
+    new APICallError({ message: "x", url: "u", requestBodyValues: {}, statusCode, responseBody });
 
   it("reads the status through a RetryError and a cause chain", async () => {
     const { httpStatusOf } = await import("./errors");
@@ -149,6 +149,7 @@ describe("httpStatusOf / isCapacityFailure", () => {
     expect(isCapacityFailure(apiError(429))).toBe(true);
     expect(isCapacityFailure(apiError(502))).toBe(true);
     expect(isCapacityFailure(apiError(400))).toBe(false);
+    expect(isCapacityFailure(apiError(451))).toBe(false);
     expect(isCapacityFailure(new Error("no status"))).toBe(false);
   });
 
@@ -156,5 +157,57 @@ describe("httpStatusOf / isCapacityFailure", () => {
     const { hostedLlmErrorCode } = await import("./errors");
     expect(hostedLlmErrorCode(apiError(429), "parley")).toBe("busy");
     expect(hostedLlmErrorCode(apiError(429), "groq")).toBeNull();
+  });
+
+  it("recognizes a hosted region block by status or error code through SDK wrappers", async () => {
+    const { hostedLlmErrorCode } = await import("./errors");
+    for (const error of [apiError(451), apiError(403, '{"error":"region_blocked"}')]) {
+      const wrapped = Object.assign(new Error("wrapper"), { cause: error });
+      expect(hostedLlmErrorCode(wrapped, "parley")).toBe("region");
+      expect(hostedLlmErrorCode(wrapped, "groq")).toBeNull();
+    }
+    expect(hostedLlmErrorCode(apiError(403, '{"message":"region_blocked"}'), "parley")).toBeNull();
+  });
+});
+
+describe("auth refusals in the log", () => {
+  it("logs the JSON code and message, redacted", () => {
+    logAiError(
+      "voice-typing.polish",
+      {},
+      apiCallError(401, { code: "UNAUTHORIZED", message: "token Bearer abc.def.ghi rejected" }),
+    );
+    const f = warned();
+    expect(f.code).toBe("UNAUTHORIZED");
+    expect(f.serverMessage).toBe("token Bearer [redacted] rejected");
+  });
+
+  it("never logs a raw non-JSON body", () => {
+    const err = new APICallError({
+      message: "HTTP 401",
+      url: "https://cloud.example.test/v1/chat/completions",
+      requestBodyValues: {},
+      statusCode: 401,
+      responseBody: "<html>Authorization: Bearer sk-live-SECRETSECRET</html>",
+    });
+    logAiError("voice-typing.polish", {}, err);
+    expect(warned().serverMessage).toBeUndefined();
+    expect(everythingLogged()).not.toContain("SECRET");
+  });
+});
+
+describe("redactSecrets", () => {
+  it("removes bearer tokens, API keys, JWTs and long key-like runs", () => {
+    expect(redactSecrets("Bearer abc123")).toBe("Bearer [redacted]");
+    expect(redactSecrets("key sk-proj-abcdefghij12")).toBe("key [redacted]");
+    expect(redactSecrets("prly_Ab3dE6fGhIjK")).toBe("[redacted]");
+    expect(redactSecrets("jwt eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl")).toBe("jwt [redacted]");
+    expect(redactSecrets("x".repeat(40))).toBe("[redacted]");
+  });
+
+  it("leaves an ordinary message alone", () => {
+    expect(redactSecrets("Invalid session, please sign in again")).toBe(
+      "Invalid session, please sign in again",
+    );
   });
 });

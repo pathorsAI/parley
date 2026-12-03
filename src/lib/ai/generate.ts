@@ -2,7 +2,7 @@ import { generateObject, NoObjectGeneratedError, streamObject, type LanguageMode
 import { z } from "zod";
 import { getModel, getProviderOptions, sdkRetryOptions } from "./provider";
 import { isReasoningModel, PROVIDER_BY_ID } from "./providers";
-import { isCapacityFailure, logAiError } from "./errors";
+import { hostedLlmErrorCode, isCapacityFailure, logAiError } from "./errors";
 import { log } from "../log";
 import {
   createDeadline,
@@ -226,9 +226,11 @@ async function generateObjectWithFallback<OBJECT>(
     // Out of time or cancelled: nothing to salvage, and no time for a retry.
     if (abortSignal.aborted) throw err;
     const info = PROVIDER_BY_ID[provider];
-    // Rate limited / server down: another response format cannot help.
     const canFallback =
-      info.kind === "openai-compatible" && (info.supportsStructuredOutputs ?? false) && !isCapacityFailure(err);
+      info.kind === "openai-compatible" &&
+      (info.supportsStructuredOutputs ?? false) &&
+      !isCapacityFailure(err) &&
+      hostedLlmErrorCode(err, provider) !== "region";
     logAiError(canFallback ? "ai.generateObject json_schema (retrying json_object)" : "ai.generateObject", tag, err);
     const salvaged = salvageOrNull(err, schema, tag, "");
     if (salvaged) return salvaged;
@@ -334,10 +336,8 @@ export async function streamObjectResilient<OBJECT>(opts: {
     const why = deadline.reason();
     // Cancelled by the caller: no fallback, no error log — the run is dropped.
     if (why === "parent") throw err;
-    // Rate limited / server down: a non-streamed retry is the same request
-    // again. Surface it — the stage reads "error" and can be regenerated.
-    if (isCapacityFailure(err)) {
-      logAiError("ai.streamObject (capacity failure; no fallback)", tag, err);
+    if (isCapacityFailure(err) || hostedLlmErrorCode(err, provider) === "region") {
+      logAiError("ai.streamObject (no fallback)", tag, err);
       throw err;
     }
     const timedOut = why === "hard" || why === "stall";

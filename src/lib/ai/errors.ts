@@ -64,22 +64,28 @@ function formatUnknown(value: unknown): string {
  * the generic {@link describeAiError} string. Walks the SDK's `cause` chain
  * because the real status usually sits on a nested APICallError.
  */
-export function hostedLlmErrorCode(err: unknown, provider: string): "credits" | "auth" | "busy" | null {
+export function hostedLlmErrorCode(err: unknown, provider: string): "credits" | "auth" | "busy" | "region" | null {
   if (provider !== "parley") return null;
-  if (httpStatusOf(err) === 429) return "busy";
+  let code: "credits" | "auth" | "busy" | null = httpStatusOf(err) === 429 ? "busy" : null;
   const seen = new Set<unknown>();
   let cur: unknown = err;
   let depth = 0;
   while (cur && typeof cur === "object" && !seen.has(cur) && depth < 5) {
     seen.add(cur);
     const e = cur as Record<string, unknown>;
-    const status = typeof e.statusCode === "number" ? e.statusCode : undefined;
-    const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
-    if (status === 402 || msg.includes("402")) return "credits";
-    if (status === 401 || msg.includes("401") || msg.includes("unauthorized")) return "auth";
-    cur = e.cause;
+    const status = e.statusCode;
+    if (status === 451 || parseJson(e.responseBody)?.error === "region_blocked") return "region";
+    if (!code) code = creditsOrAuthCode(status, e);
+    cur = RetryError.isInstance(cur) ? cur.lastError : e.cause;
     depth++;
   }
+  return code;
+}
+
+function creditsOrAuthCode(status: unknown, e: Record<string, unknown>): "credits" | "auth" | null {
+  const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
+  if (status === 402 || msg.includes("402")) return "credits";
+  if (status === 401 || msg.includes("401") || msg.includes("unauthorized")) return "auth";
   return null;
 }
 
@@ -134,6 +140,20 @@ export function isTimeoutError(err: unknown): boolean {
   return false;
 }
 
+/**
+ * `s` with anything that looks like a credential replaced by `[redacted]`:
+ * a bearer token, an API key (`sk-…`, `prly_…`, `gsk_…`, …), a JWT, or a long
+ * unbroken run of key-like characters. For text from a server that is about
+ * to be logged. Exported for tests.
+ */
+export function redactSecrets(s: string): string {
+  return s
+    .replace(/\bBearer\s+[A-Z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "[redacted]")
+    .replace(/\b(?:sk|pk|rk|gsk|prly|xox[abp])[-_][A-Z0-9_-]{8,}/gi, "[redacted]")
+    .replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]");
+}
+
 function parseJson(s: unknown): Record<string, unknown> | undefined {
   if (typeof s !== "string") return undefined;
   try {
@@ -152,6 +172,56 @@ function parseJson(s: unknown): Record<string, unknown> | undefined {
  * its whole budget on hidden reasoning (Groq → `json_validate_failed`,
  * `failed_generation: ""`).
  */
+function fillApiCallMeta(out: Record<string, unknown>, inner: unknown): void {
+  if (!APICallError.isInstance(inner)) return;
+  out.status = inner.statusCode;
+  out.retryable = inner.isRetryable;
+  const body = parseJson(inner.responseBody);
+  const perr = body?.error as Record<string, unknown> | undefined;
+  if (perr?.code) out.code = perr.code;
+  // An auth refusal says why in its own body — an OpenAI-shaped
+  // `{ error: { code, message } }` or better-auth's top-level `{ code,
+  // message }`. That is the server's wording, never the user's text, and
+  // without it a 401 is undiagnosable from the field log.
+  // Only fields of a JSON body: a raw body (a proxy's HTML page, a body
+  // echoing request headers) is never written to the log, and token-like
+  // strings are redacted from what is.
+  if (inner.statusCode === 401 || inner.statusCode === 403) {
+    const code = perr?.code ?? body?.code;
+    if (typeof code === "string" && !out.code) out.code = redactSecrets(code).slice(0, 64);
+    const message =
+      (typeof perr?.message === "string" && perr.message) ||
+      (typeof body?.message === "string" && body.message) ||
+      "";
+    if (message) out.serverMessage = redactSecrets(message).slice(0, 200);
+  }
+  if (typeof perr?.failed_generation === "string") out.failedGenLen = perr.failed_generation.length;
+}
+
+function fillGeneratedMeta(out: Record<string, unknown>, inner: unknown): void {
+  if (!NoObjectGeneratedError.isInstance(inner)) return;
+  out.finishReason = inner.finishReason;
+  out.inputTokens = inner.usage?.inputTokens;
+  out.outputTokens = inner.usage?.outputTokens;
+  if (typeof inner.text === "string") out.textLen = inner.text.length;
+}
+
+function fillTransportMeta(out: Record<string, unknown>, inner: unknown): void {
+  // A transport failure carries no status, and its name alone says nothing:
+  // `error=TypeError` is WebKit's "Load failed" (a refused CORS preflight, no
+  // network), Chromium's "Failed to fetch", or our own "sign-in required", and
+  // which one it was is the whole diagnosis. Only for errors that are NOT the
+  // SDK's own: a JSONParseError or TypeValidationError message embeds the
+  // model's output, and a RetryError's quotes the provider's reply, and none of
+  // that may reach a release log (see log.ts). Not every transport message is
+  // content-free either: Chromium refuses a URL with credentials in it and
+  // quotes the whole URL, password included, so those go before the cap does
+  // (capping first could cut the URL inside its password and hide the `@`).
+  if (!(inner instanceof Error) || AISDKError.isInstance(inner)) return;
+  const message = stripUrlCredentials(inner.message).replace(/\s+/g, " ").trim();
+  if (message) out.message = message.slice(0, 160);
+}
+
 function aiErrorMeta(err: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (!err || typeof err !== "object") return out;
@@ -168,34 +238,9 @@ function aiErrorMeta(err: unknown): Record<string, unknown> {
     out.lastError = (inner as { name?: string } | null | undefined)?.name;
   }
 
-  if (APICallError.isInstance(inner)) {
-    out.status = inner.statusCode;
-    out.retryable = inner.isRetryable;
-    const perr = parseJson(inner.responseBody)?.error as Record<string, unknown> | undefined;
-    if (perr?.code) out.code = perr.code;
-    if (typeof perr?.failed_generation === "string") out.failedGenLen = perr.failed_generation.length;
-  }
-  if (NoObjectGeneratedError.isInstance(inner)) {
-    out.finishReason = inner.finishReason;
-    out.inputTokens = inner.usage?.inputTokens;
-    out.outputTokens = inner.usage?.outputTokens;
-    if (typeof inner.text === "string") out.textLen = inner.text.length;
-  }
-
-  // A transport failure carries no status, and its name alone says nothing:
-  // `error=TypeError` is WebKit's "Load failed" (a refused CORS preflight, no
-  // network), Chromium's "Failed to fetch", or our own "sign-in required", and
-  // which one it was is the whole diagnosis. Only for errors that are NOT the
-  // SDK's own: a JSONParseError or TypeValidationError message embeds the
-  // model's output, and a RetryError's quotes the provider's reply, and none of
-  // that may reach a release log (see log.ts). Not every transport message is
-  // content-free either: Chromium refuses a URL with credentials in it and
-  // quotes the whole URL, password included, so those go before the cap does
-  // (capping first could cut the URL inside its password and hide the `@`).
-  if (inner instanceof Error && !AISDKError.isInstance(inner)) {
-    const message = stripUrlCredentials(inner.message).replace(/\s+/g, " ").trim();
-    if (message) out.message = message.slice(0, 160);
-  }
+  fillApiCallMeta(out, inner);
+  fillGeneratedMeta(out, inner);
+  fillTransportMeta(out, inner);
   return out;
 }
 

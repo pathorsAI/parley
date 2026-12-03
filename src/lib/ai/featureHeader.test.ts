@@ -179,14 +179,14 @@ describe("X-Parley-Feature on Parley Cloud", () => {
     await generateObjectResilient({
       settings: hosted,
       workload: "realtime",
-      task: aiTask("polish", { style: "concise" }, { terms: ["Parley"], customInstructions: "Formal." }),
+      task: aiTask("polish", { style: "concise", app: "none", taiwan: "no" }, { terms: ["Parley"], customInstructions: "Formal." }),
       schema: z.object({ a: z.string() }),
       system: "Reply in json.",
       prompt: "p",
     });
     expect(bodies(spy)[0].parley_task).toEqual({
-      version: 1,
-      params: { style: "concise" },
+      version: 2,
+      params: { style: "concise", app: "none", taiwan: "no" },
       slots: { terms: ["Parley"], customInstructions: "Formal." },
     });
     expect(features(spy)).toEqual(["voice_typing"]);

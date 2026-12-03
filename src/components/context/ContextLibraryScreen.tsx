@@ -216,6 +216,7 @@ function AiMemory() {
   const notCondensed = typeof state === "object" ? state : null;
   let why = "";
   if (notCondensed?.why === "needLlm") why = t("onboarding.context.memory.needLlm");
+  else if (notCondensed?.why === "regionBlocked") why = t("ai.error.regionBlocked");
   else if (notCondensed) why = t("onboarding.context.memory.failedLong", { error: notCondensed.why.failed });
 
   let emptyText = "";

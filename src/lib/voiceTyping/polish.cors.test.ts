@@ -4,8 +4,10 @@ import type { Settings } from "../types";
 // End to end through the REAL `ai` + `@ai-sdk/openai-compatible` + provider.ts +
 // ai/settings.ts, with only the network and the log file faked. Its own file because
 // polish.test.ts mocks `../ai/settings` for the whole module.
+const cloud = vi.hoisted(() => ({ token: "test-token" as string | null, refresh: vi.fn(async () => {}) }));
 vi.mock("../cloud/client", () => ({
-  cloudToken: () => "test-token",
+  cloudToken: () => cloud.token,
+  refreshSession: () => cloud.refresh(),
   CLOUD_URL: "https://cloud.example.test",
 }));
 vi.mock("../log", () => ({
@@ -17,6 +19,7 @@ import {
   POLISH_TIMEOUT_MS,
   polishTranscript,
   polishTranscriptOutcome,
+  resetHostedPolishVersion,
   resetHostedReasoningEffort,
 } from "./polish";
 
@@ -83,11 +86,111 @@ const hang: FetchImpl = (_input, init) =>
 beforeEach(() => {
   vi.clearAllMocks();
   resetHostedReasoningEffort();
+  resetHostedPolishVersion();
+  cloud.token = "test-token";
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("a hosted polish refused with 401", () => {
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    });
+    cloud.token = "test-token";
+    cloud.refresh.mockClear();
+  });
+
+  it("re-validates the session once, logs the server's reason, and stops sending", async () => {
+    const fetchSpy = webkitFetch(
+      async () =>
+        new Response(JSON.stringify({ code: "UNAUTHORIZED", message: "session not accepted" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    await expect(polishTranscriptOutcome({ raw: RAW, settings })).resolves.toEqual({
+      text: null,
+      outcome: "authRejected",
+    });
+    expect(cloud.refresh).toHaveBeenCalledOnce();
+    expect(log.warn).toHaveBeenCalledWith(
+      "voice-typing.polish: failed",
+      expect.objectContaining({ status: 401, code: "UNAUTHORIZED", serverMessage: "session not accepted" }),
+    );
+    // The next dictation does not pay for the same refusal.
+    await expect(polishTranscriptOutcome({ raw: RAW, settings })).resolves.toEqual({
+      text: null,
+      outcome: "authRejected",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(cloud.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("asks again at once after signing in with a new session", async () => {
+    const fetchSpy = webkitFetch(async () => new Response("{}", { status: 401 }));
+    await polishTranscriptOutcome({ raw: RAW, settings });
+    cloud.token = "new-token";
+    fetchSpy.mockImplementation(async () => completion(POLISHED));
+    await expect(polishTranscriptOutcome({ raw: RAW, settings })).resolves.toEqual({
+      text: POLISHED,
+      outcome: "polished",
+    });
+  });
+});
+
+describe("a Parley Cloud that has not imported polish v2", () => {
+  const notFound = () => new Response(JSON.stringify({ error: "unknown task version" }), { status: 404 });
+  const sent = (spy: ReturnType<typeof webkitFetch>, i: number) =>
+    JSON.parse(String(spy.mock.calls[i][1]?.body)).parley_task;
+
+  it("asks again as v1 and still polishes", async () => {
+    const fetchSpy = webkitFetch(async (_input, init) =>
+      JSON.parse(String(init?.body)).parley_task.version === 2 ? notFound() : completion(POLISHED),
+    );
+    const faithful = { ...settings, voiceTypingPolishStyle: "faithful" } as Settings;
+    await expect(
+      polishTranscriptOutcome({ raw: RAW, settings: faithful, appContext: "email", fieldContext: "Dear Sam," }),
+    ).resolves.toEqual({ text: POLISHED, outcome: "polished" });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(sent(fetchSpy, 0).version).toBe(2);
+    // v1 has only tidy and concise, and none of v2's context.
+    expect(sent(fetchSpy, 1)).toEqual({
+      version: 1,
+      params: { style: "tidy" },
+      slots: { terms: [], speakerTerms: [], customInstructions: "" },
+    });
+    expect(log.info).toHaveBeenCalledWith(
+      "voice-typing: polished",
+      expect.objectContaining({ taskVersion: 1, contextChars: 0 }),
+    );
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("goes straight to v1 for the rest of the run", async () => {
+    const fetchSpy = webkitFetch(async (_input, init) =>
+      JSON.parse(String(init?.body)).parley_task.version === 2 ? notFound() : completion(POLISHED),
+    );
+    await polishTranscriptOutcome({ raw: RAW, settings });
+    await polishTranscriptOutcome({ raw: RAW, settings });
+    expect(fetchSpy.mock.calls.map((_, i) => sent(fetchSpy, i).version)).toEqual([2, 1, 1]);
+  });
+
+  it("does not retry a v1 that is refused too", async () => {
+    const fetchSpy = webkitFetch(async () => notFound());
+    await expect(polishTranscriptOutcome({ raw: RAW, settings })).resolves.toEqual({
+      text: null,
+      outcome: "failed",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("polish against Parley Cloud from a WebKit webview", () => {
@@ -109,9 +212,9 @@ describe("polish against Parley Cloud from a WebKit webview", () => {
     const body = JSON.parse(String(init?.body));
     expect(body.model).toBe("parley-fast");
     expect(body.parley_task).toEqual({
-      version: 1,
-      params: { style: "tidy" },
-      slots: { terms: [], speakerTerms: [], customInstructions: "" },
+      version: 2,
+      params: { style: "tidy", app: "none", taiwan: "no" },
+      slots: { terms: [], speakerTerms: [], customInstructions: "", fieldContext: "" },
     });
     expect(log.info).toHaveBeenCalledWith("voice-typing: polished", expect.any(Object));
     expect(log.warn).not.toHaveBeenCalled();

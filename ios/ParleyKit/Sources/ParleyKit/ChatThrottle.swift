@@ -47,6 +47,7 @@ public struct ChatRetryPolicy: Sendable, Equatable {
     /// budget, not the provider's per-minute one, and no wait short enough to
     /// be worth holding a request open for will lift it.
     public func delay(after error: CloudError, retry: Int, jitter: Double) -> TimeInterval? {
+        if error.isRegionBlocked { return nil }
         if error.status == 429, error.code == Self.dailyLimitCode { return nil }
         guard let limit = retryLimit(for: error.status), retry < limit else { return nil }
         let backoff = baseDelay * pow(2, Double(retry))

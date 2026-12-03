@@ -15,6 +15,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val OBJECTION = "too expensive"
+private const val REPLY = "show ROI"
+
 /**
  * The desktop's own cases (`src/lib/meeting/liveSuggest.test.ts`,
  * `openingAgenda.test.ts`), ported from iOS `LiveSuggestTests.swift`, plus the
@@ -33,7 +36,6 @@ class LiveSuggestTest {
         lastRequestAtMs: Long? = null,
         lastTurnEndMs: Long = 0,
         lastLullEndMs: Long = 0,
-        stalledEndMs: Long = 0,
     ) = LiveSuggest.TriggerFacts(
         nowMs = nowMs,
         turns = turns ?: listOf(turn(Who.ME, "你好", 50_000), turn(Who.THEM, "我們晚上有三成電話沒人接", 58_000)),
@@ -42,7 +44,6 @@ class LiveSuggestTest {
         lastRequestAtMs = lastRequestAtMs,
         lastTurnEndMs = lastTurnEndMs,
         lastLullEndMs = lastLullEndMs,
-        stalledEndMs = stalledEndMs,
     )
 
     // ── nextTrigger ──────────────────────────────────────────────────────────
@@ -92,8 +93,7 @@ class LiveSuggestTest {
             lastRequestAtMs = 59_200,
             lastTurnEndMs = 58_000,
             lastLullEndMs = lastLullEndMs,
-            stalledEndMs = 58_000,
-        )
+        ).copy(stalledEndMs = 58_000)
         assertNull(L.nextTrigger(f(nowMs = 58_000 + L.STALLED_LULL_MS - 1)))
         assertEquals(Mode.LULL, L.nextTrigger(f(nowMs = 59_200 + L.STALLED_LULL_MS)))
         assertNull(L.nextTrigger(f(nowMs = 63_000, lastLullEndMs = 58_000)))
@@ -210,10 +210,12 @@ class LiveSuggestTest {
         val turns = (0 until 20).map { i -> turn(if (i % 2 == 1) Who.THEM else Who.ME, "line $i", i * 1000L) }
         val req = L.buildRequest(
             mode = Mode.TURN,
-            language = "zh-TW",
-            context = "c".repeat(7000),
-            agenda = listOf(AgendaEntry("a1", "預算"), AgendaEntry("a2", "時程", done = true)),
-            playbook = MeetingPlaybook(),
+            brief = LiveSuggest.RequestBrief(
+                language = "zh-TW",
+                context = "c".repeat(7000),
+                agenda = listOf(AgendaEntry("a1", "預算"), AgendaEntry("a2", "時程", done = true)),
+                playbook = MeetingPlaybook(),
+            ),
             turns = turns,
             shown = listOf(LiveSuggestCard("q:1", "question", "t", Mode.TURN, 5)),
             nowMs = 20_000,
@@ -228,7 +230,7 @@ class LiveSuggestTest {
         assertEquals("zh-TW", req.language)
         assertEquals(
             "en",
-            L.buildRequest(Mode.LULL, "en", "", emptyList(), MeetingPlaybook(), emptyList(), emptyList(), 0).language,
+            L.buildRequest(Mode.LULL, LiveSuggest.RequestBrief("en", "", emptyList(), MeetingPlaybook()), emptyList(), emptyList(), 0).language,
         )
 
         // The wire shape.
@@ -245,15 +247,12 @@ class LiveSuggestTest {
 
     @Test
     fun `a branch goes out under the wire's when`() {
-        val req = L.buildRequest(
-            Mode.TURN, "en", "", emptyList(),
-            MeetingPlaybook(branches = listOf(MeetingPlaybook.Branch("b1", "too expensive", "show ROI"))),
-            emptyList(), emptyList(), 0,
-        )
+        val playbook = MeetingPlaybook(branches = listOf(MeetingPlaybook.Branch("b1", OBJECTION, REPLY)))
+        val req = L.buildRequest(Mode.TURN, LiveSuggest.RequestBrief("en", "", emptyList(), playbook), emptyList(), emptyList(), 0)
         val pb = (L.json(req.encoded()) as JsonObject)["playbook"] as JsonObject
         val branch = (pb["branches"] as JsonArray)[0] as JsonObject
-        assertEquals("too expensive", branch["when"]!!.jsonPrimitive.content)
-        assertEquals("show ROI", branch["then"]!!.jsonPrimitive.content)
+        assertEquals(OBJECTION, branch["when"]!!.jsonPrimitive.content)
+        assertEquals(REPLY, branch["then"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -418,7 +417,7 @@ class LiveSuggestTest {
         assertEquals(listOf("Budget", "Hiring"), d1.playbook.topics.map { it.text })
         assertEquals("t1", d1.playbook.topics.first().id)
         assertTrue(d1.playbook.topics[1].id.isNotEmpty())
-        assertEquals(listOf(MeetingPlaybook.Branch("b1", "too expensive", "show ROI")), d1.playbook.branches)
+        assertEquals(listOf(MeetingPlaybook.Branch("b1", OBJECTION, REPLY)), d1.playbook.branches)
         assertFalse(d1.playbook.isEmpty)
         assertTrue(drafts[1].playbook.isEmpty)
         assertNull(drafts[1].meetingBatna)

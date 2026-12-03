@@ -271,3 +271,14 @@ describe("donePill", () => {
     }
   });
 });
+
+describe("formatCountdown", () => {
+  it("counts the last minute down in m:ss, rounding up", async () => {
+    const { formatCountdown } = await import("./overlay");
+    expect(formatCountdown(60_000)).toBe("1:00");
+    expect(formatCountdown(59_001)).toBe("1:00");
+    expect(formatCountdown(42_000)).toBe("0:42");
+    expect(formatCountdown(100)).toBe("0:01");
+    expect(formatCountdown(-5)).toBe("0:00");
+  });
+});

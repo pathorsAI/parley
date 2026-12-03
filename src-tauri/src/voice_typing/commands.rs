@@ -61,7 +61,20 @@ pub async fn start_voice_typing(
     // provider (see `TranscribeConfig::vocabulary`). Optional so a caller that
     // predates the dictionary still works — absent = no biasing.
     vocabulary: Option<Vec<String>>,
-) -> Result<(), String> {
+    // The id this dictation's recording is kept under (`audio`), chosen by the
+    // host so it can match the file to its history line. Absent = not
+    // recorded, as before.
+    audio_id: Option<String>,
+) -> Result<Started, String> {
+    // The press, as near as Rust sees it: the start cue was asked for in the
+    // same breath (cue_guard).
+    let pressed = Instant::now();
+    // The app the user is dictating into, read at the press: the overlay never
+    // activates Parley, so this is where the text will go. Lets the polish
+    // match the app's register (src/lib/voiceTyping/appContext.ts). Needs no
+    // permission on either platform. Read alongside the mic opening, never in
+    // front of it.
+    let target_app = read_target_app(&app);
     let provider = SttProvider::from_id(&provider).map_err(|e| e.to_string())?;
     let relay_endpoint = relay_url.filter(|u| !u.trim().is_empty());
     // The same checks as start_meeting: a key unless on-device, the relay for
@@ -91,8 +104,12 @@ pub async fn start_voice_typing(
         // Unreachable in practice: the host serializes press/release, so no
         // second voice-typing start can land between the stop above and this
         // begin. Kept for safety.
-        return Ok(());
+        return Ok(Started {
+            target_app: target_app.await,
+        });
     };
+    // The start cue's chime is still sounding as the mic opens: silence it.
+    let rx = super::cue_guard::guard(rx, pressed);
     // Everything said between the press and this point is lost (the capture
     // is not running yet), so it is worth knowing how long it takes: a
     // Bluetooth headset can need a second or more.
@@ -118,7 +135,9 @@ pub async fn start_voice_typing(
         // Dictation is one session, never a chain of reconnected legs.
         leg: 0,
         time_offset_ms: 0,
-        level_events: true,
+        // The level is metered at capture instead, so the waveform moves while
+        // the socket is still connecting (capture::SingleShotSink).
+        level_events: false,
     };
     // Per-session cutoff: `stop_voice_typing` flips it to end the stream
     // RELEASE_TAIL after the key is released, before the mic thread even
@@ -131,7 +150,9 @@ pub async fn start_voice_typing(
             provider,
             config,
             label: VOICE_TYPING_SOURCE,
-            recorder: None,
+            // Kept on disk from the press to the cut, whatever happens to the
+            // stream: the copy a failed stream is transcribed from (`audio`).
+            recorder: audio_id.and_then(|id| super::audio::start(&app, &id)),
             error_event: "voicetyping://error",
             error_mute: None,
             cutoff: Some(cutoff.clone()),
@@ -155,7 +176,47 @@ pub async fn start_voice_typing(
     if let Some(secs) = max_duration_secs.filter(|s| *s > 0) {
         arm_cap_watchdog(&app, state.inner().clone(), session, secs);
     }
-    Ok(())
+    Ok(Started {
+        target_app: target_app.await,
+    })
+}
+
+/// How long a start waits for the frontmost app's name. It is read while the
+/// mic opens, so this only bounds a busy main thread (macOS).
+const TARGET_APP_WAIT: Duration = Duration::from_millis(150);
+
+/// The frontmost app's id, read now, delivered when awaited. On macOS
+/// `NSWorkspace` is AppKit, so it is read on the main thread; a main thread
+/// busier than [`TARGET_APP_WAIT`] gives `None` rather than a slower start.
+fn read_target_app(app: &AppHandle) -> impl std::future::Future<Output = Option<String>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.run_on_main_thread(move || {
+            let _ = tx.send(super::imp::frontmost_bundle_id());
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        let _ = tx.send(super::imp::frontmost_bundle_id());
+    }
+    async move {
+        tokio::time::timeout(TARGET_APP_WAIT, rx)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+    }
+}
+
+/// What a started dictation tells the host.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Started {
+    /// The frontmost app at the press: a macOS bundle id, or a Windows
+    /// executable name ("outlook.exe"). `None` when it could not be read.
+    target_app: Option<String>,
 }
 
 /// The PCM a dictation session reads, with the gate of the capture it opened
