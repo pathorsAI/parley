@@ -44,9 +44,8 @@ export function TodoRow({ todo }: Readonly<{ todo: TodoItem }>) {
   );
 }
 
-/** The add-an-item input under the checklist (live rail and meeting draft);
- *  `bare` drops its divider and padding for a form field panel. */
-export function TodoAddForm({ bare = false }: Readonly<{ bare?: boolean }> = {}) {
+/** The add-an-item input under the live checklist. */
+export function TodoAddForm() {
   const { t } = useI18n();
   const addTodo = useStore((s) => s.addTodo);
   const [input, setInput] = useState("");
@@ -56,22 +55,14 @@ export function TodoAddForm({ bare = false }: Readonly<{ bare?: boolean }> = {})
     setInput("");
   }
   return (
-    <form
-      onSubmit={add}
-      className={bare ? "flex items-center gap-2" : "flex items-center gap-2 border-t p-2.5"}
-    >
+    <form onSubmit={add} className="flex items-center gap-2 border-t p-2.5">
       <Input
         value={input}
         onChange={(e) => setInput(e.target.value)}
         placeholder={t("todos.addPlaceholder")}
-        className={bare ? "h-8 rounded-[8px] border-[#dadee5] text-sm dark:border-input" : "h-8 text-sm"}
+        className="h-8 text-sm"
       />
-      <Button
-        type="submit"
-        size="icon"
-        className={bare ? "size-8 shrink-0 rounded-[8px]" : "size-8 shrink-0"}
-        disabled={!input.trim()}
-      >
+      <Button type="submit" size="icon" className="size-8 shrink-0" disabled={!input.trim()}>
         <Plus className="size-4" />
       </Button>
     </form>
