@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, Loader2, Mic, Sparkles, X } from "lucide-react";
+import { AudioLines, Check, Loader2, Mic, Sparkles, WifiOff, X } from "lucide-react";
 import { preloadZhConverter } from "../lib/zhConvert";
 import { normalizeTranscriptText } from "../lib/textNormalize";
 import { useI18n } from "../i18n";
@@ -10,7 +10,7 @@ import { log } from "../lib/log";
 import { isTauri } from "../lib/platform";
 import { sameHitRects, toHitRects, type HitRect } from "../lib/voiceTyping/hitRegions";
 import { SessionTranscript } from "../lib/voiceTyping/transcript";
-import { donePill } from "../lib/voiceTyping/overlay";
+import { donePill, formatCountdown, REGION_NOTICE_EXTRA_MS } from "../lib/voiceTyping/overlay";
 import {
   CANCEL_ACTION_EVENT,
   CANCEL_UNDO_MS,
@@ -62,7 +62,7 @@ const FADE_MS = 450;
  *  its own phase rather than reusing `finalizing` because it is the only part
  *  of the pipeline the user waits a noticeable beat for, and a spinner that
  *  does not say why reads as a hang. */
-type Phase = "listening" | "finalizing" | "polishing" | "cancelled" | "done";
+type Phase = "listening" | "finalizing" | "polishing" | "retranscribing" | "cancelled" | "done";
 
 /** Report a bubble button back to the host, which owns every decision. */
 function suggestAct(action: SuggestActionPayload["action"]): void {
@@ -123,6 +123,34 @@ function instantWaveform(level: number): number[] {
   });
 }
 
+function bubbleText(
+  error: string | null,
+  showRegionNotice: boolean,
+  text: string,
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  // The host's start blocks ("no-key", …) and the backend's failure codes
+  // share this channel; anything else gets the generic line.
+  if (error) return t(failureMessageKey("voiceTyping", error));
+  if (showRegionNotice) return t("ai.error.regionBlocked");
+  return text;
+}
+
+function bubbleClassName(error: string | null, showRegionNotice: boolean): string {
+  if (error) return "bg-destructive text-white";
+  if (showRegionNotice) return "bg-warning text-warning-foreground";
+  return "bg-foreground text-background";
+}
+
+function iconForPhase(phase: Phase) {
+  if (phase === "polishing") return <Sparkles className="size-2.5 animate-pulse" />;
+  if (phase === "finalizing") return <Loader2 className="size-2.5 animate-spin" />;
+  if (phase === "retranscribing") return <AudioLines className="size-2.5 animate-pulse" />;
+  if (phase === "cancelled") return <X className="size-2.5" strokeWidth={3} />;
+  if (phase === "done") return <Check className="size-2.5" strokeWidth={3} />;
+  return <Mic className="size-2.5" />;
+}
+
 /**
  * The floating dictation overlay. Listens to the same realtime transcription
  * events as a meeting (tagged source "voice-typing") and normalizes them for
@@ -148,6 +176,17 @@ export const VoiceTypingApp = () => {
   // Set when the hosted single-dictation cap ended the session: a note shown
   // alongside the (still delivered) transcript so the abrupt stop is explained.
   const [limited, setLimited] = useState(false);
+  // The live stream died while the mic stayed open: still recording, and the
+  // recording is what gets transcribed. A note, not an error — the user
+  // should keep talking.
+  const [offline, setOffline] = useState(false);
+  // Set on a `done` whose text came from the recording instead of the stream.
+  const [fromRecording, setFromRecording] = useState(false);
+  // When the hosted per-dictation cap will end this dictation (epoch ms), once
+  // the host says it is within its last minute; null otherwise. Drives the
+  // small countdown in the waveform pill.
+  const [capEndsAt, setCapEndsAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   // Drives the graceful fade-out of the whole overlay after the closing
   // confirmation has dwelled — reset whenever a new session starts.
   const [fading, setFading] = useState(false);
@@ -163,6 +202,7 @@ export const VoiceTypingApp = () => {
   // It picks the closing confirmation (see donePill): "Inserted", the paste
   // key to press when no paste went out, a note when polish did not come
   // back.
+  const [regionBlocked, setRegionBlocked] = useState(false);
   const [verdict, setVerdict] = useState<string | null>(null);
 
   const transcript = useRef(new SessionTranscript());
@@ -252,8 +292,12 @@ export const VoiceTypingApp = () => {
     setText("");
     setError(null);
     setLimited(false);
+    setOffline(false);
+    setFromRecording(false);
+    setCapEndsAt(null);
     setFading(false);
     setVerdict(null);
+    setRegionBlocked(false);
     setSuggest(null);
     setSuggestAdded(false);
   };
@@ -321,9 +365,20 @@ export const VoiceTypingApp = () => {
           frozen.current = true;
           if (typeof ev.text === "string") setText(ev.text);
           setVerdict(ev.message ?? null);
+          setFromRecording(ev.fromRecording === true);
+          setRegionBlocked(ev.regionBlocked === true);
           // Every done comes with a fresh hide on the host's side, so it is
           // shown in full again.
           setFading(false);
+          enterPhase("done");
+          return;
+        }
+        if (ev.phase === "pasted") {
+          // Not a dictation: a clean confirmation of what was typed again.
+          resetPresentation();
+          frozen.current = true;
+          setText(ev.text);
+          setVerdict(ev.message);
           enterPhase("done");
           return;
         }
@@ -346,6 +401,15 @@ export const VoiceTypingApp = () => {
           enterPhase("finalizing");
         } else if (p === "polishing") {
           enterPhase("polishing");
+        } else if (ev.phase === "capSoon") {
+          setCapEndsAt(Date.now() + ev.capInMs);
+        } else if (p === "offline") {
+          // Still listening: the waveform keeps moving (Rust meters the mic
+          // after the stream is gone), only the note says what changed.
+          setOffline(true);
+        } else if (p === "retranscribing") {
+          setOffline(false);
+          enterPhase("retranscribing");
         } else if (p === "limit") {
           // Cap hit while the key was held: the transcript still flushes and
           // pastes; flag the note and fall through the normal settle path.
@@ -367,6 +431,7 @@ export const VoiceTypingApp = () => {
       listenEvent<SuggestPayload>(SUGGEST_EVENT, (e) => {
         resetPresentation();
         setSuggest(e.payload);
+        setSuggestAdded(e.payload.learned === true);
         enterPhase("done");
       }),
     );
@@ -385,6 +450,14 @@ export const VoiceTypingApp = () => {
     return listeners.dispose;
   }, []);
 
+  // The countdown's clock: only while one is showing.
+  useEffect(() => {
+    if (capEndsAt === null || phase !== "listening") return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [capEndsAt, phase]);
+
   // Let the waveform settle back to the floor when not actively listening.
   useEffect(() => {
     if (phase === "listening") return;
@@ -402,9 +475,10 @@ export const VoiceTypingApp = () => {
   // as the host restarts its hide.
   useEffect(() => {
     if (phase !== "done" || error || suggest) return;
-    const id = setTimeout(() => setFading(true), DONE_DWELL_MS);
+    const dwell = DONE_DWELL_MS + (regionBlocked ? REGION_NOTICE_EXTRA_MS : 0);
+    const id = setTimeout(() => setFading(true), dwell);
     return () => clearTimeout(id);
-  }, [phase, error, suggest, verdict]);
+  }, [phase, error, suggest, verdict, regionBlocked]);
 
   // A cancelled dictation is not "done": its Undo stays fully visible for
   // (almost) the whole offer, then fades just before the host takes the
@@ -423,24 +497,12 @@ export const VoiceTypingApp = () => {
     };
   }, [phase, undoMs]);
 
-  // The host's start blocks ("no-key", …) and the backend's failure codes
-  // share this channel; anything else gets the generic line.
-  const errorKey = failureMessageKey("voiceTyping", error);
-  const bubble = error ? t(errorKey) : text;
+  const showRegionNotice = phase === "done" && regionBlocked;
+  const bubble = bubbleText(error, showRegionNotice, text, t);
 
   // The "done" confirmation, when the verdict has one.
   const pill = phase === "done" && !error ? donePill(verdict) : null;
 
-  let phaseIcon = <Mic className="size-2.5" />;
-  if (phase === "polishing") {
-    phaseIcon = <Sparkles className="size-2.5 animate-pulse" />;
-  } else if (phase === "finalizing") {
-    phaseIcon = <Loader2 className="size-2.5 animate-spin" />;
-  } else if (phase === "cancelled") {
-    phaseIcon = <X className="size-2.5" strokeWidth={3} />;
-  } else if (phase === "done") {
-    phaseIcon = <Check className="size-2.5" strokeWidth={3} />;
-  }
   let indicatorTone = "bg-primary text-primary-foreground";
   let barTone = "bg-primary";
   if (phase === "listening") {
@@ -478,13 +540,37 @@ export const VoiceTypingApp = () => {
         <div
           data-overlay-hit
           className={`flex max-h-[84px] max-w-[420px] flex-col justify-end overflow-hidden rounded-[14px] px-3.5 py-1.5 text-center text-[14px] font-medium leading-snug shadow-md ${
-            error ? "bg-destructive text-white" : "bg-foreground text-background"
+            bubbleClassName(error, showRegionNotice)
           } ${phase === "cancelled" ? "opacity-50" : ""}`}
         >
           {/* Bottom-anchored + clipped: the newest words stay visible while a
               long dictation scrolls older lines off the top, so the preview
               never outgrows the fixed overlay window. */}
           <span>{bubble}</span>
+        </div>
+      )}
+
+      {/* The live stream died mid-dictation. Warning tone, and no error
+          bubble: nothing is lost, the recording goes on, and what to do is
+          exactly what the user was doing — keep talking. */}
+      {offline && phase === "listening" && !error && (
+        <div
+          data-overlay-hit
+          className="flex max-w-[420px] items-center gap-1.5 rounded-full border border-warning-border bg-warning px-3 py-1 text-center text-[11px] font-medium text-warning-foreground shadow-md"
+        >
+          <WifiOff className="size-3 shrink-0" />
+          {t("voiceTyping.offline")}
+        </div>
+      )}
+
+      {/* The recording is being transcribed instead of the stream. */}
+      {phase === "retranscribing" && !error && (
+        <div
+          data-overlay-hit
+          className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-medium text-primary-foreground shadow-md"
+        >
+          <Loader2 className="size-2.5 animate-spin" />
+          {t("voiceTyping.retranscribing")}
         </div>
       )}
 
@@ -554,7 +640,12 @@ export const VoiceTypingApp = () => {
           } ${fading ? "pointer-events-none" : ""}`}
         >
           {pill.tone === "success" && <Check className="size-2.5" strokeWidth={3} />}
-          {t(pill.note, { paste: modChordCap("V") })}
+          {/* Inserted from the recording after the stream broke: the one
+              confirmation says so, rather than a second note stacked on it
+              (the window has room for one). */}
+          {fromRecording && pill.tone === "success"
+            ? t("voiceTyping.fromRecording")
+            : t(pill.note, { paste: modChordCap("V") })}
         </div>
       )}
 
@@ -623,7 +714,9 @@ export const VoiceTypingApp = () => {
           className="flex items-center gap-1.5 rounded-full border border-success-border bg-success px-2.5 py-0.5 text-[11px] font-medium text-success-foreground shadow-md"
         >
           <Check className="size-2.5" strokeWidth={3} />
-          {t("dict.suggest.added")}
+          {suggest.learned
+            ? t("dict.suggest.learned", { from: suggest.from, to: suggest.to })
+            : t("dict.suggest.added")}
           <span className="opacity-60">·</span>
           <button
             type="button"
@@ -645,8 +738,19 @@ export const VoiceTypingApp = () => {
         <div
           className={`grid size-4 place-items-center rounded-full transition-colors ${indicatorTone}`}
         >
-          {phaseIcon}
+          {iconForPhase(phase)}
         </div>
+        {/* The hosted cap's last minute, counted down quietly beside the
+            waveform: nothing is in the way of a normal dictation, and a long
+            one is not cut off without warning. */}
+        {capEndsAt !== null && phase === "listening" && (
+          <span
+            className="text-[11px] font-medium tabular-nums text-background/80"
+            title={t("voiceTyping.capCountdown", { time: formatCountdown(capEndsAt - now) })}
+          >
+            {formatCountdown(capEndsAt - now)}
+          </span>
+        )}
         <div className="flex h-6 items-center gap-[2px]">
           {bars.map((b, i) => (
             <span

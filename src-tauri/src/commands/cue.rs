@@ -47,7 +47,9 @@ pub(crate) fn play_cue(app: tauri::AppHandle, cue: Cue) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         let _ = app;
-        win::play(cue.wav());
+        if win::play(cue.wav()) && cue == Cue::Start {
+            crate::voice_typing::cue_guard::note_start_cue();
+        }
         Ok(())
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -108,6 +110,10 @@ mod macos {
                 let played: BOOL = msg_send![sound, play];
                 if played == NO {
                     log::debug!("cue: {cue:?} sound did not play");
+                } else if cue == Cue::Start {
+                    // When it really started: the dictation keeps it out of
+                    // the recording (voice_typing::cue_guard).
+                    crate::voice_typing::cue_guard::note_start_cue();
                 }
             }
         });
@@ -123,7 +129,7 @@ mod win {
     /// (`include_bytes!`), which `SND_ASYNC | SND_MEMORY` requires: the
     /// buffer is read after this call returns. `SND_NODEFAULT` keeps a bad
     /// buffer silent instead of falling back to the default beep.
-    pub(super) fn play(wav: &'static [u8]) {
+    pub(super) fn play(wav: &'static [u8]) -> bool {
         let ok = unsafe {
             PlaySoundW(
                 PCWSTR(wav.as_ptr() as *const u16),
@@ -134,6 +140,7 @@ mod win {
         if !ok.as_bool() {
             log::debug!("cue: in-memory sound did not play");
         }
+        ok.as_bool()
     }
 }
 

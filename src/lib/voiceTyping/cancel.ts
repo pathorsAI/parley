@@ -82,6 +82,9 @@ export type HoldVerdict = "hold" | "recover" | "discard";
 export interface Dropped {
   gen: number;
   text: string;
+  /** False when it had not settled yet: its text (and its recording) reach
+   *  the host later, through `settle`. */
+  settled: boolean;
 }
 
 /** What an Undo click asks the host to do. */
@@ -186,6 +189,6 @@ export class CancelLedger {
   private drop(): Dropped | null {
     const o = this.offer;
     this.offer = null;
-    return o ? { gen: o.gen, text: o.settled ? o.text : "" } : null;
+    return o ? { gen: o.gen, text: o.settled ? o.text : "", settled: o.settled } : null;
   }
 }

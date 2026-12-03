@@ -84,7 +84,7 @@ export const AI_TASK_META: Record<AiTaskId, AiTaskMeta> = {
   // Settings → test connection. The server ignores the input.
   ping: { version: 1, feature: "meeting", lane: "fast", maxInputChars: 200, maxOutputTokens: 8, temperature: null, dailyCallsPerUser: 200 },
   // Every dictation over a clause; heavy dictation is hundreds a day.
-  polish: { version: 1, feature: "voice_typing", lane: "fast", maxInputChars: 20_000, maxOutputTokens: 2_048, temperature: 0.2, dailyCallsPerUser: 5_000 },
+  polish: { version: 2, feature: "voice_typing", lane: "fast", maxInputChars: 20_000, maxOutputTokens: 2_048, temperature: 0.2, dailyCallsPerUser: 5_000 },
   // Onboarding: memory import (notes capped at 6,000 characters) and the mic check.
   draft_background: { version: 1, feature: "meeting", lane: "fast", maxInputChars: 20_000, maxOutputTokens: 4_000, temperature: null, dailyCallsPerUser: 100 },
   summarize_intro: { version: 1, feature: "meeting", lane: "fast", maxInputChars: 20_000, maxOutputTokens: 4_000, temperature: null, dailyCallsPerUser: 100 },

@@ -1,6 +1,6 @@
 import { zodSchema } from "ai";
 import type { z } from "zod";
-import type { AnalysisLens, AppLanguage } from "../../types";
+import type { AnalysisLens, AppLanguage, VoiceTypingPolishStyle } from "../../types";
 import { AI_TASK_IDS, AI_TASK_META, type AiTaskId, type AiTaskLane } from "./catalog";
 import { variantKey, type SlotDef } from "./fill";
 import { meetingKindSchema, meetingKindSystem } from "../meetingKind";
@@ -16,10 +16,14 @@ import {
   CUSTOM_INSTRUCTIONS_LINE,
   DICTIONARY_TERMS_LINE,
   MAX_CUSTOM_INSTRUCTIONS_CHARS,
+  MAX_FIELD_CONTEXT_CHARS,
   MAX_PROTECTED_TERMS,
   SPEAKER_TERMS_LINE,
+  fieldContextBlock,
   polishBasePrompt,
+  polishContextLines,
 } from "../../voiceTyping/polish";
+import { APP_CATEGORIES, type AppCategory } from "../../voiceTyping/appContext";
 import { backgroundDraftSchema, draftBackgroundSystem } from "../../onboarding/memoryImport";
 import { findNameEditSystem, introSchema, nameEditSchema, summarizeIntroSystem } from "../../onboarding/micCheck";
 
@@ -119,6 +123,13 @@ const POLISH_SLOTS: Record<string, SlotDef> = {
     maxChars: MAX_CUSTOM_INSTRUCTIONS_CHARS,
     template: `\n\n${CUSTOM_INSTRUCTIONS_LINE}{{value}}`,
   },
+  // The client sends the END of the field text, already cut to this bound
+  // (polishSlots); the cloud's head-first cut is then a no-op.
+  fieldContext: {
+    type: "string",
+    maxChars: MAX_FIELD_CONTEXT_CHARS,
+    template: fieldContextBlock("{{value}}"),
+  },
 };
 
 const SPECS: Record<AiTaskId, TaskSpec> = {
@@ -174,11 +185,14 @@ const SPECS: Record<AiTaskId, TaskSpec> = {
   ask: { params: {}, variant: () => ({ system: ASK_SYSTEM, responseFormat: TEXT }) },
   // The connection test sends no system prompt; the server answers it without a model call.
   ping: { params: {}, variant: () => ({ system: "", responseFormat: TEXT }) },
+  // v2 (faithful, app and Taiwan usage); v1 is carried forward for older builds.
   polish: {
-    params: { style: ["tidy", "concise"] },
+    params: { style: ["tidy", "concise", "faithful"], app: ["none", ...APP_CATEGORIES], taiwan: ["no", "yes"] },
     slots: POLISH_SLOTS,
     variant: (p) => ({
-      system: `${polishBasePrompt(p.style as "tidy" | "concise")}{{terms}}{{speakerTerms}}{{customInstructions}}`,
+      system:
+        `${polishBasePrompt(p.style as VoiceTypingPolishStyle)}{{terms}}{{speakerTerms}}` +
+        `${polishContextLines(p.app === "none" ? null : (p.app as AppCategory), p.taiwan === "yes")}{{customInstructions}}{{fieldContext}}`,
       responseFormat: TEXT,
       ...(p.style === "concise" ? { lane: "concise" as const } : {}),
     }),

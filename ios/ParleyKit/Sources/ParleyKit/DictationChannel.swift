@@ -128,6 +128,8 @@ public enum DictationChannel {
         /// Never a reason not to insert: a `done` with a notice inserts exactly
         /// like one without.
         public var notice: DictationEnding?
+        /// A localized notice about polishing, shown after the raw words are inserted.
+        public var polishNotice: String?
         /// What "insert without polishing" would have typed — the raw
         /// transcript with the personal dictionary applied — carried beside a
         /// `done` **only when the polish changed it**. `nil` on every other
@@ -273,7 +275,8 @@ public enum DictationChannel {
             session: String, committed: String = "", partial: String = "",
             state: State = .starting, errorMessage: String? = nil,
             updatedAt: Date? = nil, openingMicrophone: Bool? = nil,
-            deadline: Date? = nil, notice: DictationEnding? = nil, raw: String? = nil
+            deadline: Date? = nil, notice: DictationEnding? = nil, raw: String? = nil,
+            polishNotice: String? = nil
         ) {
             self.session = session
             self.committed = committed
@@ -284,15 +287,16 @@ public enum DictationChannel {
             self.openingMicrophone = openingMicrophone
             self.deadline = deadline
             self.notice = notice
+            self.polishNotice = polishNotice
             self.raw = raw
         }
 
         private enum CodingKeys: String, CodingKey {
             case session, committed, partial, state, errorMessage, updatedAt
-            case openingMicrophone, deadline, notice, raw
+            case openingMicrophone, deadline, notice, raw, polishNotice
         }
 
-        /// Hand-written so the three fields added for continuity decode
+        /// Hand-written so fields added for continuity decode
         /// leniently. All optional, so a file from before them decodes either
         /// way; but `notice` is an enum, and a value this build does not know
         /// would otherwise fail the whole file — and a downlink that fails to
@@ -310,6 +314,7 @@ public enum DictationChannel {
             deadline = (try? c.decodeIfPresent(Date.self, forKey: .deadline)) ?? nil
             notice = (try? c.decodeIfPresent(DictationEnding.self, forKey: .notice)) ?? nil
             raw = (try? c.decodeIfPresent(String.self, forKey: .raw)) ?? nil
+            polishNotice = (try? c.decodeIfPresent(String.self, forKey: .polishNotice)) ?? nil
         }
     }
 

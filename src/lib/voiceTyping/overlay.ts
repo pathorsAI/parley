@@ -249,6 +249,15 @@ export async function hideOverlay(): Promise<void> {
  * - `recovered-unpolished`: the same, but as dictated, because the polish the
  *   Undo ran first timed out or failed.
  * - `nothing`: that cancelled dictation had no text to bring back.
+ *
+ * And one is the host's when a dictation could not be transcribed at all
+ * (host.ts, keepForRetry):
+ *
+ * - `pasted-last`: the "paste last dictation" shortcut typed the newest
+ *   delivered dictation again (host.ts, onPasteLast).
+ * - `saved-for-retry`: neither the live stream nor its recording came back
+ *   (offline, the service refused); nothing was pasted, and the dictation is
+ *   in the history with its recording, to be retried there.
  */
 export type DoneMessage =
   | "empty"
@@ -259,7 +268,9 @@ export type DoneMessage =
   | "ok-copied"
   | "recovered"
   | "recovered-unpolished"
-  | "nothing";
+  | "nothing"
+  | "saved-for-retry"
+  | "pasted-last";
 
 /**
  * Pick the {@link DoneMessage} for one finalized dictation.
@@ -301,8 +312,16 @@ export function recoveredMessage(d: { text: string; outcome: PolishOutcome }): D
  *  "polishing…" for it, so the confirmation says the text went out as
  *  dictated. */
 function polishBroke(outcome: PolishOutcome): boolean {
-  return outcome === "timedOut" || outcome === "failed";
+  return (
+    outcome === "timedOut" ||
+    outcome === "failed" ||
+    outcome === "authRejected" ||
+    outcome === "regionBlocked"
+  );
 }
+
+/** Extra reading time for the full region notice before the overlay fades. */
+export const REGION_NOTICE_EXTRA_MS = 4000;
 
 /** The overlay's closing confirmation for a {@link DoneMessage}. */
 export interface DonePill {
@@ -336,8 +355,19 @@ export function donePill(verdict: string | null): DonePill | null {
       return { note: "voiceTyping.copied", tone: "success" };
     case "recovered-unpolished":
       return { note: "voiceTyping.copiedUnpolished", tone: "success" };
+    case "saved-for-retry":
+      return { note: "voiceTyping.savedForRetry", tone: "warning" };
+    case "pasted-last":
+      return { note: "voiceTyping.pastedLast", tone: "success" };
     default:
       return null;
   }
 }
 
+
+/** "0:42": the hosted cap's countdown label, rounded up so it never reads
+ *  0:00 while the dictation is still recording. */
+export function formatCountdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}

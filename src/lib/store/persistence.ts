@@ -26,6 +26,7 @@ import {
   DEFAULT_VOICE_TYPING_SHORTCUT,
   tFor,
 } from "./defaults";
+import { sanitizeAppStyleRules } from "../voiceTyping/appStyle";
 import type { ParleyState } from "./types";
 import type { MeetingDraft } from "./prep";
 import { normalizePlaybook, withLegacyQuestions } from "../meeting/playbook";
@@ -108,7 +109,7 @@ export function migrateVoiceTypingShortcut(
   return MAC_ONLY_SHORTCUTS.has(saved) ? DEFAULT_VOICE_TYPING_SHORTCUT : saved;
 }
 
-const POLISH_STYLES: readonly VoiceTypingPolishStyle[] = ["off", "tidy", "concise"];
+const POLISH_STYLES: readonly VoiceTypingPolishStyle[] = ["off", "faithful", "tidy", "concise"];
 
 /**
  * The polish style a persisted settings blob amounts to.
@@ -277,6 +278,15 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
         voiceTypingPolishStyle: p.voiceTypingPolishStyle,
         voiceTypingPolish: legacyPolish,
       }),
+      // Hand-edited or older files: malformed rules are dropped.
+      voiceTypingAppStyles: sanitizeAppStyleRules(p.voiceTypingAppStyles),
+      voiceTypingKeepRecordings: (["7d", "24h", "off"] as const).includes(
+        p.voiceTypingKeepRecordings as never,
+      )
+        ? (p.voiceTypingKeepRecordings as Settings["voiceTypingKeepRecordings"])
+        : "7d",
+      voiceTypingPasteLastShortcut:
+        typeof p.voiceTypingPasteLastShortcut === "string" ? p.voiceTypingPasteLastShortcut : "",
       llmProviders,
       // Cloud or Local: a saved choice stands; a state from before the setting
       // existed derives it once from its transcription provider (hosted →

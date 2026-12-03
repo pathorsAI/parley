@@ -385,7 +385,16 @@ final class TranscriptPolisherTests: XCTestCase {
         XCTAssertEqual(result.outcome, .polished)
     }
 
-    /// The task API's own refusals keep the raw text, like any HTTP error.
+    func testRegionBlockKeepsRawTextWithDistinctOutcome() async {
+        for (status, body) in [(451, ""), (403, #"{"error":"region_blocked"}"#)] {
+            let cloud = stubbedCloud { _ in (status, Data(body.utf8)) }
+            let result = await TranscriptPolisher.polishOutcome(
+                raw: "so uh we should probably call them back", cloud: cloud)
+            XCTAssertEqual(result, .unpolished(.regionBlocked))
+        }
+    }
+
+    /// Other task API refusals keep the raw text with a generic failure outcome.
     func testTaskAPIRefusalsKeepTheRawText() async {
         let refusals: [(Int, String)] = [
             (404, "unknown_task"), (410, "task_version_retired"), (400, "invalid_task_params"),

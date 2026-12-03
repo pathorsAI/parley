@@ -20,6 +20,8 @@ interface HttpStatusFailure {
 
     /** The backend's own error code (`task_daily_limit`, `rate_limited`…), when it sent one. */
     val errorCode: String? get() = null
+
+    val isRegionBlocked: Boolean get() = httpStatus == 451 || errorCode == ChatRetryPolicy.REGION_BLOCKED
 }
 
 /** `Retry-After` in either of its two forms: delta-seconds or an HTTP-date. */
@@ -62,6 +64,7 @@ class ChatRetryPolicy(
     /** How long to wait before retry number [retriesSoFar] + 1, or null to give up. */
     fun delayBeforeRetry(failure: Throwable, retriesSoFar: Int): Long? {
         val http = failure as? HttpStatusFailure ?: return null
+        if (http.isRegionBlocked) return null
         return when (http.httpStatus) {
             TOO_MANY_REQUESTS -> rateLimitDelay(http, retriesSoFar)
             BAD_GATEWAY, SERVICE_UNAVAILABLE -> backoff(retriesSoFar).takeIf { retriesSoFar < maxGatewayRetries }
@@ -90,6 +93,8 @@ class ChatRetryPolicy(
 
         /** The 429 code for a task's per-user daily call budget being spent. */
         const val TASK_DAILY_LIMIT = "task_daily_limit"
+        const val REGION_BLOCKED = "region_blocked"
+
         private const val MAX_SHIFT = 16
     }
 }
