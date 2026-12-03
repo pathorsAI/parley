@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
  * The form layout onboarding set: a section is a soft card (its fill at 60%)
  * headed by a blue icon + name with a one-line note opposite. Inside it, fields are either
  * plain — a {@link FieldTitle}, the control, an 11px hint, spaced by gap only
- * (onboarding's context step, the meeting draft) — or each on its own
+ * (onboarding's context step) — or each on its own
  * {@link FieldPanel} (onboarding's model step).
  */
 export function FormSection({

@@ -3,7 +3,8 @@ import { useI18n } from "../i18n";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Field, FieldHint, FieldTitle, FORM_INPUT_CLASS } from "./FormSection";
+import { InfoTip } from "@/components/ui/info-tip";
+import { Field, FieldTitle, FORM_INPUT_CLASS } from "./FormSection";
 
 /**
  * Per-meeting context, bound to the store. Shown wherever a meeting is set up
@@ -22,7 +23,7 @@ export function MeetingContextField({
 }: Readonly<{
   rows?: number;
   autoFocus?: boolean;
-  /** Laid out as a field panel in a {@link FormSection} (the meeting draft). */
+  /** Laid out as a plain field of the meeting draft: its hint behind an (i). */
   form?: boolean;
 }>) {
   const { t } = useI18n();
@@ -43,16 +44,18 @@ export function MeetingContextField({
   if (form) {
     return (
       <Field>
-        <FieldTitle label={t("draft.context")} htmlFor="draft-context" />
+        <span className="flex items-center gap-1.5">
+          <FieldTitle label={t("draft.context")} htmlFor="draft-context" />
+          <InfoTip label={t("settings.info")}>{t("analyze.contextHint")}</InfoTip>
+        </span>
         <textarea
           id="draft-context"
           rows={rows}
           value={meetingContext}
           onChange={(e) => setMeetingContext(e.target.value)}
           placeholder={t("meeting.contextPlaceholder")}
-          className={`${FORM_INPUT_CLASS} max-h-48 resize-none py-1.5 leading-[22px]`}
+          className={`${FORM_INPUT_CLASS} field-sizing-content max-h-48 min-h-20 resize-none py-1.5 leading-[22px]`}
         />
-        <FieldHint>{t("analyze.contextHint")}</FieldHint>
         {negotiation}
       </Field>
     );
