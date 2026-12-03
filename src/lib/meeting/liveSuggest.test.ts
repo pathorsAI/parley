@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TranscriptSegment } from "../types";
 import {
+  liveSuggestOn,
   buildRequest,
   CARD_TTL_MS,
   cardExpired,
@@ -238,5 +239,13 @@ describe("shownGroups", () => {
       ["turn", 9000, ["d"]],
     ]);
     expect(shownGroups([])).toEqual([]);
+  });
+});
+
+describe("liveSuggestOn", () => {
+  it("runs only for a meeting from a draft with its switch on", () => {
+    expect(liveSuggestOn({ meetingDraftId: "d1", meetingLiveSuggest: true })).toBe(true);
+    expect(liveSuggestOn({ meetingDraftId: "d1", meetingLiveSuggest: false })).toBe(false);
+    expect(liveSuggestOn({ meetingDraftId: null, meetingLiveSuggest: true })).toBe(false);
   });
 });

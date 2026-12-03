@@ -15,6 +15,7 @@ import {
   buildRequest,
   cardExpired,
   finalTurns,
+  liveSuggestOn,
   nextTrigger,
   parseStalled,
   parseSuggestions,
@@ -24,6 +25,7 @@ import {
   type SuggestMode,
   type Turn,
 } from "./liveSuggest";
+import { openingAgenda } from "./openingAgenda";
 
 /** How long one request may take before it is not worth showing anymore. */
 const REQUEST_TIMEOUT_MS = 6_000;
@@ -151,6 +153,11 @@ function createEngine() {
     const nowMs = meetingElapsedMs(s);
     const turns = finalTurns(s.segments);
     if (s.liveSuggestion && cardExpired(s.liveSuggestion, nowMs, turns)) s.clearLiveSuggestion();
+    // The opening comes first: while the agenda's first items are held on
+    // screen, no suggestion competes with them (openingAgenda.ts).
+    if (openingAgenda({ todos: s.todos, turns, elapsedMs: nowMs, running: true }).length > 0) {
+      return note("the opening is still on screen");
+    }
     if (!cloudToken()) return note("not signed in to Parley Cloud");
     if (Date.now() < quietUntil) return note("backing off after a failed request");
     const pending = speechPending(s.segments);
@@ -186,12 +193,13 @@ function createEngine() {
 const TICK_MS = 1_000;
 
 /**
- * Run live suggestions while the meeting records and the setting is on.
- * Mounted once in the main window (App.tsx). Turning it off clears the card.
+ * Run live suggestions while the meeting records and they are on for it (a
+ * meeting from a draft: store/meeting.ts meetingLiveSuggest). Mounted once in
+ * the main window (App.tsx). Turning them off clears the card.
  */
 export function useLiveSuggestEngine(): void {
   const recording = useLiveStore((s) => s.meetingStatus === "recording");
-  const on = useStore((s) => s.settings.liveSuggestions);
+  const on = useLiveStore(liveSuggestOn);
 
   useEffect(() => {
     if (!CLOUD_ENABLED || !recording || !on) return;

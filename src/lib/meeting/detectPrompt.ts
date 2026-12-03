@@ -94,7 +94,7 @@ export function initMeetingDetect(): () => void {
 
   const syncWatcher = (s: ParleyState) => {
     const { meetingDetectEnabled: enabled, meetingDetectMutedApps: muted } = s.settings;
-    void ipc
+    ipc
       .setMeetingDetection({ enabled, mutedApps: muted.map((m) => m.id) })
       .catch((error) => log.warn("meeting-prompt: watcher update failed", { error: String(error) }));
   };
@@ -173,7 +173,7 @@ export function initMeetingDetect(): () => void {
       }
     }),
     listenEvent(HELLO, () => {
-      if (current) void emitEvent(STATE, current).catch(() => {});
+      if (current) emitEvent(STATE, current).catch(() => {});
       else close();
     }),
     listenEvent<{ action: PromptAction }>(ACTION, (e) => onAction(e.payload.action)),
@@ -222,7 +222,7 @@ export function initMeetingPromptClient(onState: (state: PromptState) => void): 
 
 /** Prompt window only: send the answer to the main window, which closes it. */
 export function sendPromptAction(action: PromptAction): void {
-  void emitEvent(ACTION, { action }).catch((error) =>
+  emitEvent(ACTION, { action }).catch((error) =>
     log.warn("meeting-prompt: answer failed to send", { action, error: String(error) }),
   );
 }

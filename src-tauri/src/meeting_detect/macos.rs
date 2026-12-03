@@ -109,51 +109,62 @@ fn executable_path(pid: i32) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
+/// The holder a process object describes, or None when it is not running
+/// input or is Parley itself.
+unsafe fn process_holder(object: AudioObjectID, own: i32) -> Option<Holder> {
+    let running: u32 = read(object, PROCESS_IS_RUNNING_INPUT).unwrap_or(0);
+    if running == 0 {
+        return None;
+    }
+    let pid: i32 = read(object, PROCESS_PID).unwrap_or(-1);
+    if pid == own {
+        return None;
+    }
+    let path = if pid > 0 { executable_path(pid) } else { None };
+    let id = bundle_id(object)
+        .or_else(|| {
+            path.as_deref()
+                .and_then(|p| p.rsplit('/').next())
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    Some(Holder::Process {
+        id,
+        app_name: path.as_deref().and_then(app_name_from_path),
+    })
+}
+
+/// Pre-14.2 fallback: whether the default input device is in use by anyone.
+unsafe fn default_device_poll() -> Poll {
+    let device: AudioObjectID = read(SYSTEM_OBJECT, DEFAULT_INPUT_DEVICE).unwrap_or(0);
+    let running: u32 = if device == 0 {
+        0
+    } else {
+        read(device, DEVICE_IS_RUNNING_SOMEWHERE).unwrap_or(0)
+    };
+    Poll {
+        holders: if running != 0 {
+            vec![Holder::Unidentified]
+        } else {
+            Vec::new()
+        },
+        exact: false,
+    }
+}
+
 pub(super) fn mic_holders() -> Poll {
     unsafe {
-        if let Some(objects) = process_objects() {
-            let own = std::process::id() as i32;
-            let mut holders = Vec::new();
-            for object in objects {
-                let running: u32 = read(object, PROCESS_IS_RUNNING_INPUT).unwrap_or(0);
-                if running == 0 {
-                    continue;
-                }
-                let pid: i32 = read(object, PROCESS_PID).unwrap_or(-1);
-                if pid == own {
-                    continue;
-                }
-                let path = if pid > 0 { executable_path(pid) } else { None };
-                let id = bundle_id(object)
-                    .or_else(|| {
-                        path.as_deref()
-                            .and_then(|p| p.rsplit('/').next())
-                            .map(str::to_string)
-                    })
-                    .unwrap_or_default();
-                holders.push(Holder::Process {
-                    id,
-                    app_name: path.as_deref().and_then(app_name_from_path),
-                });
-            }
-            return Poll {
-                holders,
-                exact: true,
-            };
-        }
-        let device: AudioObjectID = read(SYSTEM_OBJECT, DEFAULT_INPUT_DEVICE).unwrap_or(0);
-        let running: u32 = if device == 0 {
-            0
-        } else {
-            read(device, DEVICE_IS_RUNNING_SOMEWHERE).unwrap_or(0)
+        let Some(objects) = process_objects() else {
+            return default_device_poll();
         };
+        let own = std::process::id() as i32;
+        let holders = objects
+            .into_iter()
+            .filter_map(|object| process_holder(object, own))
+            .collect();
         Poll {
-            holders: if running != 0 {
-                vec![Holder::Unidentified]
-            } else {
-                Vec::new()
-            },
-            exact: false,
+            holders,
+            exact: true,
         }
     }
 }

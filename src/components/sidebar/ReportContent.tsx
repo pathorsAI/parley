@@ -10,7 +10,7 @@ import { useStore } from "../../lib/store";
 const STAMP = String.raw`\\?[[【]\s*(?:(\d{1,2}):)?(\d{1,3}):(\d{2})(?:\s*[-‐‑‒–—―−~～]\s*[\d:]+)?\s*\\?[\]】](?!\()`;
 const TIMESTAMP = new RegExp(STAMP, "g");
 /** The same citations sitting alone in parentheses, `（[3:18]、[30:36]）`. */
-const STAMP_NC = STAMP.replace("(?:(\\d{1,2}):)?(\\d{1,3}):(\\d{2})", "(?:\\d{1,2}:)?\\d{1,3}:\\d{2}");
+const STAMP_NC = STAMP.replace(String.raw`(?:(\d{1,2}):)?(\d{1,3}):(\d{2})`, String.raw`(?:\d{1,2}:)?\d{1,3}:\d{2}`);
 const WRAPPED = new RegExp(String.raw`\s*[（(]\s*((?:${STAMP_NC})(?:\s*[、,，;；]?\s*(?:${STAMP_NC}))*)\s*[）)]`, "g");
 
 /** Turn cited timestamps into markdown links with a `#t=<seconds>` href so
@@ -22,7 +22,8 @@ export function linkifyTimestamps(md: string): string {
     .replace(WRAPPED, (_, inner: string) => ` ${inner.replace(/\s*[、,，;；]\s*/g, " ")}`)
     .replace(TIMESTAMP, (_, h: string | undefined, m: string, s: string) => {
       const seconds = Number(h ?? 0) * 3600 + Number(m) * 60 + Number(s);
-      return `[${h ? `${h}:${m.padStart(2, "0")}` : m}:${s}](#t=${seconds})`;
+      const minutes = h ? `${h}:${m.padStart(2, "0")}` : m;
+      return `[${minutes}:${s}](#t=${seconds})`;
     });
 }
 

@@ -26,27 +26,25 @@ struct PersonalDictionaryView: View {
     @ObservedObject private var sync = DictionarySyncModel.shared
 
     var body: some View {
-        Form {
+        List {
             if sync.active, sync.status != .idle {
-                // An empty section: only its footer shows, as a quiet line
-                // above the lists rather than a row that looks tappable.
-                Section {
-                } footer: {
-                    DictionarySyncStatusLine(status: sync.status)
-                }
+                // A quiet line above the cards rather than a row that looks
+                // tappable.
+                DictionarySyncStatusLine(status: sync.status)
+                    .settingsListCaption(top: 8)
             }
-            correctionsSection
-            termsSection
+            correctionsGroup
+            termsGroup
             if !lexicon.pairs.isEmpty || !lexicon.terms.isEmpty {
-                clearSection
+                clearGroup
             }
         }
-        // Pushed from Settings, so it keeps Settings' surfaces: the system
-        // grouped background and row fill, with only the face overridden. See
-        // `SettingsSection`.
-        .font(.parley.body)
-        .environment(\.defaultMinListRowHeight, 48)
+        // Pushed from Settings, so it wears Settings' cards: `Theme.background`
+        // with `Theme.card` groups. It stays a `List` for swipe-to-delete, and
+        // each row draws its own slice of its card — see `settingsListRow`.
+        .modifier(SettingsListPage())
         .navigationTitle("Personal dictionary")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { lexicon = LexiconStore.load() }
         // A sync may have just rewritten the file — re-read it.
         .onChange(of: sync.revision) { lexicon = LexiconStore.load() }
@@ -66,37 +64,45 @@ struct PersonalDictionaryView: View {
                 lexicon = LexiconStore.load()
             }
         } message: {
-            Text("Parley forgets every correction it has learned and every term you added — here and, while you're signed in, on your other devices. It starts learning again from your next dictation.")
+            Text("Removes every auto-correction and common word, on your other signed-in devices too.")
         }
     }
 
     // MARK: learned corrections
 
-    private var correctionsSection: some View {
-        Section {
-            Button {
-                correction = LexiconCorrectionDraft(heard: "")
-            } label: {
-                Label("Add correction", systemImage: "plus")
-                    .font(.parley.subheadlineEmphasized)
-            }
-            if lexicon.pairs.isEmpty {
-                Text("Nothing learned yet.")
-                    .font(.parley.subheadline)
-                    .foregroundStyle(Color(.secondaryLabel))
-            } else {
-                // Newest first, so a correction just learned sits where the
-                // person who made it will look for it.
-                ForEach(lexicon.pairsByRecency) { pair in
-                    correctionRow(pair)
-                }
-                .onDelete(perform: deletePairs)
-            }
-        } header: {
-            SettingsSection.header("Learned corrections")
-        } footer: {
-            SettingsSection.footer("When you fix a word straight after dictating it, Parley notices. It waits until it has seen the same fix twice before using it, so one change of mind doesn't become a rule. Swipe a row away to unlearn it.")
+    @ViewBuilder
+    private var correctionsGroup: some View {
+        SettingsSection.header("Auto-corrections")
+            .accessibilityAddTraits(.isHeader)
+            .settingsListCaption(top: 16, bottom: 6)
+        Button {
+            correction = LexiconCorrectionDraft(heard: "")
+        } label: {
+            Label("Add correction", systemImage: "plus")
+                .font(.parley.subheadlineEmphasized)
         }
+        .buttonStyle(SettingsRowButtonStyle())
+        // Something always follows it: the empty line or the corrections.
+        .settingsListRow(.first)
+        if lexicon.pairs.isEmpty {
+            Text("None yet")
+                .font(.parley.subheadline)
+                .foregroundStyle(Color(.secondaryLabel))
+                .settingsRow()
+                .settingsListRow(.last)
+        } else {
+            // Newest first, so a correction just learned sits where the
+            // person who made it will look for it.
+            let pairs = lexicon.pairsByRecency
+            ForEach(Array(pairs.enumerated()), id: \.element.id) { index, pair in
+                correctionRow(pair)
+                    .settingsRow()
+                    .settingsListRow(.of(index: index, count: pairs.count, before: true))
+            }
+            .onDelete(perform: deletePairs)
+        }
+        SettingsSection.footer("Fix the same word twice and it's fixed for you from then on. Swipe left to remove one.")
+            .settingsListCaption(top: 6)
     }
 
     /// What was heard, an arrow, what the user meant — and how many times they
@@ -132,34 +138,46 @@ struct PersonalDictionaryView: View {
 
     // MARK: preferred terms
 
-    private var termsSection: some View {
-        Section {
-            HStack(spacing: 10) {
-                TextField("Add a name or term", text: $newTerm)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit(addTerm)
-                Button("Add", action: addTerm)
-                    .font(.parley.subheadlineEmphasized)
-                    .disabled(newTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            ForEach(lexicon.termsByRecency) { term in
-                Text(verbatim: term.text)
-            }
-            .onDelete(perform: deleteTerms)
-        } header: {
-            SettingsSection.header("Your terms")
-        } footer: {
-            SettingsSection.footer("Names, jargon, and anything else you say often. Parley listens for them when you dictate and keeps your spelling.")
+    @ViewBuilder
+    private var termsGroup: some View {
+        let terms = lexicon.termsByRecency
+        SettingsSection.header("Common words")
+            .accessibilityAddTraits(.isHeader)
+            .settingsListCaption(top: SettingsMetrics.groupSpacing, bottom: 6)
+        HStack(spacing: 10) {
+            TextField("Add a name or term", text: $newTerm)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onSubmit(addTerm)
+            Button("Add", action: addTerm)
+                .font(.parley.subheadlineEmphasized)
+                // Only the word is the button, not the whole row.
+                .buttonStyle(.borderless)
+                .disabled(newTerm.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+        .settingsRow()
+        .settingsListRow(terms.isEmpty ? .only : .first)
+        ForEach(Array(terms.enumerated()), id: \.element.id) { index, term in
+            Text(verbatim: term.text)
+                .settingsRow()
+                .settingsListRow(.of(index: index, count: terms.count, before: true))
+        }
+        .onDelete(perform: deleteTerms)
+        SettingsSection.footer("Names and terms. Dictation spells them your way.")
+            .settingsListCaption(top: 6)
     }
 
-    private var clearSection: some View {
-        Section {
-            Button("Clear the dictionary", role: .destructive) {
-                showClearConfirmation = true
-            }
+    @ViewBuilder
+    private var clearGroup: some View {
+        Color.clear
+            .frame(height: SettingsMetrics.groupSpacing)
+            .accessibilityHidden(true)
+            .settingsListCaption()
+        Button("Clear the dictionary", role: .destructive) {
+            showClearConfirmation = true
         }
+        .buttonStyle(SettingsRowButtonStyle())
+        .settingsListRow(.only)
     }
 
     // MARK: editing

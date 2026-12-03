@@ -29,6 +29,10 @@ enum Theme {
     /// A recording is running. The one colour that outranks the blue.
     static let recording = adaptive(ParleyDesignTokens.Light.recording, ParleyDesignTokens.Dark.recording)
     static let radius = ParleyDesignTokens.radius
+    /// A card standing on `background` — Settings' groups. Light is the grey
+    /// of a Library folder card's front; dark is the folder card's back
+    /// (`FolderPalette.back`), so the two read as the same material.
+    static let card = adaptive(0xF7F7F7, 0x1C2533)
 
     // Status colours, taken from the system rather than tuned here: a red that
     // means "this failed" and a green that means "this is fine" are the
@@ -37,6 +41,11 @@ enum Theme {
     static let destructive = Color(.systemRed)
     static let warning = Color(.systemOrange)
     static let success = Color(.systemGreen)
+    /// Large warning text standing on its own — a number that warrants a
+    /// look, with no wash behind it. Warmer than the desktop's `--warning-text`
+    /// (which reads brown on a phone): oklch 0.70 0.15 55 light, 0.78 0.13 60
+    /// dark — orange, but softer than the system orange.
+    static let warningText = adaptive(0xE48233, 0xF4A25C)
 
     /// The microphone window (see `MicWindow`). Deliberately **iOS's own orange
     /// privacy indicator** rather than a Parley token: while a window is open

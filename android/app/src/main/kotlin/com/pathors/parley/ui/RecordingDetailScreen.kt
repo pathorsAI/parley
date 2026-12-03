@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,8 +42,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
@@ -60,10 +61,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -111,20 +111,28 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pathors.parley.R
 import com.pathors.parley.cloud.RecordingMeta
 import com.pathors.parley.cloud.TranscriptSegmentDto
+import com.pathors.parley.cloud.toKitSegment
 import com.pathors.parley.filing.FilingPhase
 import com.pathors.parley.feedback.FeedbackTrigger
+import com.pathors.parley.kit.ActionOwners
+import com.pathors.parley.kit.ArtifactDisplay
+import com.pathors.parley.kit.BriefSections
+import com.pathors.parley.kit.MeetingContextParts
+import com.pathors.parley.kit.SpeakerLabel
+import com.pathors.parley.kit.StudyArtifact
 import com.pathors.parley.kit.TranscriptAnchor
 import com.pathors.parley.kit.TranscriptSearch
 import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.playback.PlaybackBar
-import com.pathors.parley.playback.PlaybackController
 import com.pathors.parley.playback.PlaybackBarActions
+import com.pathors.parley.playback.PlaybackController
+import com.pathors.parley.playback.PlaybackPhase
 import com.pathors.parley.playback.PlaybackState
 import com.pathors.parley.playback.rateLabel
 import com.pathors.parley.screenshot.DemoMode
-import com.pathors.parley.kit.StudyArtifact
 import com.pathors.parley.study.RecordingStudy
 import com.pathors.parley.ui.theme.ParleyTextStyles
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -132,24 +140,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * A synced recording, read and played back: two pages under one pinned player
- * — **Report** (what the meeting came to: the analysis chip, brief, action
- * items, timeline analysis, delivery scorecard, speakers;
- * [RecordingReportPage]) and **Transcript** (what was said, and nothing else).
- * iOS `RecordingDetailView` since #450; see `docs/design/ios-recording-page.md`.
+ * A synced recording's result page — iOS `RecordingDetailView` since #781,
+ * the desktop's report on a phone: the name (with its pencil) and where it is
+ * filed on top, then four fixed tabs — **總結** (the brief, in numbered
+ * sections), **後續行動** (the action items by owner, and the brief's next
+ * steps), **評分** (the delivery report, computed from the transcript) and
+ * **回放** (the player and the transcript) — with 筆記 and 會議背景 behind
+ * 更多 ▾ when the meeting has them. The top bar carries 連接 AI (the hand-off
+ * to the user's own AI) and the `⋯` menu.
  *
  * On a personal recording the analysis is the study pipeline's
  * (`study/StudyPass`): whatever the desktop or another phone already wrote,
  * and what this phone generates when nothing has been yet. On the sample and
- * an organization's recording it is whatever the recording carries; with
- * none, the report says so and offers the Share-to-AI hand-off instead.
+ * an organization's recording it is whatever the recording carries.
  *
- * Playback is pinned above the scroll rather than placed in it: a scrubber that
- * scrolled away would make "go back thirty seconds" a two-gesture operation on
- * the one screen where it is the whole point. What it is playing, where the
- * audio comes from and what happens when it is not on the phone all belong to
- * `playback/` — this screen owns only the two ways the transcript answers to
- * it: following the playhead, and sending it somewhere on a tap.
+ * Every timestamp on every tab is a way into 回放: it switches tabs, sends the
+ * audio there, scrolls the turn to the upper third and lights it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,33 +176,30 @@ fun RecordingDetailScreen(
     val state by viewModel.state.collectAsState()
     val study by viewModel.study.collectAsState()
     val studyKnown by viewModel.studyKnown.collectAsState()
-    val playback by viewModel.playbackState.collectAsState()
     val retranscribe by viewModel.retranscribe.collectAsState()
     val filing by viewModel.filing.collectAsState()
+    val delete by viewModel.delete.collectAsState()
+    val playback by viewModel.playbackState.collectAsState()
 
     // The folder picker, while it is up. `parley://demo/movetofolder` opens it
     // over the demo transcript — a review frame for the picker, as on iOS.
     var choosingFolder by remember { mutableStateOf(false) }
     DemoFolderPickerRequest(metaLoaded = state.meta != null, onOpen = { choosingFolder = true })
 
-    // Whether the search field is up. Held here rather than in [DetailBody]
-    // because the toolbar is what summons it and the toolbar lives up here; what
-    // is typed into it belongs to the body, which is the only part that cares.
+    // Whether the search field is up. Held here because the toolbar summons it.
     var searching by remember { mutableStateOf(false) }
 
-    // Which page is up: chosen once, when the recording first loads (see
-    // [initialFace]), and the reader's after that — a reload never flips it.
-    // Saveable, so a rotation keeps the page too. Chosen only once the study
-    // for THIS visit is known: before that an unanalysed recording would lock
-    // onto the transcript although the study is about to run. Until then the
-    // page shown is provisional and follows what the meta already holds.
-    var chosenFace by rememberSaveable { mutableStateOf<DetailFace?>(null) }
-    val face = chosenFace ?: provisionalFace(state, study)
-    LaunchedEffect(face, studyKnown) {
-        if (chosenFace == null && face != null && studyKnown) chosenFace = face
-        // Search belongs to the transcript; leaving it closes the field, which
-        // also clears the query.
-        if (face == DetailFace.REPORT) searching = false
+    // Which tab is up: chosen once, when the recording first loads (see
+    // [initialTab]), and the reader's after that — a reload never flips it.
+    // Chosen only once the study for THIS visit is known: before that an
+    // unanalysed recording would lock onto 回放 although the study is about to
+    // run. Until then the tab shown is provisional.
+    var chosenTab by rememberSaveable { mutableStateOf<ResultTab?>(null) }
+    val tab = chosenTab ?: provisionalTab(state, study)
+    LaunchedEffect(tab, studyKnown) {
+        if (chosenTab == null && tab != null && studyKnown) chosenTab = tab
+        // Search belongs to the transcript; leaving 回放 closes the field.
+        if (tab != ResultTab.REPLAY) searching = false
     }
 
     // What the screen renders, and therefore what "copy the transcript" means
@@ -207,13 +210,24 @@ fun RecordingDetailScreen(
         viewModel.refreshDirectory()
         choosingFolder = true
     }
-    val menu = rememberDetailMenu(viewModel, state.meta, readable, openPicker)
+    // The filing row's "Choose another folder…" asked of the card's cues (the
+    // guide, the `adjust` route): the page's one folder picker.
+    val filingCard = viewModel.filingCard
+    val choosingCard = filingCard?.takeIf { it.cues.choosing.collectAsState().value }
+    LaunchedEffect(choosingCard) {
+        choosingCard?.let {
+            it.closePicker()
+            openPicker()
+        }
+    }
+    val menu = rememberDetailMenu(viewModel, state.meta, readable)
     DemoShareMenuRequest(metaLoaded = state.meta != null, onOpen = { menu.open = true })
 
-    // Moved into an organization: the recording is not in this library any
-    // more, so the page it was read from is where to go back to.
+    // Moved into an organization, or deleted: the recording is not in this
+    // library any more, so the page it was read from is where to go back to.
     val leave = rememberUpdatedState(onBack)
     LaunchedEffect(filing.movedTo) { if (filing.movedTo != null) leave.value() }
+    LaunchedEffect(delete.deleted) { if (delete.deleted) leave.value() }
 
     OpenIntentEffect(
         openFor = openFor,
@@ -227,6 +241,11 @@ fun RecordingDetailScreen(
     // counted so the same request twice is still two.
     var lapJump by rememberSaveable { mutableIntStateOf(0) }
 
+    // 回放's rename prompt: the speaker key being renamed, and the draft.
+    var renaming by remember { mutableStateOf<TranscriptSegmentDto?>(null) }
+    DemoRenameRequest(readable.firstOrNull()) { renaming = it }
+
+    val shownTab = tab ?: ResultTab.REPLAY
     Scaffold(
         bottomBar = {
             RecordingGuide(
@@ -239,25 +258,14 @@ fun RecordingDetailScreen(
             )
         },
         topBar = {
-            DetailTopBar(
-                meta = state.meta,
-                place = state.meta?.let {
-                    placeLabel(
-                        orgName = viewModel.orgName(),
-                        folderName = viewModel.currentFolderName(),
-                        unfiled = stringResource(R.string.library_folder_unfiled),
-                    )
-                },
-                onPlaceClick = if (filing.moving) null else openPicker,
-                onBack = onBack,
-            ) {
+            DetailTopBar(onBack = onBack) {
                 DetailToolbarActions(
                     menu = menu,
-                    // Absent on the report: what it searches is the
-                    // transcript, and the field would open over a page it
-                    // cannot find anything on.
-                    showsSearch = face == DetailFace.TRANSCRIPT,
+                    // Only on 回放: what it searches is the transcript.
+                    showsSearch = shownTab == ResultTab.REPLAY,
                     onToggleSearch = { searching = !searching },
+                    copy = rememberTabCopy(shownTab, state, readable),
+                    download = DownloadItem.of(viewModel, orgId, playback),
                 )
             }
         },
@@ -265,15 +273,15 @@ fun RecordingDetailScreen(
         DetailContent(
             viewModel = viewModel,
             state = state,
-            playback = playback,
             orgId = orgId,
             pages = PageControl(
-                face = face ?: DetailFace.TRANSCRIPT,
-                onFaceChange = { chosenFace = it },
+                tab = shownTab,
+                onTabChange = { chosenTab = it },
                 searching = searching,
                 onCloseSearch = { searching = false },
                 lapJump = lapJump,
             ),
+            header = HeaderHooks(openPicker = openPicker, onRenameSpeaker = { renaming = it }),
             generate = menu::shareToAI,
             padding = padding,
         )
@@ -283,26 +291,83 @@ fun RecordingDetailScreen(
         viewModel = viewModel,
         retranscribe = retranscribe,
         filing = filing,
+        delete = delete,
         choosingFolder = choosingFolder,
         onDismissPicker = { choosingFolder = false },
     )
+
+    renaming?.let { segment ->
+        val meta = state.meta
+        if (meta != null) {
+            SpeakerRenameDialog(
+                meta = meta,
+                segment = segment,
+                onDismiss = { renaming = null },
+                onSave = { key, name ->
+                    renaming = null
+                    viewModel.renameSpeaker(key, name, speakerStrings(context))
+                },
+            )
+        }
+    }
 }
 
 /**
- * The page to show before the reader has one: none until the recording has
- * loaded, then whatever [initialFace] makes of what the meta already holds.
+ * The tab to show before the reader has one: none until the recording has
+ * loaded, then whatever [initialTab] makes of what the meta already holds.
  * Provisional — [RecordingDetailScreen] fixes it once the study for this visit
  * is known.
  */
-private fun provisionalFace(state: RecordingDetailViewModel.UiState, study: RecordingStudy?): DetailFace? =
+private fun provisionalTab(state: RecordingDetailViewModel.UiState, study: RecordingStudy?): ResultTab? =
     state.meta?.let {
-        initialFace(
-            // A recording the study is about to analyse opens on the report,
-            // where the chip and the sections say what is coming.
+        initialTab(
+            // A recording the study is about to analyse opens on 總結, where
+            // the chip and the sections say what is coming.
             hasAnalysis = state.hasAnalysis || study?.progress?.active == true,
-            forceTranscript = DemoMode.navigation.value?.screen == DemoMode.Screen.TRANSCRIPT,
+            forced = demoTab(),
         )
     }
+
+/** The tab a screenshot route opens on, if it names one. */
+private fun demoTab(): ResultTab? {
+    val navigation = DemoMode.navigation.value ?: return null
+    navigation.result?.let { result ->
+        return when (result.page) {
+            DemoMode.ResultPage.SUMMARY -> ResultTab.SUMMARY
+            DemoMode.ResultPage.ACTIONS -> ResultTab.ACTIONS
+            DemoMode.ResultPage.DELIVERY -> ResultTab.DELIVERY
+            DemoMode.ResultPage.REPLAY -> ResultTab.REPLAY
+            DemoMode.ResultPage.NOTES -> ResultTab.NOTES
+            DemoMode.ResultPage.CONTEXT -> ResultTab.CONTEXT
+        }
+    }
+    return when (navigation.screen) {
+        DemoMode.Screen.TRANSCRIPT -> ResultTab.REPLAY
+        DemoMode.Screen.REPORT -> ResultTab.SUMMARY
+        else -> null
+    }
+}
+
+/**
+ * `parley://demo/result-rename` over a loaded recording opens 回放's rename
+ * prompt on the first speaker, once per request — nothing can tap in a
+ * screenshot run.
+ */
+@Composable
+private fun DemoRenameRequest(first: TranscriptSegmentDto?, onOpen: (TranscriptSegmentDto) -> Unit) {
+    val demoNavigation by DemoMode.navigation.collectAsState()
+    var handled by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(demoNavigation, first) {
+        val request = demoNavigation ?: return@LaunchedEffect
+        val segment = first ?: return@LaunchedEffect
+        if (request.result?.renaming == true && request.serial != handled) {
+            handled = request.serial
+            // A beat for the page to settle, as iOS waits.
+            delay(INTENT_DELAY_MS)
+            onOpen(segment)
+        }
+    }
+}
 
 /**
  * What the checklist opened this screen for, acted on once the transcript is
@@ -328,7 +393,7 @@ private fun OpenIntentEffect(
         delay(INTENT_DELAY_MS)
         when {
             openFor == OpenFor.SHARE && canShare -> menu.shareToAI()
-            openFor == OpenFor.FILE && menu.onMoveToFolder != null -> openPicker()
+            openFor == OpenFor.FILE && menu.canFile -> openPicker()
         }
     }
 }
@@ -347,7 +412,7 @@ private fun plainTranscriptOf(
 
 /**
  * The guided lap's bar at the bottom of the page — see [GuideBar] — wired to
- * this page: the filing card, the transcript, the hand-off, the checklist.
+ * this page: the filing row, the transcript, the hand-off, the checklist.
  * Drawn only on the lap's recording, once it has loaded, and only while the
  * checklist is live ([com.pathors.parley.kit.GuidedLap.isVisible]).
  *
@@ -431,8 +496,8 @@ private fun DemoFolderPickerRequest(metaLoaded: Boolean, onOpen: () -> Unit) {
 }
 
 /**
- * Where the recording is filed, as the header's chip says it: the folder, or
- * Unfiled; prefixed with the organization for an org recording.
+ * Where the recording is filed, in a line: the folder, or Unfiled; prefixed
+ * with the organization for an org recording.
  */
 internal fun placeLabel(orgName: String?, folderName: String?, unfiled: String): String = when {
     orgName != null && folderName != null -> "$orgName · $folderName"
@@ -440,40 +505,18 @@ internal fun placeLabel(orgName: String?, folderName: String?, unfiled: String):
     else -> folderName ?: unfiled
 }
 
+/**
+ * No title in the bar: the name is the page's, large, under it. The bar keeps
+ * the back arrow and, on the right, the page's actions.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailTopBar(
-    meta: RecordingMeta?,
-    /** Where the recording is filed — the chip under the title. Null hides it. */
-    place: String?,
-    /** The chip's tap: "Move to…". Null while a move is in flight. */
-    onPlaceClick: (() -> Unit)?,
-    onBack: () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-) {
+private fun DetailTopBar(onBack: () -> Unit, actions: @Composable RowScope.() -> Unit) {
     TopAppBar(
-        title = {
-            Column {
-                Text(
-                    // "Untitled recording" once there is a recording to be
-                    // untitled; the neutral "Recording" while it loads or failed.
-                    text = when {
-                        meta == null -> stringResource(R.string.detail_title)
-                        meta.title.isEmpty() -> stringResource(R.string.recording_untitled)
-                        else -> meta.title
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (place != null) PlaceChip(place, onPlaceClick)
-            }
-        },
+        title = {},
         navigationIcon = {
             IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    stringResource(R.string.action_back),
-                )
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
             }
         },
         actions = actions,
@@ -481,49 +524,8 @@ private fun DetailTopBar(
 }
 
 /**
- * The folder under the title, as a small tappable chip — the one-tap door to
- * "Move to…", where the overflow menu was the only one. Quiet on purpose: the
- * title is the heading, and this is the line under it that says where it lives.
- */
-@Composable
-private fun PlaceChip(place: String, onClick: (() -> Unit)?) {
-    val description = stringResource(R.string.detail_folder_chip, place)
-    Row(
-        modifier = Modifier
-            .padding(top = 2.dp)
-            .clip(MaterialTheme.shapes.small)
-            .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = LibraryIcons.Folder,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = place,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Icon(
-            imageVector = Icons.Default.ArrowDropDown,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
-        )
-    }
-}
-
-/**
- * Everything the toolbar's copy button and `⋯` menu act on, gathered so the
- * three composables that draw them take one value instead of eight.
+ * Everything the toolbar and the `⋯` menu act on, gathered so the composables
+ * that draw them take one value instead of eight.
  */
 @Stable
 private class DetailMenu(
@@ -536,18 +538,20 @@ private class DetailMenu(
     val retranscribe: RetranscribeState,
     /** Null for an org recording or the sample: re-transcribing writes through the personal endpoints. */
     val onRetranscribe: (() -> Unit)?,
-    /** Null until the recording has loaded. */
-    val onMoveToFolder: (() -> Unit)?,
+    /** Null where deleting is not on offer (an organization's recording). */
+    val onDelete: (() -> Unit)?,
+    /** Whether the recording has loaded, so it can be filed. */
+    val canFile: Boolean,
     private val onCopiedWithPrompt: () -> Unit,
 ) {
     /** Whether the `⋯` menu is down. Here so a demo route can open it. */
     var open by mutableStateOf(false)
 
-    /** Bumped by "Copy with analysis prompt", so the copy button says "Copied" for it too. */
-    var promptCopies by mutableIntStateOf(0)
+    /** Bumped by every copy, so the `⋯` glyph says "Copied" for a moment. */
+    var copies by mutableIntStateOf(0)
         private set
 
-    /** The share sheet with the analysis prompt; the checklist ticks once a target is picked. */
+    /** 連接 AI: the share sheet with the analysis prompt; the checklist ticks once a target is picked. */
     fun shareToAI() {
         TranscriptClipboard.shareToAI(
             context,
@@ -556,19 +560,20 @@ private class DetailMenu(
         )
     }
 
+    /** The guide bar's "Copy with analysis prompt". */
     fun copyWithPrompt() {
         val payload = handoff()
         if (payload.isEmpty()) return
         TranscriptClipboard.write(context, payload, context.getString(R.string.transcript_clip_label))
-        promptCopies++
+        copies++
         onCopiedWithPrompt()
     }
 
-    fun sharePlain() {
-        val payload = transcript()
-        if (payload.isNotEmpty()) {
-            TranscriptClipboard.share(context, payload, context.getString(R.string.transcript_share_title))
-        }
+    /** The menu's one copy: the open tab's text. */
+    fun copy(payload: String) {
+        if (payload.isEmpty()) return
+        TranscriptClipboard.write(context, payload, context.getString(R.string.transcript_clip_label))
+        copies++
     }
 }
 
@@ -577,11 +582,10 @@ private fun rememberDetailMenu(
     viewModel: RecordingDetailViewModel,
     meta: RecordingMeta?,
     readable: List<TranscriptSegmentDto>,
-    onMoveToFolder: () -> Unit,
 ): DetailMenu {
     val context = LocalContext.current
     val retranscribe by viewModel.retranscribe.collectAsState()
-    val menu = remember(meta, retranscribe) {
+    return remember(meta, retranscribe) {
         DetailMenu(
             context = context,
             transcript = { plainTranscriptOf(context, meta, readable) },
@@ -589,16 +593,16 @@ private fun rememberDetailMenu(
             transcriptEmpty = readable.isEmpty(),
             retranscribe = retranscribe,
             onRetranscribe = if (viewModel.canRetranscribe) viewModel::askToRetranscribe else null,
-            onMoveToFolder = if (meta != null) onMoveToFolder else null,
+            onDelete = if (viewModel.canDelete && meta != null) viewModel::askToDelete else null,
+            canFile = meta != null,
             onCopiedWithPrompt = viewModel::noteCopiedWithPrompt,
         )
     }
-    return menu
 }
 
 /**
  * `parley://demo/share-menu` over a loaded recording opens the `⋯` menu, once
- * per request — the review frame for the hand-off entries.
+ * per request — the review frame for the menu.
  */
 @Composable
 private fun DemoShareMenuRequest(metaLoaded: Boolean, onOpen: () -> Unit) {
@@ -615,37 +619,322 @@ private fun DemoShareMenuRequest(metaLoaded: Boolean, onOpen: () -> Unit) {
     }
 }
 
+/** The menu's one copy: what it is called on the open tab, and what it puts on the clipboard (null: nothing to copy). */
+@Immutable
+private class TabCopy(@StringRes val label: Int, val text: () -> String?)
+
+/**
+ * 「複製總結」 and the rest, named after the open tab so it says what lands on
+ * the clipboard — the desktop's `study.copy.page`. 評分 and 回放 copy the
+ * transcript.
+ */
 @Composable
-private fun DetailToolbarActions(menu: DetailMenu, showsSearch: Boolean, onToggleSearch: () -> Unit) {
-    // Its own button rather than a row in an overflow menu, and
-    // absent rather than inert when there is no transcript: the
-    // same rule the copy button follows. Finding a phrase is
-    // something you do *while reading*, over and over, which is
-    // not a thing to put two taps away.
-    if (showsSearch && !menu.transcriptEmpty) {
-        IconButton(onClick = onToggleSearch) {
-            Icon(
-                Icons.Default.Search,
-                stringResource(R.string.transcript_search),
-            )
+private fun rememberTabCopy(
+    tab: ResultTab,
+    state: RecordingDetailViewModel.UiState,
+    readable: List<TranscriptSegmentDto>,
+): TabCopy {
+    val context = LocalContext.current
+    val meta = state.meta
+    val unassigned = stringResource(R.string.result_unassigned)
+    return remember(tab, state, readable, unassigned) {
+        val transcript = { plainTranscriptOf(context, meta, readable).takeIf { it.isNotBlank() } }
+        when (tab) {
+            ResultTab.SUMMARY -> TabCopy(R.string.result_copy_summary) {
+                val split = BriefSections.split(state.brief)
+                (listOf(split.lead) + split.sections.map { "## ${it.title}\n${it.body}" })
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\n\n")
+                    .takeIf { it.isNotBlank() }
+            }
+            ResultTab.ACTIONS -> TabCopy(R.string.result_copy_actions) {
+                meta?.let { actionsCopyText(ownerGroups(it, state.actionItems, speakerStrings(context)), unassigned) }
+                    ?.takeIf { it.isNotBlank() }
+            }
+            ResultTab.NOTES -> TabCopy(R.string.result_copy_notes) {
+                meta?.let { MeetingContextParts.notes(it.meetingContext) }?.takeIf { it.isNotBlank() }
+            }
+            ResultTab.CONTEXT -> TabCopy(R.string.result_copy_background) {
+                meta?.let { MeetingContextParts.background(it.meetingContext) }?.takeIf { it.isNotBlank() }
+            }
+            ResultTab.DELIVERY, ResultTab.REPLAY -> TabCopy(R.string.result_copy_transcript, transcript)
         }
     }
-    CopyTranscriptButton(
-        text = menu.transcript,
-        isEmpty = menu.transcriptEmpty,
-        externalCopies = menu.promptCopies,
-    )
-    DetailOverflowMenu(menu)
 }
 
-/** Loading, failed, or the player over the recording's body. */
+/** The action items by owner, as 後續行動 shows them. */
+internal fun ownerGroups(
+    meta: RecordingMeta,
+    items: List<ActionItemRow>,
+    strings: SpeakerLabel.Strings,
+): List<ActionOwners.Group<ActionItemRow>> =
+    ActionOwners.group(items, { ActionOwners.Owner(it.owner, it.ownerKey) }, meta.ownerSpeakers(strings))
+
+/**
+ * 後續行動 as plain text that pastes cleanly into a chat or a note: each
+ * owner's name on its own line, their items numbered under it from 1, a blank
+ * line between owners. No checkboxes, owners or timestamps.
+ */
+internal fun actionsCopyText(groups: List<ActionOwners.Group<ActionItemRow>>, unassigned: String): String =
+    groups.joinToString("\n\n") { group ->
+        (listOf(group.name ?: unassigned) + group.items.mapIndexed { index, item -> "${index + 1}. ${item.text}" })
+            .joinToString("\n")
+    }
+
+/** The menu's Download, while the audio is not on the phone — personal recordings only. */
+@Immutable
+private class DownloadItem(val downloading: Boolean, val percent: Int, val onClick: () -> Unit) {
+    companion object {
+        fun of(viewModel: RecordingDetailViewModel, orgId: String?, playback: PlaybackState): DownloadItem? {
+            if (orgId != null || viewModel.isSample) return null
+            return when (playback.phase) {
+                PlaybackPhase.ABSENT, PlaybackPhase.FAILED -> DownloadItem(false, 0, viewModel::downloadAudio)
+                PlaybackPhase.DOWNLOADING -> DownloadItem(
+                    downloading = true,
+                    percent = (playback.downloadFraction.coerceIn(0f, 1f) * 100).roundToInt(),
+                    onClick = {},
+                )
+                else -> null
+            }
+        }
+    }
+}
+
+/**
+ * The trailing toolbar: search (回放 only), then 連接 AI right next to the
+ * `⋯` menu.
+ */
+@Composable
+private fun DetailToolbarActions(
+    menu: DetailMenu,
+    showsSearch: Boolean,
+    onToggleSearch: () -> Unit,
+    copy: TabCopy,
+    download: DownloadItem?,
+) {
+    // Its own button rather than a menu row, and absent rather than inert
+    // when there is no transcript: finding a phrase is something you do
+    // *while reading*, over and over.
+    if (showsSearch && !menu.transcriptEmpty) {
+        IconButton(onClick = onToggleSearch) {
+            Icon(Icons.Default.Search, stringResource(R.string.transcript_search))
+        }
+    }
+    ConnectAiButton(enabled = !menu.transcriptEmpty, onClick = menu::shareToAI)
+    DetailOverflowMenu(menu, copy, download)
+}
+
+/**
+ * 連接 AI — the desktop's AskYourAi, mapped to what the phone has: the share
+ * sheet, with the analysis prompt wrapped around the transcript. Drawn as a
+ * toolbar glyph in the tint with its words; the plug is the desktop's
+ * (lucide `Plug`).
+ */
+@Composable
+private fun ConnectAiButton(enabled: Boolean, onClick: () -> Unit) {
+    val tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(OnboardingIcons.Plug, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+        Text(
+            text = stringResource(R.string.settings_connect_ai),
+            style = MaterialTheme.typography.bodyMedium,
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * The `⋯` menu — the desktop's 複製 menu: one copy for the open tab (the
+ * transcript with the analysis prompt is what 連接 AI hands over, so it is not
+ * repeated), Download while the audio is not here, Re-transcribe, Delete. No
+ * Move to folder: the folder is on the page, under the name.
+ *
+ * Re-transcribing and deleting sit last and behind a confirmation each: one
+ * spends transcription hours, the other cannot be undone, and neither should
+ * be one mis-tap away from "copy". The glyph turns into a tick for a moment
+ * after a copy — the menu has closed, so that is the whole confirmation.
+ */
+@Composable
+private fun DetailOverflowMenu(menu: DetailMenu, copy: TabCopy, download: DownloadItem?) {
+    val copied = rememberCopiedTick(menu)
+    Box {
+        IconButton(onClick = { menu.open = true }) {
+            if (copied) {
+                Icon(Icons.Default.Check, stringResource(R.string.result_copied))
+            } else {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.detail_more_actions))
+            }
+        }
+        DropdownMenu(expanded = menu.open, onDismissRequest = { menu.open = false }) {
+            DetailMenuItems(menu, copy, download)
+        }
+    }
+}
+
+/** True for [COPIED_MS] after each copy [menu] makes: the `⋯` glyph's tick. */
+@Composable
+private fun rememberCopiedTick(menu: DetailMenu): Boolean {
+    var copied by remember { mutableStateOf(false) }
+    // Keyed on the menu: a new one (the recording reloaded) starts its count again.
+    var handledCopies by remember(menu) { mutableIntStateOf(menu.copies) }
+    LaunchedEffect(menu, menu.copies) {
+        if (menu.copies == handledCopies) return@LaunchedEffect
+        handledCopies = menu.copies
+        copied = true
+        delay(COPIED_MS)
+        copied = false
+    }
+    return copied
+}
+
+/** The `⋯` menu's rows, each closing the menu before it acts. */
+@Composable
+private fun DetailMenuItems(menu: DetailMenu, copy: TabCopy, download: DownloadItem?) {
+    val text = copy.text()
+    if (text != null) {
+        DropdownMenuItem(
+            text = { Text(stringResource(copy.label)) },
+            leadingIcon = { Icon(ResultIcons.Copy, contentDescription = null) },
+            onClick = {
+                menu.open = false
+                menu.copy(text)
+            },
+        )
+    }
+    if (download != null) {
+        if (text != null) HorizontalDivider()
+        DownloadMenuItem(download) {
+            menu.open = false
+            download.onClick()
+        }
+    }
+    val onRetranscribe = menu.onRetranscribe
+    if (onRetranscribe != null) {
+        HorizontalDivider()
+        RetranscribeMenuItem(menu.retranscribe) {
+            menu.open = false
+            onRetranscribe()
+        }
+    }
+    val onDelete = menu.onDelete
+    if (onDelete != null) {
+        HorizontalDivider()
+        DeleteMenuItem {
+            menu.open = false
+            onDelete()
+        }
+    }
+}
+
+/** Download, with its progress in the label while it runs. */
+@Composable
+private fun DownloadMenuItem(download: DownloadItem, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                if (download.downloading) {
+                    stringResource(R.string.result_downloading, download.percent)
+                } else {
+                    stringResource(R.string.result_download)
+                },
+            )
+        },
+        leadingIcon = { Icon(LibraryIcons.Download, contentDescription = null) },
+        enabled = !download.downloading,
+        onClick = onClick,
+    )
+}
+
+/** Delete, the glyph in the same red as the word, not the app's tint. */
+@Composable
+private fun DeleteMenuItem(onClick: () -> Unit) {
+    val red = MaterialTheme.colorScheme.error
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.result_delete)) },
+        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+        colors = MenuDefaults.itemColors(textColor = red, leadingIconColor = red),
+        onClick = onClick,
+    )
+}
+
+/**
+ * "Transcribe again", with the note under the row it is about rather than above
+ * the menu, which is where iOS puts it: a Material menu is read top-down, so a
+ * sentence explaining the item above it needs no rule about which way to look.
+ * Always present, never only-when-disabled — "2 re-transcriptions left" is
+ * exactly what somebody deciding whether to spend one wants to know.
+ */
+@Composable
+private fun RetranscribeMenuItem(state: RetranscribeState, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.retranscribe_action)) },
+        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+        enabled = state.canRequest,
+        onClick = onClick,
+    )
+    Text(
+        text = state.block
+            ?.let { stringResource(retranscribeNoteRes(it)) }
+            ?: stringResource(
+                R.string.retranscribe_remaining,
+                state.retriesRemaining,
+            ),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .width(RETRANSCRIBE_NOTE_WIDTH)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
+}
+
+/** The copy for each reason the action is unavailable. See [RetranscribeBlock]. */
+@StringRes
+internal fun retranscribeNoteRes(block: RetranscribeBlock): Int = when (block) {
+    RetranscribeBlock.IN_FLIGHT -> R.string.retranscribe_already_running
+    RetranscribeBlock.BUDGET_SPENT -> R.string.retranscribe_budget_spent
+    RetranscribeBlock.NO_AUDIO -> R.string.retranscribe_no_audio
+}
+
+/**
+ * The `mic_recovery` prompt for the meeting that just ended and opened this
+ * page — under the filing row, where the record screen used to ask it.
+ */
+@Composable
+private fun EndedMeetingPrompt(viewModel: RecordingDetailViewModel) {
+    val meeting = viewModel.endedMeeting ?: return
+    MicRecoveryPrompt(
+        recordingId = meeting.recordingId,
+        micRecoveries = meeting.finished.micRecoveries,
+        audioRoute = meeting.finished.audioRoute,
+        segments = meeting.segments,
+        elapsedMs = meeting.elapsedMs,
+        modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+    )
+}
+
+/** What the header's rows can open: the folder picker, and the rename prompt from 回放. */
+@Immutable
+private class HeaderHooks(
+    val openPicker: () -> Unit,
+    val onRenameSpeaker: (TranscriptSegmentDto) -> Unit,
+)
+
+/** Loading, failed, or the page: the header over the tabs. */
 @Composable
 private fun DetailContent(
     viewModel: RecordingDetailViewModel,
     state: RecordingDetailViewModel.UiState,
-    playback: PlaybackState,
     orgId: String?,
     pages: PageControl,
+    header: HeaderHooks,
     generate: () -> Unit,
     padding: PaddingValues,
 ) {
@@ -662,38 +951,21 @@ private fun DetailContent(
         )
 
         else -> Column(modifier) {
-            // An org recording's audio cannot be fetched from here (see
-            // `downloadAudio`), so the bar is drawn only when the file is
-            // already on this phone — the case where it can actually play.
-            if (LibraryRules.showsPlaybackBar(orgId, playback.phase)) {
-                PlaybackBar(
-                    state = playback,
-                    actions = remember(viewModel) {
-                        PlaybackBarActions(
-                            onPlayPause = viewModel::togglePlayPause,
-                            onSeek = viewModel::seekTo,
-                            onSetRate = viewModel::setRate,
-                            onCycleRate = viewModel::cycleRate,
-                            onDownload = viewModel::downloadAudio,
-                        )
-                    },
-                    markers = state.findings.map { it.atMs },
-                )
-            }
-            // About the whole recording, not either page: above the switch,
-            // pinned with the player (docs/design/ios-recording-page.md, D6).
-            viewModel.filingCard?.let { FilingSuggestionCard(card = it, gutter = PAGE_GUTTER) }
+            RecordingHeaderBlock(viewModel, meta, orgId, header.openPicker)
+            EndedMeetingPrompt(viewModel)
             val retranscribe by viewModel.retranscribe.collectAsState()
             val prompts by viewModel.prompts.collectAsState()
+            // About the whole recording, so readable from every tab.
             RetranscribeStatus(retranscribe, onStartNow = viewModel::startRetranscriptionNow)
             ProblemPrompts(viewModel, prompts, retranscribe)
+            val playback by viewModel.playbackState.collectAsState()
             DetailBody(
                 meta = meta,
                 state = state,
                 pages = pages,
                 playback = playback,
                 player = remember(viewModel) {
-                    PlayerActions(jumpTo = viewModel::jumpTo, holdTwoX = viewModel::holdTwoX)
+                    PlayerActions(jumpTo = viewModel::jumpTo, holdTwoX = viewModel::holdTwoX, pause = viewModel::pause)
                 },
                 summary = remember(viewModel, generate) {
                     SummaryHooks(
@@ -702,9 +974,31 @@ private fun DetailContent(
                         generate = generate,
                         regenerate = viewModel::regenerate,
                         regenerateAll = viewModel::regenerateAll,
+                        markSelf = viewModel::markSelf,
+                        renameSpeaker = header.onRenameSpeaker,
                     )
                 },
                 study = viewModel.study.collectAsState().value,
+                playbackBar = {
+                    // An org recording's audio cannot be fetched from here (see
+                    // `downloadAudio`), so the bar is drawn only when the file is
+                    // already on this phone — the case where it can actually play.
+                    if (LibraryRules.showsPlaybackBar(orgId, playback.phase)) {
+                        PlaybackBar(
+                            state = playback,
+                            actions = remember(viewModel) {
+                                PlaybackBarActions(
+                                    onPlayPause = viewModel::togglePlayPause,
+                                    onSeek = viewModel::seekTo,
+                                    onSetRate = viewModel::setRate,
+                                    onCycleRate = viewModel::cycleRate,
+                                    onDownload = viewModel::downloadAudio,
+                                )
+                            },
+                            markers = state.findings.map { it.atMs },
+                        )
+                    }
+                },
                 emptyTranscript = emptyTranscriptSlot(viewModel, prompts, retranscribe),
             )
         }
@@ -712,12 +1006,58 @@ private fun DetailContent(
 }
 
 /**
+ * The recording's own header: the name, large, with its pencil, and the
+ * filing row under it. It does not scroll — the tabs do, under it — so
+ * 「變更」 and the tabs are always a tap away.
+ */
+@Composable
+private fun RecordingHeaderBlock(
+    viewModel: RecordingDetailViewModel,
+    meta: RecordingMeta,
+    orgId: String?,
+    openPicker: () -> Unit,
+) {
+    val filing by viewModel.filing.collectAsState()
+    val autoNamed by viewModel.autoNamed.collectAsState()
+    val card = viewModel.filingCard
+    val offer = card?.state?.collectAsState()?.value
+    val washed = card?.cues?.washed?.collectAsState()?.value == true
+    val actions = remember(card, openPicker) {
+        FilingRowActions(
+            openPicker = openPicker,
+            file = { folder -> card?.file(folder) },
+            dismiss = { card?.skip() },
+        )
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = PAGE_GUTTER, end = 8.dp, top = 4.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RecordingTitle(
+            title = meta.title,
+            editable = viewModel.canRename,
+            autoNamed = autoNamed,
+            rename = viewModel::renameTitle,
+        )
+        FilingRow(
+            folderName = viewModel.currentFolderName(),
+            orgName = viewModel.orgName(),
+            // An org recording moves only within its organization, so only
+            // when there are folders to move it between.
+            movable = orgId == null || filing.directory.orgFolders[orgId].orEmpty().isNotEmpty(),
+            offer = offer,
+            highlighted = washed,
+            actions = actions,
+        )
+    }
+}
+
+/**
  * What the transcript page shows in place of "no transcript" when the
  * recording has minutes of audio behind it, or null to keep the one-line
- * default. Pulled out of [DetailContent] so the screen's layout reads as
- * layout; the decisions about which actions the empty state offers — Send
- * only while the prompt is still eligible, "Transcribe again" only when a
- * request would be accepted — live here with it.
+ * default.
  */
 private fun emptyTranscriptSlot(
     viewModel: RecordingDetailViewModel,
@@ -742,12 +1082,9 @@ private fun emptyTranscriptSlot(
 }
 
 /**
- * The two prompts that sit over the transcript rather than in it: "the
- * transcript stops at m:ss" (with "Transcribe again" beside Send, since that
- * is the fix on offer), and the chips after a re-transcription. Under the
- * re-transcription status for the same reason that is outside the list — a
- * line about the whole transcript must not scroll away with its first turn.
- * See [DetailPrompts] for when either is up.
+ * The two prompts that sit over the tabs rather than in them: "the transcript
+ * stops at m:ss" (with "Transcribe again" beside Send, since that is the fix
+ * on offer), and the chips after a re-transcription.
  */
 @Composable
 private fun ProblemPrompts(
@@ -784,8 +1121,7 @@ private fun ProblemPrompts(
 
 /**
  * Nothing to show, and why: an icon, "Couldn't load", and the reason under it —
- * iOS's `ContentUnavailableView`. Ink rather than error red: the screen is not
- * in an error state the reader caused, it simply has nothing to draw.
+ * iOS's `ContentUnavailableView`.
  */
 @Composable
 private fun LoadFailure(failure: DetailLoadFailure, modifier: Modifier = Modifier) {
@@ -825,12 +1161,13 @@ internal fun loadFailureRes(failure: DetailLoadFailure): Int = when (failure) {
     DetailLoadFailure.SIGNED_OUT -> R.string.home_error_signed_out
 }
 
-/** The re-transcription confirmation, the folder picker, and a failed move. */
+/** The re-transcription confirmation, the folder picker, a failed move, and Delete's confirmation. */
 @Composable
 private fun DetailDialogs(
     viewModel: RecordingDetailViewModel,
     retranscribe: RetranscribeState,
     filing: RecordingDetailViewModel.FilingState,
+    delete: RecordingDetailViewModel.DeleteState,
     choosingFolder: Boolean,
     onDismissPicker: () -> Unit,
 ) {
@@ -880,149 +1217,80 @@ private fun DetailDialogs(
             },
         )
     }
-}
 
-/**
- * The `⋯` menu, and the one place on this screen that spends money.
- *
- * ## Why the toolbar was rearranged to make room
- *
- * Four trailing controls plus a back arrow leaves a phone title with about two
- * words, and "Copy" is a labelled `TextButton` rather than an icon, so it is the
- * width of two of them. Something had to leave, and share is what left: it is
- * the least used of the three (the transcript is far more often pasted than sent
- * on), it loses nothing by being a labelled row instead of a glyph, and unlike
- * copy it has no in-place feedback to sacrifice — [CopyTranscriptButton]'s whole
- * confirmation is the label changing to "Copied", which a menu that closes on
- * tap would throw away. Search stays out here because finding a phrase is
- * something you do *while reading*, repeatedly, where re-transcribing is a
- * once-ever action. Net effect: three trailing slots before and after.
- *
- * The `⋯` is rightmost, where Android has always put overflow.
- *
- * ## Why re-transcribing is in here rather than beside copy
- *
- * The same reason iOS gives it a menu: it spends the account's transcription
- * hours and rewrites the document on screen, and an action like that should not
- * sit one mis-tap away from "copy". The extra tap buys a confirmation the person
- * chose to walk towards.
- */
-@Composable
-private fun DetailOverflowMenu(menu: DetailMenu) {
-    Box {
-        IconButton(onClick = { menu.open = true }) {
-            Icon(Icons.Default.MoreVert, stringResource(R.string.detail_more_actions))
-        }
-        DropdownMenu(expanded = menu.open, onDismissRequest = { menu.open = false }) {
-            HandoffMenuItems(menu)
-            val onMoveToFolder = menu.onMoveToFolder
-            if (onMoveToFolder != null) {
-                HorizontalDivider()
-                // Above the paid action, and a plain row: filing is free,
-                // reversible and frequent.
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.library_move_to_folder)) },
-                    leadingIcon = { Icon(LibraryIcons.Folder, contentDescription = null) },
-                    onClick = {
-                        menu.open = false
-                        onMoveToFolder()
-                    },
-                )
-            }
-            val onRetranscribe = menu.onRetranscribe
-            if (onRetranscribe != null) {
-                RetranscribeMenuItem(menu.retranscribe) {
-                    menu.open = false
-                    onRetranscribe()
+    if (delete.confirming) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDelete,
+            title = { Text(stringResource(R.string.result_delete_title)) },
+            text = { Text(stringResource(R.string.result_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmDelete) {
+                    Text(stringResource(R.string.result_delete), color = MaterialTheme.colorScheme.error)
                 }
-            }
-        }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissDelete) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+
+    if (delete.failed) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDelete,
+            title = { Text(stringResource(R.string.home_delete_error_title)) },
+            text = { Text(stringResource(R.string.home_delete_error_failed)) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissDelete) { Text(stringResource(R.string.action_close)) }
+            },
+        )
     }
 }
 
 /**
- * The hand-off to the user's own AI first, the plain share under it — iOS
- * `TranscriptShareMenu`'s order. "Copy with analysis prompt" is here rather
- * than beside the copy button because the button's whole feedback is its own
- * label; it borrows that label instead (see [DetailMenu.promptCopies]).
+ * 回放's rename prompt: a field whose placeholder is the label the speaker
+ * falls back to, so an emptied field says what it will read; Cancel and Save.
+ * Every line of theirs, 評分's switch and 後續行動's headings follow.
  */
 @Composable
-private fun HandoffMenuItems(menu: DetailMenu) {
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.transcript_share_to_ai)) },
-        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-        enabled = !menu.transcriptEmpty,
-        onClick = {
-            menu.open = false
-            menu.shareToAI()
+private fun SpeakerRenameDialog(
+    meta: RecordingMeta,
+    segment: TranscriptSegmentDto,
+    onDismiss: () -> Unit,
+    onSave: (key: String, name: String) -> Unit,
+) {
+    val context = LocalContext.current
+    val key = meta.speakerKey(segment)
+    var draft by rememberSaveable(key) { mutableStateOf(meta.speakerNames[key].orEmpty()) }
+    val unnamed = remember(segment) {
+        SpeakerLabel.fallback(segment.source, segment.speaker, speakerStrings(context))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.result_rename_speaker)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.result_rename_speaker_body))
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it.replace("\n", "") },
+                    placeholder = { Text(unnamed) },
+                    singleLine = true,
+                )
+            }
         },
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.transcript_copy_with_prompt)) },
-        leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
-        enabled = !menu.transcriptEmpty,
-        onClick = {
-            menu.open = false
-            menu.copyWithPrompt()
+        confirmButton = {
+            TextButton(onClick = { onSave(key, draft) }) { Text(stringResource(R.string.result_save)) }
         },
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.transcript_share)) },
-        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-        enabled = !menu.transcriptEmpty,
-        onClick = {
-            menu.open = false
-            menu.sharePlain()
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
     )
 }
 
 /**
- * "Transcribe again", with the note under the row it is about rather than above
- * the menu, which is where iOS puts it: a Material menu is read top-down, so a
- * sentence explaining the item above it needs no rule about which way to look.
- * Always present, never only-when-disabled — "2 re-transcriptions left" is
- * exactly what somebody deciding whether to spend one wants to know, and a note
- * that appeared only on refusal would tell them after the fact.
- */
-@Composable
-private fun RetranscribeMenuItem(state: RetranscribeState, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.retranscribe_action)) },
-        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-        enabled = state.canRequest,
-        onClick = onClick,
-    )
-    Text(
-        text = state.block
-            ?.let { stringResource(retranscribeNoteRes(it)) }
-            ?: stringResource(
-                R.string.retranscribe_remaining,
-                state.retriesRemaining,
-            ),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier
-            .width(RETRANSCRIBE_NOTE_WIDTH)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-    )
-}
-
-/** The copy for each reason the action is unavailable. See [RetranscribeBlock]. */
-@StringRes
-internal fun retranscribeNoteRes(block: RetranscribeBlock): Int = when (block) {
-    RetranscribeBlock.IN_FLIGHT -> R.string.retranscribe_already_running
-    RetranscribeBlock.BUDGET_SPENT -> R.string.retranscribe_budget_spent
-    RetranscribeBlock.NO_AUDIO -> R.string.retranscribe_no_audio
-}
-
-/**
- * The second tap, and the only place the cost is stated.
- *
- * Three things have to be in it, because all three are irreversible surprises:
- * the whole recording goes again, the transcript on screen is replaced by what
- * comes back, and it is billed against the account's hours exactly as a new
- * meeting would be.
+ * The second tap, and the only place the cost is stated: the whole recording
+ * goes again, the transcript on screen is replaced, and it is billed against
+ * the account's hours exactly as a new meeting would be.
  */
 @Composable
 private fun RetranscribeConfirmation(onConfirm: () -> Unit, onDismiss: () -> Unit) {
@@ -1044,26 +1312,9 @@ private fun RetranscribeConfirmation(onConfirm: () -> Unit, onDismiss: () -> Uni
 }
 
 /**
- * What this recording's re-transcription is actually doing, above the pages —
- * iOS `reTranscribeStatus` since 1.14. One of three things, never two:
- *
- * - **Running** — a run is alive: a spinner and "Re-transcribing… this can
- *   take a few minutes." Only then; spinning over a request nothing was
- *   running was the reported bug. No failure line ever sits beside it: a new
- *   attempt has answered the old complaint, or is about to.
- * - **Waiting** — queued, and nothing is running it: the last complaint (if
- *   any), the plain truth about when it will be tried again — with the last
- *   attempt's time — and **Start now**, which runs it here.
- * - **Failed** — nothing is queued; only the refusal that explains a tap that
- *   produced no re-transcription.
- *
- * Deliberately not a spinner over the screen, not a disabled state on the text,
- * and not an item inside the transcript list: the transcript that is already
- * here stays readable, searchable and playable throughout. Outside the
- * `LazyColumn` because a status that scrolled away would be unfindable ten
- * turns down, and an extra list item would break "turn *n* is item *n*" — the
- * arithmetic that follow-the-audio, jumps and the search chevrons all scroll by
- * (see [TranscriptScroll]).
+ * What this recording's re-transcription is actually doing, above the tabs —
+ * iOS `reTranscribeStatus`: running (a spinner), waiting (the last complaint,
+ * when it will be tried again, and **Start now**), or failed. Never two.
  */
 @Composable
 private fun RetranscribeStatus(state: RetranscribeState, onStartNow: () -> Unit) {
@@ -1180,98 +1431,9 @@ private val PAGE_GUTTER = 20.dp
 /** How long the screen waits after arriving before acting on [OpenFor] — iOS waits the same 600 ms. */
 private const val INTENT_DELAY_MS = 600L
 
-/**
- * Which of the two pages is up — iOS `RecordingDetailView.Face`. See
- * `docs/design/ios-recording-page.md`.
- */
-enum class DetailFace { REPORT, TRANSCRIPT }
+/** How long the `⋯` glyph says "Copied" after a copy — iOS's 1.5 s. */
+private const val COPIED_MS = 1_500L
 
-/**
- * The page a recording opens on: the report when there is any analysis to
- * show (a brief, a finding or an action item), the transcript otherwise.
- * Chosen once, when the recording first loads — after that the page is the
- * reader's, and a reload must not flip it out from under them.
- *
- * [forceTranscript] is the screenshot route that frames the transcript for the
- * store listing, as iOS keeps its `transcript` route on the transcript.
- */
-internal fun initialFace(hasAnalysis: Boolean, forceTranscript: Boolean = false): DetailFace =
-    if (hasAnalysis && !forceTranscript) DetailFace.REPORT else DetailFace.TRANSCRIPT
-
-/**
- * Report | Transcript. The segmented control, because two mutually exclusive
- * views of one thing is exactly what it is for, and it reads as that without a
- * word of explanation. Pinned under the player, so switching never needs a
- * scroll back to the top.
- */
-@Composable
-private fun FaceSwitcher(face: DetailFace, onFaceChange: (DetailFace) -> Unit) {
-    val faces = DetailFace.entries
-    Column {
-        SingleChoiceSegmentedButtonRow(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            faces.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = option == face,
-                    onClick = { onFaceChange(option) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = faces.size),
-                    // A page switch, not a choice being confirmed: no tick.
-                    icon = {},
-                ) {
-                    Text(
-                        stringResource(
-                            when (option) {
-                                DetailFace.REPORT -> R.string.detail_face_report
-                                DetailFace.TRANSCRIPT -> R.string.detail_transcript
-                            },
-                        ),
-                    )
-                }
-            }
-        }
-        HorizontalDivider(thickness = 0.5.dp)
-    }
-}
-
-/**
- * The two pages under the pinned player, and everything that ties them
- * together.
- *
- * Only the page that is up is composed, but both scroll states live here, so
- * each page keeps its own scroll position: the reader who jumps from a
- * highlight into the transcript and comes back finds the report where they
- * left it. (iOS stacks both and hides one; composing one is the cheaper way
- * to the same behaviour on Android, where a hidden `LazyColumn` would still
- * lay out.)
- *
- * **Jumping.** Every timestamp on the report — a brief link, an action item, a
- * highlight — switches to the transcript, seeks there, scrolls the turn to the
- * upper third and washes it in the tint for about two seconds. The target turn
- * is [TranscriptAnchor]'s: a brief writes `[0:08]` for a turn that starts at
- * 8.9 s. A recording whose audio is not on the phone still scrolls and lights;
- * it just does not seek.
- *
- * **Following.** While the audio is playing, the turn the playhead is inside is
- * scrolled to the upper third of the viewport — context above it, and a
- * paragraph's worth of what is coming below. A seek goes there too, paused or
- * not: a seek *is* somebody asking to be taken there (iOS #381).
- *
- * **Letting go.** A hand on the transcript turns following off, because
- * somebody reading ahead while the audio runs is doing that on purpose and a
- * player that yanked the page back would make it impossible. Play and seek turn
- * it back on: both are somebody saying where they want to be.
- *
- * **Searching.** Walking matches is the third thing that moves the transcript,
- * and it takes precedence over the playhead while it is happening: every jump
- * to a hit turns following off, because somebody stepping through matches is
- * reading, not listening along. A jump to a hit deliberately does not seek —
- * search is how you find something with your eyes, often while the recording
- * plays on, and the turn's own tap is one tap away for anyone who wants to hear
- * it.
- */
 /**
  * The turn a moment at [ms] belongs to, with the audio sent there when the
  * recording can seek; -1 when the transcript has no turn for it. The scroll is
@@ -1284,25 +1446,53 @@ private fun landOnTurn(ms: Long, starts: List<Long>, playback: PlaybackState, pl
     return turn
 }
 
-/** What the report page can do, wired to the recording's player and summary hooks. */
-private fun reportActions(
-    summary: SummaryHooks,
-    playback: PlaybackState,
-    player: PlayerActions,
-    canGenerate: Boolean,
-    jump: (Long) -> Unit,
-) = ReportActions(
-    canTickActionItems = summary.canTickActionItems,
-    canGenerate = canGenerate,
-    jump = jump,
-    seek = { ms -> if (playback.isSeekable) player.jumpTo(ms) },
-    tickActionItem = summary.tickActionItem,
-    generate = summary.generate,
-    regenerate = summary.regenerate,
-    regenerateAll = summary.regenerateAll,
-    openStudyMenu = DemoMode.navigation.value?.report == DemoMode.ReportScenario.MENU,
-)
+/** The tabs this recording has: 筆記 and 會議背景 only when the meeting has them, 評分 only with something said. */
+internal fun availableTabs(hasNotes: Boolean, hasBackground: Boolean, hasSpeech: Boolean): List<ResultTab> =
+    ResultTab.entries.filter { tab ->
+        when (tab) {
+            ResultTab.NOTES -> hasNotes
+            ResultTab.CONTEXT -> hasBackground
+            ResultTab.DELIVERY -> hasSpeech
+            else -> true
+        }
+    }
 
+/** The line a section shows in place of (or over) its artifact while it is queued, generating or failed. */
+@Composable
+private fun pendingLine(
+    display: ArtifactDisplay?,
+    @StringRes queued: Int,
+    @StringRes running: Int,
+    error: String,
+): Pair<String, ArtifactDisplay>? = when (display) {
+    ArtifactDisplay.QUEUED -> stringResource(queued) to ArtifactDisplay.QUEUED
+    ArtifactDisplay.RUNNING -> stringResource(running) to ArtifactDisplay.RUNNING
+    ArtifactDisplay.ERROR -> error to ArtifactDisplay.ERROR
+    else -> null
+}
+
+/**
+ * The tabs under the header, and everything that ties them together.
+ *
+ * Only the tab that is up is composed, but the transcript's scroll state lives
+ * here, so 回放 keeps its place: the reader who jumps from a summary link into
+ * 回放 and comes back finds it where they left it.
+ *
+ * **Jumping.** Every timestamp on every tab switches to 回放, seeks there,
+ * scrolls the turn to the upper third and washes it in the tint for about two
+ * seconds. The target turn is [TranscriptAnchor]'s. A recording whose audio is
+ * not on the phone still scrolls and lights; it just does not seek.
+ *
+ * **Following.** While the audio is playing, the turn the playhead is inside
+ * is scrolled to the upper third of the viewport. A seek goes there too,
+ * paused or not.
+ *
+ * **Letting go.** A hand on the transcript turns following off; play and seek
+ * turn it back on.
+ *
+ * **Searching.** Walking matches takes precedence over the playhead while it
+ * is happening, and does not seek.
+ */
 @Composable
 private fun DetailBody(
     meta: RecordingMeta,
@@ -1313,53 +1503,48 @@ private fun DetailBody(
     summary: SummaryHooks,
     /** The study pipeline for this recording, or null where the phone does not run it. */
     study: RecordingStudy?,
-    /** What the transcript page shows when it has no turns, when that is more than one line. */
+    /** The player, drawn at the top of 回放. */
+    playbackBar: @Composable () -> Unit,
+    /** What 回放 shows when it has no turns, when that is more than one line. */
     emptyTranscript: (@Composable () -> Unit)? = null,
 ) {
-    val face = pages.face
-    val onFaceChange = pages.onFaceChange
     val searching = pages.searching
     val onCloseSearch = pages.onCloseSearch
     val context = LocalContext.current
+    val strings = remember(context) { speakerStrings(context) }
     val transcriptList = rememberLazyListState()
-    val summaryList = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val segments = remember(meta) { meta.segments.filter { it.isFinal } }
-    val kitSegments = remember(segments) {
-        segments.map { TranscriptSegment(it.id, it.source, it.speaker, it.text, it.isFinal, it.startMs, it.endMs) }
-    }
+    val kitSegments = remember(meta) { meta.segments.map { it.toKitSegment() } }
     val starts = remember(segments) { segments.map { it.startMs } }
     val labels = remember(meta, segments) {
         segments.map { speakerLabel(context, it, meta.speakerName(it)) }
     }
-    // The people in the transcript, in the order they first speak.
-    val speakers = remember(labels) { labels.distinct() }
     val annotations = remember(state.findings, segments) {
         findingsByTurn(state.findings, starts).mapKeys { (turn, _) -> segments[turn].id }
     }
+    val notes = remember(meta) { MeetingContextParts.notes(meta.meetingContext) }
+    val background = remember(meta) { MeetingContextParts.background(meta.meetingContext) }
+    val tabs = remember(notes, background, segments) {
+        availableTabs(notes.isNotEmpty(), background.isNotEmpty(), segments.any { it.text.isNotBlank() })
+    }
+    val tab = if (pages.tab in tabs) pages.tab else ResultTab.SUMMARY
+    val onTabChange = pages.onTabChange
+    val layout = remember(state, study) { ReportLayout.of(state, study) }
 
     var followsAudio by remember { mutableStateOf(true) }
-
-    // What is being searched for. Empty is the whole of the "not searching"
-    // state: no highlights, no counter bar.
     var query by remember { mutableStateOf("") }
-    // Which hit the counter is pointing at, as an index into the hit list. An
-    // index rather than the `Hit` itself because the list is rebuilt from
-    // scratch on every keystroke, and "the third match" survives that where a
-    // value naming a range in a string does not. Clamped at the point of use —
-    // the list can shrink under it between renders.
     var currentHit by remember { mutableIntStateOf(0) }
-
     val matches = rememberTranscriptMatches(segments, query)
     val activeHit = matches.hits.getOrNull(currentHit) ?: matches.hits.firstOrNull()
 
     val scroll = remember(transcriptList) { TranscriptScroll(transcriptList) }
     // No playhead without audio: a turn starting at 0:00 is not "being played"
-    // on a recording that cannot play (iOS answers nil at duration 0).
+    // on a recording that cannot play.
     val currentIndex = if (playback.isSeekable) currentTurnIndex(segments, playback.positionMs) else -1
     val lit = rememberTurnFlash(LIT_HOLD_MS)
     var jumpRequest by remember { mutableStateOf(JumpRequest()) }
-    val onTranscript = face == DetailFace.TRANSCRIPT
+    val onReplay = tab == ResultTab.REPLAY
 
     FollowPlayheadEffects(
         scroll = scroll,
@@ -1367,7 +1552,7 @@ private fun DetailBody(
         isPlaying = playback.isPlaying,
         seekGeneration = playback.seekGeneration,
         currentIndex = currentIndex,
-        visible = onTranscript,
+        visible = onReplay,
         onFollowChange = { followsAudio = it },
     )
     ClearQueryOnCloseEffect(searching = searching, onQueryChange = { query = it })
@@ -1380,26 +1565,22 @@ private fun DetailBody(
     )
     JumpScrollEffect(scroll = scroll, request = jumpRequest)
 
-    // The guide bar's step 2: the transcript, its first turn scrolled to and
-    // lit — "this is a turn; tap it". Deliberately no seek: the step ticks when
-    // the reader taps a line themselves, which is also what glides the
-    // playhead and rings the waveform (#484).
+    // The guide bar's step 2: 回放, its first turn scrolled to and lit — "this
+    // is a turn; tap it". Deliberately no seek.
     val firstTurn = rememberUpdatedState(segments.firstOrNull())
     GuideJumpEffect(request = pages.lapJump) {
         firstTurn.value?.let { first ->
-            onFaceChange(DetailFace.TRANSCRIPT)
+            onTabChange(ResultTab.REPLAY)
             followsAudio = false
             jumpRequest = JumpRequest(turn = 0, serial = jumpRequest.serial + 1)
             lit.light(first.id)
         }
     }
 
-    // A moment in the report, taken to the transcript: switch pages, send the
-    // audio there, scroll the turn into view and light it. The scroll is asked
-    // for separately from the seek because a recording whose audio is not on the
-    // phone cannot seek, and the jump must still land on the words.
+    // A moment on any tab, taken to 回放: switch tabs, send the audio there,
+    // scroll the turn into view and light it.
     val jump: (Long) -> Unit = { ms ->
-        onFaceChange(DetailFace.TRANSCRIPT)
+        onTabChange(ResultTab.REPLAY)
         val turn = landOnTurn(ms, starts, playback, player)
         if (turn >= 0) {
             followsAudio = false
@@ -1409,57 +1590,110 @@ private fun DetailBody(
     }
 
     Column(Modifier.fillMaxSize()) {
-        FaceSwitcher(face = face, onFaceChange = onFaceChange)
-        // Under the switch rather than over the player: searching is a thing you
-        // do *to the transcript*, so it belongs next to the transcript, and it
-        // is not offered on the report at all.
-        if (searching && onTranscript) {
-            SearchField(
-                query = query,
-                onQueryChange = { query = it },
-                hint = stringResource(R.string.transcript_search_hint),
-                onClose = onCloseSearch,
-            )
-        }
-        when (face) {
-            DetailFace.REPORT -> RecordingReportPage(
-                state = state,
-                study = study,
-                speakers = speakers,
-                segments = kitSegments,
-                listState = summaryList,
-                actions = reportActions(summary, playback, player, canGenerate = segments.isNotEmpty(), jump = jump),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            )
-
-            DetailFace.TRANSCRIPT -> {
-                TranscriptPage(
-                    content = TranscriptContent(segments, labels, annotations, emptyTranscript),
-                    scroll = scroll,
-                    decoration = TurnDecoration(
-                        currentIndex = currentIndex,
-                        isSeekable = playback.isSeekable,
-                        matches = matches,
-                        activeHit = activeHit,
-                        onSeek = player.jumpTo,
-                    ),
-                    lit = lit,
-                    isHoldingTwoX = playback.isHoldingTwoX,
-                    onHoldTwoX = player.holdTwoX,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+        ResultTabBar(
+            tabs = tabs,
+            selection = tab,
+            onSelect = onTabChange,
+            counts = mapOf(
+                ResultTab.ACTIONS to state.actionItems.size,
+                ResultTab.NOTES to notes.lines().count { it.isNotBlank() },
+            ),
+            playingElsewhere = playback.isPlaying && !onReplay,
+            onPause = player.pause,
+        )
+        val pageModifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+        when (tab) {
+            ResultTab.SUMMARY -> Box(pageModifier) {
+                SummaryTab(
+                    brief = state.brief,
+                    briefDisplay = layout.brief,
+                    study = study,
+                    canGenerate = segments.isNotEmpty(),
+                    summary = summary,
+                    seek = jump,
                 )
-                if (query.isNotBlank()) {
+            }
+
+            ResultTab.ACTIONS -> Box(pageModifier) {
+                val groups = remember(meta, state.actionItems, strings) { ownerGroups(meta, state.actionItems, strings) }
+                val next = remember(state.brief) { BriefSections.split(state.brief).next }
+                ActionsPage(
+                    groups = groups,
+                    next = next,
+                    pending = pendingLine(
+                        layout.actions,
+                        queued = R.string.report_actions_queued,
+                        running = R.string.report_actions_generating,
+                        error = stringResource(
+                            R.string.report_actions_error,
+                            stringResource(failureText(study?.failures?.get(StudyArtifact.ACTIONS))),
+                        ),
+                    ),
+                    canTick = summary.canTickActionItems,
+                    seek = jump,
+                    tick = summary.tickActionItem,
+                )
+            }
+
+            ResultTab.DELIVERY -> Box(pageModifier) {
+                DeliveryPage(
+                    segments = kitSegments,
+                    speakerNames = meta.speakerNames,
+                    selfSpeaker = meta.selfSpeaker,
+                    tone = DeliveryTone(
+                        assessment = state.delivery,
+                        status = study?.display(StudyArtifact.DELIVERY),
+                    ),
+                    strings = strings,
+                    markSelf = summary.markSelf,
+                    seek = jump,
+                )
+            }
+
+            ResultTab.NOTES -> Box(pageModifier) {
+                ContextPage(stringResource(R.string.result_notes_caption), notes, jump)
+            }
+
+            ResultTab.CONTEXT -> Box(pageModifier) {
+                ContextPage(stringResource(R.string.result_context_caption), background, jump)
+            }
+
+            ResultTab.REPLAY -> ReplayTab(
+                playbackBar = playbackBar,
+                search = ReplaySearch(
+                    open = searching,
+                    query = query,
+                    onQueryChange = { query = it },
+                    onClose = onCloseSearch,
+                ),
+                transcript = {
+                    TranscriptPage(
+                        content = TranscriptContent(segments, labels, annotations, emptyTranscript),
+                        scroll = scroll,
+                        decoration = TurnDecoration(
+                            currentIndex = currentIndex,
+                            isSeekable = playback.isSeekable,
+                            matches = matches,
+                            activeHit = activeHit,
+                            onSeek = player.jumpTo,
+                            onRename = summary.renameSpeaker,
+                        ),
+                        lit = lit,
+                        isHoldingTwoX = playback.isHoldingTwoX,
+                        onHoldTwoX = player.holdTwoX,
+                        modifier = it,
+                    )
+                },
+                matchBar = {
                     MatchBar(
                         hits = matches.hits,
                         currentHit = currentHit,
                         onStep = { delta ->
                             stepHit(currentHit, delta, matches.hits.size)?.let { next ->
                                 currentHit = next
-                                // The playhead gives way — see this function's doc.
+                                // The playhead gives way — see DetailBody's doc.
                                 followsAudio = false
                                 scope.launch {
                                     scroll.toHit(matches.hits[next], matches.turnIndexById)
@@ -1467,36 +1701,118 @@ private fun DetailBody(
                             }
                         },
                     )
-                }
-            }
+                },
+                modifier = pageModifier,
+            )
         }
     }
 }
 
+/** 總結: the brief, led by the analysis chip where the phone runs the analysis. */
+@Composable
+private fun SummaryTab(
+    brief: String,
+    briefDisplay: ArtifactDisplay?,
+    study: RecordingStudy?,
+    canGenerate: Boolean,
+    summary: SummaryHooks,
+    seek: (Long) -> Unit,
+) {
+    val chip: (@Composable () -> Unit)? = if (study != null) {
+        {
+            StudyChip(
+                study = study,
+                onRegenerate = summary.regenerate,
+                onRegenerateAll = summary.regenerateAll,
+                openInitially = DemoMode.navigation.value?.report == DemoMode.ReportScenario.MENU,
+            )
+        }
+    } else {
+        null
+    }
+    SummaryPage(
+        brief = brief,
+        pending = pendingLine(
+            briefDisplay,
+            queued = R.string.report_brief_queued,
+            running = R.string.report_brief_generating,
+            error = stringResource(R.string.report_brief_error),
+        ),
+        canGenerate = canGenerate,
+        offerHandoff = study == null || !study.canSpend,
+        seek = seek,
+        generate = summary.generate,
+        header = chip,
+    )
+}
+
+/** 回放's search field: whether it is open, what is typed, and how to close it. */
+private class ReplaySearch(
+    val open: Boolean,
+    val query: String,
+    val onQueryChange: (String) -> Unit,
+    val onClose: () -> Unit,
+)
+
 /**
- * Which page is up and whether the search field is, with the two ways to
+ * 回放: the player, the search field under it while searching, the transcript
+ * ([transcript] gets the modifier that makes it fill the rest), and the match
+ * bar while there is a query.
+ */
+@Composable
+private fun ReplayTab(
+    playbackBar: @Composable () -> Unit,
+    search: ReplaySearch,
+    transcript: @Composable (Modifier) -> Unit,
+    matchBar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        playbackBar()
+        // Under the player: searching is a thing you do *to the transcript*.
+        if (search.open) {
+            SearchField(
+                query = search.query,
+                onQueryChange = search.onQueryChange,
+                hint = stringResource(R.string.transcript_search_hint),
+                onClose = search.onClose,
+            )
+        }
+        transcript(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        )
+        if (search.query.isNotBlank()) matchBar()
+    }
+}
+
+/**
+ * Which tab is up and whether the search field is, with the two ways to
  * change them — held by the screen, because the toolbar drives both.
  */
 @Immutable
 private class PageControl(
-    val face: DetailFace,
-    val onFaceChange: (DetailFace) -> Unit,
+    val tab: ResultTab,
+    val onTabChange: (ResultTab) -> Unit,
     val searching: Boolean,
     val onCloseSearch: () -> Unit,
     /** Bumped by the guide bar's "Open the transcript" — see [GuideJumpEffect]. */
     val lapJump: Int = 0,
 )
 
-/** The two things the transcript asks of the player. */
+/** What the page asks of the player. */
 @Immutable
 private class PlayerActions(
-    /** A seek asked for from the text — a turn, a timecode, a 💡 line, a report link. */
+    /** A seek asked for from the text — a turn, a timecode, a 💡 line, a summary link. */
     val jumpTo: (Long) -> Unit,
     /** An edge of the transcript is held (2×), or let go. */
     val holdTwoX: (Boolean) -> Unit,
+    /** The tab bar's pause, while 回放 is out of sight. */
+    val pause: () -> Unit,
 )
 
-/** What the report page can do beyond jumping, handed down from the screen. */
+/** What the reading tabs can do beyond jumping, handed down from the screen. */
 @Immutable
 private class SummaryHooks(
     val canTickActionItems: Boolean,
@@ -1504,6 +1820,10 @@ private class SummaryHooks(
     val generate: () -> Unit,
     val regenerate: (StudyArtifact) -> Unit,
     val regenerateAll: () -> Unit,
+    /** 評分's 標記為我 (null clears the mark). */
+    val markSelf: (String?) -> Unit,
+    /** 回放: a speaker's label was tapped. */
+    val renameSpeaker: (TranscriptSegmentDto) -> Unit,
 )
 
 /**
@@ -1938,6 +2258,7 @@ private fun TranscriptList(
                         if (decoration.isSeekable) decoration.onSeek(finding.atMs)
                         lit.light(segment.id)
                     },
+                    onRename = { decoration.onRename(segment) },
                 ),
             )
         }
@@ -2114,6 +2435,8 @@ private data class TurnDecoration(
     val matches: TranscriptMatches,
     val activeHit: TranscriptSearch.Hit?,
     val onSeek: (Long) -> Unit,
+    /** A speaker's label was tapped: rename them. */
+    val onRename: (TranscriptSegmentDto) -> Unit,
 )
 
 /** The two washes a turn can be under. See [TurnFlash]. */
@@ -2143,6 +2466,8 @@ private class TurnActions(
     val canOpenMenu: () -> Boolean,
     val onTap: () -> Unit,
     val onFinding: (FindingRow) -> Unit,
+    /** The speaker label's tap: rename this speaker. */
+    val onRename: () -> Unit,
 )
 
 /**
@@ -2191,7 +2516,7 @@ private fun TranscriptTurn(turn: TurnView, actions: TurnActions) {
             )
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
-        TurnHeading(label = label, startMs = segment.startMs, isCurrent = turn.isCurrent)
+        TurnHeading(label = label, startMs = segment.startMs, isCurrent = turn.isCurrent, onRename = actions.onRename)
         SelectionContainer {
             Text(text = text, style = MaterialTheme.typography.bodyLarge)
         }
@@ -2219,8 +2544,11 @@ private fun TranscriptTurn(turn: TurnView, actions: TurnActions) {
  * would spend the signal on furniture.
  */
 @Composable
-private fun TurnHeading(label: String, startMs: Long, isCurrent: Boolean) {
+private fun TurnHeading(label: String, startMs: Long, isCurrent: Boolean, onRename: () -> Unit) {
+    val renameLabel = stringResource(R.string.result_rename_speaker_named, label)
     Row(verticalAlignment = Alignment.CenterVertically) {
+        // Tapping the name renames the speaker — every line of theirs, 評分's
+        // switch and 後續行動's headings follow (iOS 回放).
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -2229,6 +2557,10 @@ private fun TurnHeading(label: String, startMs: Long, isCurrent: Boolean) {
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.small)
+                .clickable(onClickLabel = renameLabel, role = Role.Button, onClick = onRename)
+                .padding(vertical = 2.dp),
         )
         Spacer(Modifier.width(8.dp))
         Text(

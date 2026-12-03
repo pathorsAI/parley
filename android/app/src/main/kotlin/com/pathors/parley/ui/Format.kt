@@ -59,14 +59,24 @@ fun formatTimestamp(epochMs: Double): String =
 
 /**
  * A recording's creation time as a library row shows it — iOS
- * `RecordingCard.dateLabel`, `.dateTime.month(.abbreviated).day().hour().minute()`:
- * abbreviated month, day and time, no year. "Aug 12, 9:40 AM" on an English
- * phone, 「8月12日 上午9:40」 on a Chinese one. The skeleton goes through the
+ * `RecordingMetaLine.dateLabel`, `.dateTime.month(.abbreviated).day().hour().minute()`:
+ * abbreviated month, day and time. "Aug 12, 9:40 AM" on an English phone,
+ * 「8月12日 上午9:40」 on a Chinese one. The skeleton goes through the
  * platform's best-pattern lookup so the order, the 12/24-hour clock and the
  * separators are the locale's, not ours.
+ *
+ * The year is added for anything outside the current one
+ * ([LibraryRules.showsYear]). Without it a list sorted newest first reads as
+ * out of order the moment it crosses a new year: Mar 8 (this year) above
+ * Jul 17 (last year) looks backwards.
  */
-fun formatRowTimestamp(epochMs: Double, locale: Locale = Locale.getDefault()): String {
-    val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMdjmm")
+fun formatRowTimestamp(
+    epochMs: Double,
+    locale: Locale = Locale.getDefault(),
+    nowMs: Long = System.currentTimeMillis(),
+): String {
+    val skeleton = if (LibraryRules.showsYear(epochMs.toLong(), nowMs)) "yMMMdjmm" else "MMMdjmm"
+    val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
     return java.text.SimpleDateFormat(pattern, locale).format(Date(epochMs.toLong()))
 }
 
@@ -83,13 +93,14 @@ fun speakerStrings(context: Context): SpeakerLabel.Strings = SpeakerLabel.String
     youNumbered = context.getString(R.string.speaker_you_numbered),
     them = context.getString(R.string.speaker_them),
     remoteNumbered = context.getString(R.string.speaker_remote_numbered),
-    lettered = context.getString(R.string.speaker_label),
+    numbered = context.getString(R.string.speaker_label),
 )
 
 /**
- * The label for a phone's own (`mix`) speaker: "Speaker A", "Speaker B" …, and
- * `…` while diarization has not decided (index 0) — iOS `speakerLetter`, which
- * is what the live screen and the stored transcript both show there.
+ * The label for a phone's own (`mix`) speaker: 「說話者 N」/ "Speaker N", and
+ * `…` while diarization has not decided (index 0) — iOS
+ * `TranscriptClipboard.liveLabel`, which is what the live screen and the
+ * stored transcript both show there (#809).
  */
 fun speakerLabel(context: Context, speaker: Int): String =
     SpeakerLabel.fallback(SOURCE_MIX, speaker, speakerStrings(context))
@@ -97,7 +108,7 @@ fun speakerLabel(context: Context, speaker: Int): String =
 /**
  * The label for a stored segment: the name the user assigned, else the
  * desktop's rules for its source — "You" / "Them" / "Remote N" for a desktop
- * recording's two sides, letters for a phone's `mix`. iOS
+ * recording's two sides, "Speaker N" for a phone's `mix`. iOS
  * `RecordingMeta.speakerLabel(for:)`; see [SpeakerLabel].
  */
 fun speakerLabel(context: Context, segment: TranscriptSegmentDto, assigned: String?): String =

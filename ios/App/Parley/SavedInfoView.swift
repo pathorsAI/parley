@@ -26,38 +26,44 @@ struct SavedInfoView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                if snippets.isEmpty {
-                    Text("Nothing saved yet.")
-                        .font(.parley.subheadline)
-                        .foregroundStyle(Color(.secondaryLabel))
-                }
-                ForEach(snippets) { snippet in
-                    Button {
-                        editing = Draft(snippet: snippet, isNew: false)
-                    } label: {
-                        row(snippet)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .onDelete(perform: delete)
-                .onMove(perform: move)
-                Button {
-                    editing = Draft(
-                        snippet: Snippet(kind: .mobile, label: "", value: ""), isNew: true)
-                } label: {
-                    Label("Add", systemImage: "plus")
-                }
-            } footer: {
-                SettingsSection.footer("Tap the card button on the Parley keyboard's top row, then tap one to type it. Email, phone and address fields also suggest the matching one on the top row. Everything here stays on this phone.")
+        List {
+            if snippets.isEmpty {
+                Text("Nothing saved yet.")
+                    .font(.parley.subheadline)
+                    .foregroundStyle(Color(.secondaryLabel))
+                    .settingsRow()
+                    .settingsListRow(.first)
             }
+            ForEach(Array(snippets.enumerated()), id: \.element.id) { index, snippet in
+                Button {
+                    editing = Draft(snippet: snippet, isNew: false)
+                } label: {
+                    row(snippet)
+                }
+                .buttonStyle(.plain)
+                // "Add" always closes the card.
+                .settingsListRow(.of(index: index, count: snippets.count, after: true))
+            }
+            .onDelete(perform: delete)
+            .onMove(perform: move)
+            Button {
+                editing = Draft(
+                    snippet: Snippet(kind: .mobile, label: "", value: ""), isNew: true)
+            } label: {
+                Label("Add", systemImage: "plus")
+            }
+            .buttonStyle(SettingsRowButtonStyle())
+            .settingsListRow(.last)
+            SettingsSection.footer("Tap the card button on the Parley keyboard's top row, then tap one to type it. Email, phone and address fields also suggest the matching one on the top row. Everything here stays on this phone.")
+                .settingsListCaption(top: 6)
         }
-        // Pushed from Settings, so it keeps Settings' surfaces — see
-        // `SettingsSection`.
-        .font(.parley.body)
-        .environment(\.defaultMinListRowHeight, 48)
+        // Pushed from Settings, so it wears Settings' cards: `Theme.background`
+        // with a `Theme.card` group. It stays a `List` for swipe-to-delete and
+        // reordering, and each row draws its own slice of the card — see
+        // `settingsListRow`.
+        .modifier(SettingsListPage())
         .navigationTitle("Saved info")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if snippets.count > 1 { EditButton() }
         }
@@ -84,8 +90,9 @@ struct SavedInfoView: View {
             }
             Spacer(minLength: 0)
         }
-        .contentShape(Rectangle())
         .padding(.vertical, 2)
+        .settingsRow()
+        .contentShape(Rectangle())
     }
 
     // MARK: editing
@@ -137,35 +144,55 @@ struct SavedInfoEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Picker("Kind", selection: $draft.kind) {
-                        ForEach(SnippetKind.allCases) { kind in
-                            Label(kind.displayName, systemImage: kind.symbolName).tag(kind)
+            // Settings' cards, drawn by hand like Settings itself: nothing
+            // here swipes, so it needs no `List`.
+            SettingsPageScroll {
+                VStack(alignment: .leading, spacing: 0) {
+                    SettingsGroup {
+                        LabeledContent {
+                            Picker("Kind", selection: $draft.kind) {
+                                ForEach(SnippetKind.allCases) { kind in
+                                    Label(kind.displayName, systemImage: kind.symbolName).tag(kind)
+                                }
+                            }
+                            .settingsMenuPicker()
+                        } label: {
+                            Text("Kind")
+                        }
+                        .settingsRow()
+                        SettingsDivider()
+                        TextField(
+                            "Label", text: $draft.label,
+                            prompt: draft.kind == .custom
+                                ? Text("Label (required)") : Text(verbatim: draft.kind.displayName))
+                            .settingsRow()
+                        SettingsDivider()
+                        TextField("Value", text: $draft.value, axis: .vertical)
+                            .lineLimit(1...4)
+                            .keyboardType(keyboardType)
+                            .textInputAutocapitalization(capitalization)
+                            .autocorrectionDisabled()
+                            .settingsRow()
+                        if let hint {
+                            SettingsDivider()
+                            Label(hint, systemImage: "exclamationmark.triangle")
+                                .font(.parley.caption)
+                                .foregroundStyle(Theme.warning)
+                                .settingsRow()
                         }
                     }
-                    TextField(
-                        "Label", text: $draft.label,
-                        prompt: draft.kind == .custom
-                            ? Text("Label (required)") : Text(verbatim: draft.kind.displayName))
-                    TextField("Value", text: $draft.value, axis: .vertical)
-                        .lineLimit(1...4)
-                        .keyboardType(keyboardType)
-                        .textInputAutocapitalization(capitalization)
-                        .autocorrectionDisabled()
-                    if let hint {
-                        Label(hint, systemImage: "exclamationmark.triangle")
-                            .font(.parley.caption)
-                            .foregroundStyle(Theme.warning)
-                    }
-                } footer: {
                     if draft.kind.isSensitive {
                         SettingsSection.footer("The keyboard shows this masked, like A1••••••89, and types the whole number when you tap it. It is never copied to the clipboard.")
+                            .foregroundStyle(Color(.secondaryLabel))
+                            .padding(.horizontal, SettingsMetrics.rowInset)
+                            .padding(.top, 6)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if let delete {
-                    Section {
+                    SettingsGroup {
                         Button("Delete", role: .destructive) { showDeleteConfirmation = true }
+                            .buttonStyle(SettingsRowButtonStyle())
                             .confirmationDialog(
                                 "Delete this saved info?", isPresented: $showDeleteConfirmation,
                                 titleVisibility: .visible
@@ -178,7 +205,6 @@ struct SavedInfoEditor: View {
                     }
                 }
             }
-            .font(.parley.body)
             .navigationTitle(isNew ? Text("New saved info") : Text("Edit saved info"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -195,6 +221,8 @@ struct SavedInfoEditor: View {
                 }
             }
         }
+        // Or the sheet shows its own grey behind the cards.
+        .presentationBackground(Theme.background)
     }
 
     /// A value, and for 自訂 a label — every other kind falls back to its own

@@ -1,17 +1,19 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Lightbulb, MessageCircleQuestion } from "lucide-react";
 import { formatClock, useStore } from "../../lib/store";
 import { useStickToBottom } from "../../lib/useStickToBottom";
-import { shownGroups, type ShownCard, type ShownGroup } from "../../lib/meeting/liveSuggest";
+import { finalTurns, liveSuggestOn, shownGroups, type ShownCard, type ShownGroup } from "../../lib/meeting/liveSuggest";
+import { openingAgenda } from "../../lib/meeting/openingAgenda";
+import { meetingElapsedMs } from "../../lib/store/meeting";
 import { CLOUD_ENABLED } from "../../lib/flags";
 import { useLiveMeeting } from "../../lib/meeting/liveSession";
 import { meetingCommand } from "../../lib/meeting/meetingWindow";
 import { useI18n } from "../../i18n";
 
-/** The live suggestion on screen, or null: none, or the switch is off. */
+/** The live suggestion on screen, or null: none, or they are off for this meeting. */
 export function useLiveSuggestionCard(): ShownCard | null {
   const card = useLiveMeeting((s) => s.liveSuggestion);
-  const on = useStore((s) => s.settings.liveSuggestions);
+  const on = useLiveMeeting(liveSuggestOn);
   if (!CLOUD_ENABLED || !on || !card || card.items.length === 0) return null;
   return card;
 }
@@ -49,6 +51,51 @@ export function LiveSuggestionLines({
   );
 }
 
+/** The opening, as a card: the agenda's first open items (openingAgenda.ts),
+ *  re-read every few seconds so it leaves on time. Null when it is over. */
+function useOpeningCard(): ShownCard | null {
+  const todos = useLiveMeeting((s) => s.todos);
+  const segments = useLiveMeeting((s) => s.segments);
+  const status = useLiveMeeting((s) => s.meetingStatus);
+  const startedAt = useLiveMeeting((s) => s.meetingStartedAt);
+  const pausedAt = useLiveMeeting((s) => s.meetingPausedAt);
+  const pausedTotal = useLiveMeeting((s) => s.meetingPausedTotalMs);
+  const [now, setNow] = useState(() => Date.now());
+  const running = status === "recording" || status === "paused";
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(id);
+  }, [running]);
+  const elapsedMs = meetingElapsedMs(
+    { meetingStartedAt: startedAt, meetingPausedAt: pausedAt, meetingPausedTotalMs: pausedTotal },
+    now,
+  );
+  const items = openingAgenda({ todos, turns: finalTurns(segments), elapsedMs, running });
+  if (items.length === 0) return null;
+  return {
+    mode: "turn",
+    atMs: 0,
+    finalsAtShow: 0,
+    items: items.map((t) => ({ key: `agenda:${t.id}`, kind: "question", text: t.text, source: null, confidence: 1 })),
+  };
+}
+
+/**
+ * The opening, held where live suggestions appear from the meeting's first
+ * second: the agenda's first items, each leaving as it is ticked or said.
+ * Shown with or without live suggestions on — it is the user's own agenda.
+ * Nothing for a meeting without one.
+ */
+export function OpeningAgendaBar({
+  compact = false,
+  className = "mx-5 mt-3",
+}: Readonly<{ compact?: boolean; className?: string }>) {
+  const card = useOpeningCard();
+  if (!card) return null;
+  return <LiveSuggestionLines card={card} compact={compact} className={`${className} rounded-lg bg-primary/10 px-3 py-2`} />;
+}
+
 /** The full window's suggestion, between the title and the tabs so it shows on
  *  every tab (and above the main window's live screen). */
 export function LiveSuggestionBar({ className = "mx-5 mt-3" }: Readonly<{ className?: string }>) {
@@ -57,35 +104,44 @@ export function LiveSuggestionBar({ className = "mx-5 mt-3" }: Readonly<{ classN
   return <LiveSuggestionLines card={card} className={`${className} rounded-lg bg-primary/10 px-3 py-2`} />;
 }
 
-/** The 即時建議 switch, beside the background button. Needs a Parley Cloud
- *  sign-in: the suggestions are made there. Switched by the main window, which
- *  owns the persisted settings (meetingWindow.ts toggleLiveSuggest). */
-export function LiveSuggestToggle() {
+/** The 即時建議 switch, the 建議 tab's first line — which only a meeting from
+ *  a draft has. On from the start; off here is off for this meeting only.
+ *  Needs a Parley Cloud sign-in (the suggestions are made there): without one
+ *  the line says so instead. Flipped in the main window's live store
+ *  (meetingWindow.ts toggleLiveSuggest). */
+export function LiveSuggestSwitch({ compact = false }: Readonly<{ compact?: boolean }>) {
   const { t } = useI18n();
-  const on = useStore((s) => s.settings.liveSuggestions);
+  const on = useLiveMeeting((s) => s.meetingLiveSuggest);
   const signedIn = useStore((s) => !!s.cloudAuth?.token);
   if (!CLOUD_ENABLED) return null;
-  const switchLabel = on ? t("liveSuggest.turnOff") : t("liveSuggest.turnOn");
-  const label = signedIn ? switchLabel : t("liveSuggest.signIn");
+  const row = compact ? "px-2.5 pt-1.5 text-xs" : "px-3 pt-3 text-sm";
+  if (!signedIn) return <p className={`${row} shrink-0 text-muted-foreground`}>{t("liveSuggest.signIn")}</p>;
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={on}
-      disabled={!signedIn}
-      onClick={() => meetingCommand("toggleLiveSuggest")}
-      className={`grid size-9 shrink-0 place-items-center rounded-[10px] border transition-colors hover:bg-muted disabled:opacity-50 ${
-        on && signedIn ? "border-primary/40 bg-primary/10 text-primary" : "bg-background text-foreground/80"
-      }`}
-    >
-      <Lightbulb className="size-4" />
-    </button>
+    <div className={`${row} flex shrink-0 items-center gap-2 text-foreground/80`}>
+      <span id="live-suggest-switch">{t("liveSuggest.switch")}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-labelledby="live-suggest-switch"
+        onClick={() => meetingCommand("toggleLiveSuggest")}
+        className={`relative ml-auto inline-flex h-[18px] w-[30px] shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+          on ? "bg-primary" : "bg-muted-foreground/30"
+        }`}
+      >
+        <span
+          aria-hidden
+          className={`size-3.5 rounded-full bg-background shadow-sm transition-transform ${
+            on ? "translate-x-[14px]" : "translate-x-0.5"
+          }`}
+        />
+      </button>
+    </div>
   );
 }
 
 /**
- * The 教練 tab: every suggestion this meeting, as a running list that only
+ * The 建議 tab: every suggestion this meeting, as a running list that only
  * grows — oldest at the top, the newest at the bottom and followed while the
  * reader is there — so what was offered a few minutes ago is still there to
  * look back at. The one still current (not yet expired) stands out; the rest
@@ -98,7 +154,7 @@ export function LiveSuggestionFeed({ compact = false }: Readonly<{ compact?: boo
   const { t } = useI18n();
   const log = useLiveMeeting((s) => s.liveSuggestLog);
   const current = useLiveMeeting((s) => s.liveSuggestion);
-  const on = useStore((s) => s.settings.liveSuggestions);
+  const on = useLiveMeeting(liveSuggestOn);
   const groups = useMemo(() => shownGroups(log), [log]);
   const { viewportRef } = useStickToBottom([groups.length]);
 

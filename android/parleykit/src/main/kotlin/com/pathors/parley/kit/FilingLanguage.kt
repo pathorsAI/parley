@@ -9,11 +9,12 @@ package com.pathors.parley.kit
  *
  * The app layer decides which one applies (it owns the Android resources that
  * say what the user is reading); this type only carries the decision into the
- * prompt, which keeps `:parleykit` free of Android context.
+ * request (the task's `language` param, [AiTask]), which keeps `:parleykit`
+ * free of Android context.
  */
-enum class FilingLanguage(val instruction: String) {
-    ZH_TW(FilingPrompt.LANGUAGE_INSTRUCTION_ZH_TW),
-    EN(FilingPrompt.LANGUAGE_INSTRUCTION_EN),
+enum class FilingLanguage {
+    ZH_TW,
+    EN,
     ;
 
     companion object {

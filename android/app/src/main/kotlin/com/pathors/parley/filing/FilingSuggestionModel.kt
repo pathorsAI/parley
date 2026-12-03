@@ -208,7 +208,13 @@ data class FilingUiState(
         get() = phase == FilingPhase.THINKING || (phase == FilingPhase.OFFERING && hasSomethingToOffer)
 
     private companion object {
-        const val MAX_FOLDERS = 3
+        /**
+         * One folder on the phone: the model's best answer, then 選其他資料夾…
+         * and 先不歸檔. The model may return two or three (the desktop shows
+         * them all), but a row of near-equal chips on a narrow screen reads as
+         * "file it in all of these"; the runners-up are a tap away in the picker.
+         */
+        const val MAX_FOLDERS = 1
     }
 }
 
@@ -235,7 +241,7 @@ data class FilingUiState(
  * write that threw leaves the offer open, because it is still worth taking.
  *
  * Plain suspend functions over a [StateFlow], so the rules can be tested
- * against a mock server without a ViewModel; `FilingSuggestionViewModel` owns
+ * against a mock server without a ViewModel; the result page's `FilingCardController` owns
  * the coroutines.
  */
 class FilingSuggestionModel(
@@ -295,10 +301,19 @@ class FilingSuggestionModel(
      * final transcript as the screen holds it — read only if the uploaded meta
      * somehow carries none, since the stored one is what every other device
      * reads. Never throws: any failure is "no suggestion".
+     *
+     * [named] / [filed]: the user gave the meeting its name or its folder on the
+     * record screen while it recorded, so that half is not offered — see
+     * [FilingPass.generate].
      */
-    suspend fun run(recordingId: String, spoken: List<TranscriptSegment>) {
+    suspend fun run(
+        recordingId: String,
+        spoken: List<TranscriptSegment>,
+        named: Boolean = false,
+        filed: Boolean = false,
+    ) {
         val offered = try {
-            suggest(recordingId, spoken)
+            suggest(recordingId, spoken, named, filed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -315,7 +330,12 @@ class FilingSuggestionModel(
         _state.value = offered
     }
 
-    private suspend fun suggest(recordingId: String, spoken: List<TranscriptSegment>): FilingUiState? {
+    private suspend fun suggest(
+        recordingId: String,
+        spoken: List<TranscriptSegment>,
+        named: Boolean,
+        filed: Boolean,
+    ): FilingUiState? {
         // The cloud's meta rather than what the screen remembers: it is what
         // the server holds — the title and folder the upload actually wrote,
         // the names typed for the speakers — and it says whether another
@@ -323,7 +343,8 @@ class FilingSuggestionModel(
         // produced before it returns, so the offer below is the same one the
         // desktop and the recording page will see if this one goes unanswered.
         val pass = this.pass ?: return null
-        val generated = pass.generate(recordingId, fallbackSegments = spoken) ?: return null
+        val generated = pass.generate(recordingId, fallbackSegments = spoken, named = named, filed = filed)
+            ?: return null
         return FilingUiState(
             phase = FilingPhase.OFFERING,
             suggestion = generated.suggestion,
@@ -496,6 +517,84 @@ class FilingSuggestionModel(
         is FolderTarget.Existing -> target.id
         FolderTarget.Root, is FolderTarget.Org -> null
         is FolderTarget.New -> createFolder(target.name).id
+    }
+
+    /**
+     * Name the recording with the offer's title now, and leave the folder half
+     * on offer — the result page's way, iOS `FilingSuggestionModel.applyTitle`
+     * (the desktop's `applySuggestedTitle`): the page shows one folder to
+     * confirm under a name that is already there, rather than a form.
+     *
+     * Only while the recording is still called what it was when the offer
+     * was made: a rename in the meantime (here, or on another device) is the
+     * user's answer, and the title is dropped. Either way the title half is
+     * answered. The folder half stays pending in the meta, title-less, so the
+     * desktop and a later visit offer the same folder and never a second name.
+     *
+     * @return whether the recording now has the proposed name.
+     */
+    suspend fun applyProposedTitle(): Boolean {
+        val target = this.target ?: return false
+        val current = _state.value
+        if (current.isWriting) return false
+        val title = current.proposedTitle ?: return false
+        val expected = current.currentTitle
+        val folders = current.suggestion?.folders.orEmpty()
+        _state.update { it.copy(isWriting = true) }
+        val renamed = try {
+            when (target) {
+                is FilingTarget.Cloud -> writeCloudTitle(target.recordingId, title, expected, folders)
+                is FilingTarget.Sample -> {
+                    target.store.setTitle(title)
+                    true
+                }
+            }
+        } catch (e: CancellationException) {
+            _state.update { it.copy(isWriting = false) }
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
+        _state.update {
+            it.copy(
+                isWriting = false,
+                titleAnswered = true,
+                currentTitle = if (renamed) title else it.currentTitle,
+            )
+        }
+        if (target is FilingTarget.Sample && !_state.value.hasSomethingToOffer) target.store.answerSuggestion()
+        return renamed
+    }
+
+    /**
+     * [applyProposedTitle]'s read-modify-write of a cloud recording's meta: the
+     * title half answered, the folder half left pending title-less (or the
+     * whole offer answered when it had no folder), and the name written only
+     * if the recording is still called [expected].
+     *
+     * @return whether the name was written.
+     */
+    private suspend fun writeCloudTitle(
+        id: String,
+        title: String,
+        expected: String,
+        folders: List<FilingFolderSuggestion>,
+    ): Boolean {
+        var wrote = false
+        cloud.editRecording(id) { meta ->
+            val pending = if (folders.isEmpty()) {
+                meta.withFilingAnswered()
+            } else {
+                meta.withFilingSuggestion(FilingSuggestion(title = "", folders = folders))
+            }
+            if (meta.title == expected) {
+                wrote = true
+                pending.withTitle(title)
+            } else {
+                pending
+            }
+        }
+        return wrote
     }
 
     // ── declining ────────────────────────────────────────────────────────────

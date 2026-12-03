@@ -12,6 +12,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private const val STAMP_TITLE = "Meeting Sep 7, 3:20 PM"
+private const val ACME_PLAN_TITLE = "Meeting with Acme 2025 plan"
+private const val RETRO_TITLE = "Sprint 12 retro"
+
 /**
  * The rules that stand between a model's answer and the user's library. The
  * recording already has a name and a home, so every gate here is free to be
@@ -134,6 +138,103 @@ class FilingSuggesterTest {
         val menu = FilingSuggester.folderMenu(emptyList())
         assertTrue(menu.contains("NO folders yet"))
         assertTrue(menu.contains("isNew: true"))
+    }
+
+    // ── what each folder holds ──────────────────────────────────────────────
+
+    private fun rec(id: String, folderId: String?, title: String, createdAtMs: Double) =
+        FilingRecording(id = id, folderId = folderId, title = title, createdAtMs = createdAtMs)
+
+    /**
+     * The desktop's `filingUserMessage` pins these exact bytes for the same
+     * input (`src/lib/ai/filing.test.ts`); every platform sends them.
+     */
+    @Test
+    fun `the folder menu carries notes and recent titles byte for byte`() {
+        val recordings = listOf(
+            rec("r1", ENG_ID, "英文練習 — The Office S2E9 Email Surveillance 討論場", 5.0),
+            rec("r2", ENG_ID, "The Office S1E5", 4.0),
+            rec("r3", ENG_ID, "即時會議 · 2026/11/25 下午4:01:02", 6.0),
+            rec("cur", ENG_ID, "The Office S3E1", 9.0),
+            rec("r4", INT_ID, "Sprint 12 retro\n下週排程", 3.0),
+            rec("r5", INT_ID, "x".repeat(90), 2.0),
+        )
+        val examples = FilingSuggester.folderExamples(recordings, excludeId = "cur")
+        val message = FilingSuggester.userMessage(
+            "",
+            listOf(
+                FilingFolder(ENG_ID, "英文練習", note = " 看影集\n練英文 "),
+                FilingFolder(INT_ID, "內部會議"),
+                FilingFolder("f-bd", "客戶與 BD"),
+            ),
+            "T",
+            examples = examples,
+        )
+        assertEquals(
+            "The recording is currently called: (untitled)\n\n" +
+                "The user's existing folders (each may show the user's note about it and the titles of its most recent recordings):\n" +
+                "- 英文練習 — note: 看影集 練英文\n" +
+                "  recent: 英文練習 — The Office S2E9 Email Surveillance 討論場; The Office S1E5\n" +
+                "- 內部會議\n" +
+                "  recent: Sprint 12 retro 下週排程; " + "x".repeat(80) + "…\n" +
+                "- 客戶與 BD\n\n" +
+                "Transcript:\nT",
+            message,
+        )
+    }
+
+    @Test
+    fun `placeholder titles say nothing about a folder`() {
+        listOf(
+            STAMP_TITLE,
+            "會議 2025年9月18日 下午3:20",
+            "New Recording 12",
+            "即時會議 · 2026/11/25 下午4:01:02",
+            "   ",
+        ).forEach { assertTrue(it, FilingSuggester.isPlaceholderTitle(it)) }
+        listOf(RETRO_TITLE, ACME_PLAN_TITLE, "The Office S1E5").forEach {
+            assertFalse(it, FilingSuggester.isPlaceholderTitle(it))
+        }
+    }
+
+    @Test
+    fun `examples skip placeholders and the recording being filed`() {
+        val examples = FilingSuggester.folderExamples(
+            listOf(
+                rec("a", ENG_ID, STAMP_TITLE, 5.0),
+                rec("b", ENG_ID, "會議 2025年9月18日 下午3:20", 4.0),
+                rec("c", ENG_ID, "New Recording 12", 3.0),
+                rec("d", ENG_ID, RETRO_TITLE, 2.0),
+                rec("e", ENG_ID, ACME_PLAN_TITLE, 1.0),
+                rec("cur", ENG_ID, "Itself", 9.0),
+                rec("loose", null, "Unfiled talk", 8.0),
+            ),
+            excludeId = "cur",
+        )
+        assertEquals(mapOf(ENG_ID to listOf(RETRO_TITLE, ACME_PLAN_TITLE)), examples)
+    }
+
+    @Test
+    fun `a folder shows at most its five newest titles`() {
+        val recordings = (1..7).map { rec("r$it", ENG_ID, "Episode $it", it.toDouble()) }
+        assertEquals(
+            listOf("Episode 7", "Episode 6", "Episode 5", "Episode 4", "Episode 3"),
+            FilingSuggester.folderExamples(recordings, excludeId = null)[ENG_ID],
+        )
+    }
+
+    @Test
+    fun `clipping collapses unicode whitespace and counts code points`() {
+        assertEquals("a b c", FilingSuggester.clipLine(" a\u3000\u00A0b\n\tc ", 10))
+        assertEquals("😀😀…", FilingSuggester.clipLine("😀😀😀", 2))
+        assertEquals("😀😀", FilingSuggester.clipLine("😀😀", 2))
+    }
+
+    @Test
+    fun `a blank note adds nothing and a long one is cut`() {
+        assertEquals("- $ACME", FilingSuggester.folderMenu(listOf(FilingFolder(ACME_ID, ACME, note = " \n "))).lines()[1])
+        val long = FilingSuggester.folderMenu(listOf(FilingFolder(ACME_ID, ACME, note = "n".repeat(250)))).lines()[1]
+        assertEquals("- $ACME — note: " + "n".repeat(200) + "…", long)
     }
 
     // ── parsing what came back ───────────────────────────────────────────────
@@ -354,36 +455,7 @@ class FilingSuggesterTest {
         assertEquals(short, FilingSuggester.capped(short))
     }
 
-    // ── the prompt and the request ───────────────────────────────────────────
-
-    /**
-     * The desktop and the phones file the same person's recordings into the same
-     * registry, so the rules travel verbatim.
-     */
-    @Test
-    fun `the prompt carries the desktop's filing rules`() {
-        val prompt = FilingSuggester.systemPrompt(FilingLanguage.EN)
-        assertTrue(prompt.startsWith("Given a finished meeting transcript, decide what the recording"))
-        assertTrue(prompt.contains("No date and no time."))
-        assertTrue(prompt.contains("Copy an existing folder's name EXACTLY"))
-        assertTrue(prompt.contains("AT MOST ONE candidate"))
-        assertTrue(prompt.contains("2-3 candidates ordered best-first"))
-        assertTrue(prompt.contains("it is shown as a tooltip, not read as prose.\n\nWrite the title and every reason in English"))
-        assertTrue(prompt.endsWith(FilingPrompt.JSON_INSTRUCTION))
-    }
-
-    /** The title follows the app's language, not the language spoken. */
-    @Test
-    fun `the system prompt is rules, then the language, then the JSON shape`() {
-        assertEquals(
-            FilingPrompt.RULES + FilingPrompt.LANGUAGE_INSTRUCTION_ZH_TW + FilingPrompt.JSON_INSTRUCTION,
-            FilingSuggester.systemPrompt(FilingLanguage.ZH_TW),
-        )
-        assertEquals(
-            FilingPrompt.RULES + FilingPrompt.LANGUAGE_INSTRUCTION_EN + FilingPrompt.JSON_INSTRUCTION,
-            FilingSuggester.systemPrompt(FilingLanguage.EN),
-        )
-    }
+    // ── the request ──────────────────────────────────────────────────────────
 
     @Test
     fun `the UI language tag picks the title language`() {
@@ -393,13 +465,6 @@ class FilingSuggesterTest {
         listOf("en", "en-US", "zh-CN", "zh-Hans", "zh-Hans-TW", "zh", "ja-JP", "").forEach {
             assertEquals(it, FilingLanguage.EN, FilingLanguage.forTag(it))
         }
-    }
-
-    @Test
-    fun `the prompt asks for JSON in words`() {
-        val prompt = FilingSuggester.systemPrompt(FilingLanguage.EN)
-        assertTrue(prompt.contains("\"isNew\": boolean"))
-        assertTrue(prompt.contains("no code fences"))
     }
 
     @Test
@@ -422,7 +487,7 @@ class FilingSuggesterTest {
         assertEquals(
             "Meeting context: Renewal with Acme\n\n" +
                 "The recording is currently called: $CLOCK_TITLE\n\n" +
-                "The user's existing folders:\n- $ACME\n\n" +
+                FilingPrompt.FOLDERS_HEADER + "\n- $ACME\n\n" +
                 "Transcript:\n$HELLO_LINE",
             message,
         )
@@ -453,41 +518,41 @@ class FilingSuggesterTest {
         )
     }
 
-    @Test
-    fun `the request uses the fast model and no response format`() {
-        val body = CloudChat.encode(FilingSuggester.request(CLOCK_TITLE, folders, HELLO_LINE, FilingLanguage.EN))
-        val obj = Json.parseToJsonElement(body) as JsonObject
-        assertEquals("parley-fast", obj["model"]?.jsonPrimitive?.content)
-        assertEquals("snake_case, as the OpenAI shape wants", 512, obj["max_tokens"]?.jsonPrimitive?.int)
-        assertNull("unverified against the worker; a rejected request costs the whole pass", obj["response_format"])
-        assertEquals(FilingPrompt.TEMPERATURE, obj["temperature"]?.jsonPrimitive?.content?.toDouble())
-    }
-
-    @Test
-    fun `the request carries the language and the meeting context`() {
-        val request = FilingSuggester.request(CLOCK_TITLE, folders, HELLO_LINE, FilingLanguage.ZH_TW, "Acme renewal")
-        assertEquals(FilingSuggester.systemPrompt(FilingLanguage.ZH_TW), request.messages[0].content)
-        assertTrue(request.messages[1].content.startsWith("Meeting context: Acme renewal\n\n"))
-    }
-
     // ── the whole pass against a fake transport ──────────────────────────────
 
     private class FakeChat(private val reply: String) : ChatCompletions {
         var sent: String? = null
-        var billed: CloudChat.Feature? = null
+        var task: AiTask? = null
+        val billed: CloudChat.Feature? get() = task?.feature
 
-        override suspend fun chatCompletion(requestJson: String, feature: CloudChat.Feature): String {
-            sent = requestJson
-            billed = feature
+        override suspend fun chatCompletion(task: AiTask, userMessage: String): String {
+            this.task = task
+            sent = userMessage
             return reply
         }
+    }
+
+    @Test
+    fun `the pass is the cloud's filing task, in the UI language, with the context in the message`() {
+        val chat = FakeChat(chatReply("{}"))
+        runBlocking {
+            FilingSuggester.suggest(
+                FilingInput(listOf(segment("a", "Hello.")), label, CLOCK_TITLE, meetingContext = "Acme renewal"),
+                folders,
+                chat,
+                FilingLanguage.ZH_TW,
+            )
+        }
+        assertEquals(AiTask.filing(FilingLanguage.ZH_TW), chat.task)
+        assertEquals(mapOf("language" to "zh-TW"), chat.task!!.params)
+        assertTrue(chat.sent.orEmpty().startsWith("Meeting context: Acme renewal\n\n"))
     }
 
     private fun chatReply(content: String): String =
         """{"choices":[{"message":{"role":"assistant","content":${Json.encodeToString(String.serializer(), content)}}}]}"""
 
     private fun suggestWith(chat: ChatCompletions, segments: List<TranscriptSegment> = listOf(segment("a", "Hello."))) =
-        runBlocking { FilingSuggester.suggest(segments, label, CLOCK_TITLE, folders, chat, FilingLanguage.EN) }
+        runBlocking { FilingSuggester.suggest(FilingInput(segments, label, CLOCK_TITLE), folders, chat, FilingLanguage.EN) }
 
     @Test
     fun `suggest returns the gated title and resolved folders`() {
@@ -529,6 +594,29 @@ class FilingSuggesterTest {
         assertNull(chat.sent)
     }
 
+    // ── halves the user answered while recording ─────────────────────────────
+
+    /**
+     * A name typed during the meeting is never proposed over, and a folder
+     * picked then is never second-guessed; nothing left is null. iOS
+     * `FilingPassTests.testAnsweringStripsTheHalvesTheUserGave`.
+     */
+    @Test
+    fun `answering strips the halves the user gave`() {
+        val full = FilingSuggestion(
+            title = RENEWAL,
+            folders = listOf(FilingFolderSuggestion("f-acme", "Acme", "customer")),
+        )
+        assertEquals(full, full.answering(named = false, filed = false))
+        assertEquals("", full.answering(named = true, filed = false)?.title)
+        assertEquals(full.folders, full.answering(named = true, filed = false)?.folders)
+        assertEquals(RENEWAL, full.answering(named = false, filed = true)?.title)
+        assertEquals(emptyList<FilingFolderSuggestion>(), full.answering(named = false, filed = true)?.folders)
+        assertNull(full.answering(named = true, filed = true))
+        assertNull(FilingSuggestion("Acme", emptyList()).answering(named = true, filed = false))
+        assertNull(FilingSuggestion("", full.folders).answering(named = false, filed = true))
+    }
+
     private companion object {
         const val FITS = "fits"
         const val CUSTOMER = "customer"
@@ -543,8 +631,10 @@ class FilingSuggesterTest {
         const val GLOBEX = "Globex"
         const val SALES = "Sales"
         const val ORG_ID = "org-1"
+        const val ENG_ID = "f-eng"
+        const val INT_ID = "f-int"
         const val RENEWAL = "Acme renewal terms"
-        const val CLOCK_TITLE = "Meeting Sep 7, 3:20 PM"
+        const val CLOCK_TITLE = STAMP_TITLE
         const val HELLO_LINE = "[0:00] [Speaker 1] Hello."
         const val SIMPLIFIED_TITLE = "报价讨论"
         const val TRADITIONAL_TITLE = "即時會議"

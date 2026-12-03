@@ -182,22 +182,77 @@ struct MainTabs: View {
     @AppStorage(OnboardingFlag.afterSignInKey) private var onboardingAfterSignIn = false
     @AppStorage(OnboardingFlag.completedKey) private var onboardingCompleted = false
     @AppStorage(OnboardingFlag.stepKey) private var onboardingSavedStep = ""
+    @AppStorage(OnboardingFlag.rerunKey) private var onboardingRerun = false
     #if DEBUG
         @ObservedObject private var demo = ScreenshotDemo.shared
     #endif
+    @ObservedObject private var meeting = LiveMeetingStatus.shared
+
+    /// The three tabs. While a meeting records from another tab the Record
+    /// tab is disabled — glyph and word greyed by the system — since the
+    /// 錄音中 bar is the way back (#803). `Tab(…).disabled` is iOS 18.4; before it
+    /// the tap is refused (`TabRouter.selectFromTabBar`) without the grey.
+    @ViewBuilder
+    private var tabs: some View {
+        let selection = Binding(get: { router.tab }, set: { router.selectFromTabBar($0) })
+        let recordOff = meeting.active && router.tab != .record
+        if #available(iOS 18.4, *) {
+            TabView(selection: selection) {
+                Tab("Record", systemImage: "record.circle", value: AppTab.record) {
+                    LiveView()
+                }
+                .disabled(recordOff)
+                Tab("Library", systemImage: "rectangle.stack", value: AppTab.library) {
+                    // A meeting still recording follows the user here, as a
+                    // bar to tap back into it (#803).
+                    LibraryView()
+                        .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                }
+                Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
+                    SettingsView()
+                        .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                }
+            }
+        } else {
+            TabView(selection: selection) {
+                LiveView()
+                    .tabItem { Label("Record", systemImage: "record.circle") }
+                    .tag(AppTab.record)
+                LibraryView()
+                    .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                    .tabItem { Label("Library", systemImage: "rectangle.stack") }
+                    .tag(AppTab.library)
+                SettingsView()
+                    .safeAreaInset(edge: .bottom) { RecordingReturnBar() }
+                    .tabItem { Label("Settings", systemImage: "gearshape") }
+                    .tag(AppTab.settings)
+            }
+        }
+    }
+
+    /// A disabled tab (Record, while a meeting runs from elsewhere) a shade
+    /// lighter than the system's grey, so it reads as off rather than dim.
+    private static let tabBarAppearance: Void = {
+        let disabled = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor.white.withAlphaComponent(0.22) : UIColor.black.withAlphaComponent(0.18)
+        }
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        for layout in [
+            appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance,
+            appearance.compactInlineLayoutAppearance,
+        ] {
+            layout.disabled.iconColor = disabled
+            layout.disabled.titleTextAttributes = [.foregroundColor: disabled]
+        }
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+    }()
 
     var body: some View {
-        TabView(selection: $router.tab) {
-            LiveView()
-                .tabItem { Label("Record", systemImage: "record.circle") }
-                .tag(AppTab.record)
-            LibraryView()
-                .tabItem { Label("Library", systemImage: "rectangle.stack") }
-                .tag(AppTab.library)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
-        }
+        let _ = Self.tabBarAppearance
+        tabs
         .environmentObject(router)
         // A lock-screen "start recording" lands on the Record tab whatever tab
         // was up when the app was last left.
@@ -211,6 +266,11 @@ struct MainTabs: View {
         #if DEBUG
             // The DEBUG screenshot routes land on a tab without a tap.
             .onReceive(ScreenshotDemo.shared.$tab) { router.tab = $0 }
+            // `settled` / `adjust`: a meeting that has just landed goes through
+            // the same request a real one does.
+            .onReceive(ScreenshotDemo.shared.$endedMeeting) {
+                if let meeting = $0 { router.openEndedMeeting(meeting) }
+            }
         #endif
         .overlay {
             if let start = onboardingStart {
@@ -222,18 +282,22 @@ struct MainTabs: View {
     }
 
     /// Which step to open the wizard on, or nil when there is none to show:
-    /// where it was left, but never before the signed-in confirmation.
+    /// where it was left, but never before the signed-in confirmation — except
+    /// on a re-run from Settings, which starts from the welcome, as the
+    /// desktop's "Re-run onboarding" does.
     private var onboardingStart: OnboardingStep? {
         #if DEBUG
             if let scenario = demo.onboarding, scenario.isAfterSignIn { return scenario.step }
         #endif
         guard onboardingAfterSignIn else { return nil }
+        if onboardingRerun, onboardingSavedStep == OnboardingStep.intro.rawValue { return .intro }
         let saved = OnboardingStep(rawValue: onboardingSavedStep) ?? .account
         return saved.index < OnboardingStep.account.index ? .account : saved
     }
 
     private func finishOnboarding(_ exit: OnboardingExit) {
         onboardingAfterSignIn = false
+        onboardingRerun = false
         onboardingCompleted = true
         onboardingSavedStep = ""
         #if DEBUG

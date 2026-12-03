@@ -95,13 +95,23 @@ class TranscriptFollowTest {
     // ── the page it opens on ─────────────────────────────────────────────────
 
     @Test
-    fun `a recording with analysis opens on its report, one without on its transcript`() {
-        assertEquals(DetailFace.REPORT, initialFace(hasAnalysis = true))
-        assertEquals(DetailFace.TRANSCRIPT, initialFace(hasAnalysis = false))
+    fun `a recording with analysis opens on its summary, one without on replay`() {
+        assertEquals(ResultTab.SUMMARY, initialTab(hasAnalysis = true))
+        assertEquals(ResultTab.REPLAY, initialTab(hasAnalysis = false))
     }
 
     @Test
-    fun `the store-listing transcript frame stays on the transcript`() {
-        assertEquals(DetailFace.TRANSCRIPT, initialFace(hasAnalysis = true, forceTranscript = true))
+    fun `a screenshot route's tab wins`() {
+        assertEquals(ResultTab.REPLAY, initialTab(hasAnalysis = true, forced = ResultTab.REPLAY))
+        assertEquals(ResultTab.DELIVERY, initialTab(hasAnalysis = false, forced = ResultTab.DELIVERY))
+    }
+
+    @Test
+    fun `notes, background and delivery only when the meeting has them`() {
+        assertEquals(
+            listOf(ResultTab.SUMMARY, ResultTab.ACTIONS, ResultTab.REPLAY),
+            availableTabs(hasNotes = false, hasBackground = false, hasSpeech = false),
+        )
+        assertEquals(ResultTab.entries.toList(), availableTabs(hasNotes = true, hasBackground = true, hasSpeech = true))
     }
 }

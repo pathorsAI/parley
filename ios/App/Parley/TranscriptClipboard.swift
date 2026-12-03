@@ -21,20 +21,16 @@ import UIKit
 /// carry names the desktop app assigned. So the caller supplies the label.
 enum TranscriptClipboard {
     /// The live screen's naming rule, kept here so the copied text can't drift
-    /// from what `SegmentRow` renders. Speakers are letters — 「講者 A」/
-    /// "Speaker A", see `speakerLetter` — and index 0 means the provider hasn't
-    /// decided who is talking yet, where an ellipsis admits it rather than
-    /// naming someone.
+    /// from what `SegmentRow` renders: 「說話者 N」/ "Speaker N", the desktop's
+    /// numbers (#809). Index 0 means the provider hasn't decided who is
+    /// talking yet, where an ellipsis admits it rather than naming someone.
     ///
-    /// `Speaker %@` is deliberately the same key ParleyKit's catalog uses for
+    /// `Speaker %lld` is the same key ParleyKit's catalog uses for
     /// `RecordingMeta.speakerLabel`, so the live screen and a recording opened
-    /// later can never name the same speaker two different ways. It is a format
-    /// string filled in afterwards rather than an interpolated key: the latter
-    /// would be a separate, untranslatable key per speaker index.
+    /// later can never name the same speaker two different ways.
     static func liveLabel(for segment: TranscriptSegment) -> String {
-        let letter = speakerLetter(segment.speaker)
-        guard !letter.isEmpty else { return "…" }
-        return String(format: String(localized: "Speaker %@"), letter)
+        guard segment.speaker > 0 else { return "…" }
+        return String(format: String(localized: "Speaker %lld"), segment.speaker)
     }
 
     /// Elapsed time as m:ss, matching the timestamps on screen.
@@ -99,70 +95,6 @@ struct CopyTranscriptButton: View {
         }
         .disabled(isEmpty)
         .accessibilityLabel(copied ? Text("Copied") : Text("Copy transcript"))
-    }
-}
-
-/// The recording screen's share-and-copy menu: the hand-off to the user's own
-/// AI first, the plain copy below a divider.
-///
-/// Replaces `CopyTranscriptButton` on the recording screen only. The live
-/// screen keeps the single button — mid-meeting the reason to copy is the line
-/// that was just said, and there is nothing yet to analyse.
-///
-/// Same confirmation as the button: the glyph turns into a checkmark for a
-/// moment after either copy, since the app has no toast layer. The share
-/// sheet is its own confirmation.
-struct TranscriptShareMenu: View {
-    /// The transcript alone. Evaluated on tap.
-    let plain: () -> String
-    /// The analysis prompt plus the transcript — `HandoffPrompt`.
-    let withPrompt: () -> String
-    let isEmpty: Bool
-    /// Present the share sheet. The screen owns it, because the checklist can
-    /// ask for it too (`RecordingDetailView.presentsShareOnLoad`).
-    let share: () -> Void
-
-    @State private var copied = false
-    @State private var revert: Task<Void, Never>?
-
-    var body: some View {
-        Menu {
-            Button {
-                share()
-            } label: {
-                Label("Share to AI (with analysis prompt)", systemImage: "square.and.arrow.up")
-            }
-            Button {
-                if copy(withPrompt()) { GettingStartedStore.shared.mark(.sharedToAI) }
-            } label: {
-                Label("Copy with analysis prompt", systemImage: "doc.on.clipboard")
-            }
-            Divider()
-            Button {
-                copy(plain())
-            } label: {
-                Label("Copy transcript", systemImage: "doc.on.doc")
-            }
-        } label: {
-            Image(systemName: copied ? "checkmark" : "square.and.arrow.up")
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .disabled(isEmpty)
-        .accessibilityLabel(copied ? Text("Copied") : Text("Share or copy transcript"))
-    }
-
-    @discardableResult
-    private func copy(_ payload: String) -> Bool {
-        guard !payload.isEmpty else { return false }
-        TranscriptClipboard.write(payload)
-        withAnimation { copied = true }
-        revert?.cancel()
-        revert = Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
-            withAnimation { copied = false }
-        }
-        return true
     }
 }
 

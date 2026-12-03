@@ -380,10 +380,15 @@ struct FolderPickerSheet: View {
                     .frame(width: 24)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: title)
-                        .font(isSelected ? .parley.bodyEmphasized : .parley.body)
-                        .foregroundStyle(Color(.label))
-                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        if let color = destination.folderId.flatMap(FolderColorStore.shared.color(for:)) {
+                            FolderColorDot(color: color)
+                        }
+                        Text(verbatim: title)
+                            .font(isSelected ? .parley.bodyEmphasized : .parley.body)
+                            .foregroundStyle(Color(.label))
+                            .lineLimit(2)
+                    }
                     if let caption = isCurrent ? String(localized: "Here now") : caption {
                         Text(verbatim: caption)
                             .font(.parley.caption)

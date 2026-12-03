@@ -5,7 +5,6 @@ mod cache;
 mod capture;
 mod commands;
 mod diarize;
-mod voiceprint;
 mod dock_tile;
 mod hardware;
 mod history;
@@ -29,6 +28,7 @@ mod transcription;
 mod tray;
 mod usage;
 mod voice_typing;
+mod voiceprint;
 // Delay-load hooks for vulkan-1.dll; build.rs links them in under the same
 // condition (Windows, MSVC, not 32-bit x86).
 #[cfg(all(target_os = "windows", target_env = "msvc", not(target_arch = "x86")))]
@@ -82,25 +82,7 @@ pub fn run() {
         // file to the OS app-log dir (macOS: ~/Library/Logs/com.pathors.parley/),
         // plus stdout (dev) and the webview devtools. Captures Rust `log::` macros
         // and — via the frontend wrapper's attachConsole — webview console output.
-        .plugin(
-            tauri_plugin_log::Builder::new()
-                .targets([
-                    Target::new(TargetKind::LogDir {
-                        file_name: Some("parley".into()),
-                    }),
-                    Target::new(TargetKind::Stdout),
-                    Target::new(TargetKind::Webview),
-                ])
-                .level(if cfg!(debug_assertions) {
-                    log::LevelFilter::Debug
-                } else {
-                    log::LevelFilter::Info
-                })
-                .max_file_size(5_000_000) // 5 MB per file
-                .rotation_strategy(RotationStrategy::KeepSome(5))
-                .timezone_strategy(TimezoneStrategy::UseLocal)
-                .build(),
-        )
+        .plugin(log_plugin())
         .plugin(shortcut_plugin)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -142,82 +124,7 @@ pub fn run() {
         // Native menu-bar "Diagnostics" submenu (View Logs + Clear Cache).
         .menu(menu::build)
         .on_menu_event(|app, event| menu::on_event(app, event.id().as_ref()))
-        .setup(|app| {
-            notify_sender::claim(&app.config().identifier);
-            app.manage(mcp::start(app.handle().clone()));
-            // The boot-default push-to-talk combo, live until the frontend
-            // applies the saved selection. A failure is logged, not fatal.
-            hotkey::register_boot_trigger(app.handle());
-            // Start the global fn-key push-to-talk listener (no-op until the
-            // user grants Input Monitoring).
-            hotkey::init(app.handle().clone());
-            // Re-assert the push-to-talk trigger after sleep/wake and session
-            // unlock — Carbon hotkey registrations and CGEventTaps can come
-            // back dead from a sleep cycle.
-            hotkey::install_wake_observer(app.handle().clone());
-            // Tell the frontend how long the machine slept, so a meeting left
-            // recording overnight is ended on wake instead of absorbing the
-            // next morning's meeting.
-            sleep_watch::install(app.handle().clone());
-            // Follow the user across Spaces while the voice-typing overlay is up.
-            voice_typing::install_space_observer(app.handle().clone());
-            // Windows: the notification-area icon the close button hides to.
-            // A failure is logged, not fatal — `tray_active` then answers false
-            // and the close button quits instead of hiding into nowhere.
-            #[cfg(target_os = "windows")]
-            app.manage(tray::TrayState::default());
-            #[cfg(target_os = "windows")]
-            let has_way_back = match tray::install(app.handle()) {
-                Ok(()) => true,
-                Err(e) => {
-                    log::error!("tray: failed to install notification-area icon: {e}");
-                    false
-                }
-            };
-            // macOS: the Dock icon is always there (RunEvent::Reopen below).
-            // Linux (not shipped): nothing to come back through.
-            #[cfg(not(target_os = "windows"))]
-            let has_way_back = cfg!(target_os = "macos");
-            log::info!("app: starting up (parley {})", env!("CARGO_PKG_VERSION"));
-            // The main window is created hidden ("visible": false in every
-            // tauri*.conf.json — Tauri builds config windows BEFORE this closure
-            // runs, so hiding a visible one here would flash it and steal
-            // focus). A login launch leaves it that way: the user asked for
-            // Parley to be RUNNING (voice typing's host lives in this window's
-            // JS), not to look at it. Every other launch shows it here, still
-            // before the page has loaded, which matches the old
-            // visible-at-creation behavior.
-            //
-            // Hidden is the all-day state after a login launch, and macOS
-            // throttles a hidden webview's timers — voice typing's settle and
-            // cap timers in host.ts among them. tauri.macos.conf.json therefore
-            // sets `"backgroundThrottling": "disabled"` on this window (honoured
-            // on macOS 14+). Windows has no per-window switch: WebView2 takes
-            // browser arguments per environment, shared with every other window.
-            //
-            // tao still activates the app at a login launch (its menu bar may
-            // show briefly). Accepted: AppHandle::hide() would avoid it, but a
-            // hidden app keeps the voice-typing overlay panel from coming up.
-            //
-            // An in-app update relaunch inherits `--autostart` from the process
-            // it replaces; the marker the update path left says to show the
-            // window anyway. Taken on every launch, so it is always consumed.
-            let launched_at_login = autostart::is_autostart_launch(std::env::args());
-            let relaunched_after_update = autostart::take_show_on_next_launch(app.handle());
-            if autostart::start_hidden(launched_at_login, has_way_back, relaunched_after_update) {
-                log::info!("app: launched at login; main window stays hidden");
-            } else {
-                if launched_at_login && relaunched_after_update {
-                    log::info!("app: relaunched by an update; showing the main window");
-                }
-                show_main_window(app.handle());
-            }
-            // A LaunchAgent missing AbandonProcessGroup gets it now, so the
-            // next login launch survives an update relaunch (autostart.rs).
-            #[cfg(target_os = "macos")]
-            autostart::repair_launch_agent(app.handle());
-            Ok(())
-        })
+        .setup(setup)
         .invoke_handler(tauri::generate_handler![
             commands::meeting::start_meeting,
             commands::key_check::verify_stt_key,
@@ -338,6 +245,116 @@ pub fn run() {
                 }
             },
         );
+}
+
+/// Rotating log file plus stdout and the webview devtools (see `run`).
+fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_log::Builder::new()
+        .targets([
+            Target::new(TargetKind::LogDir {
+                file_name: Some("parley".into()),
+            }),
+            Target::new(TargetKind::Stdout),
+            Target::new(TargetKind::Webview),
+        ])
+        .level(if cfg!(debug_assertions) {
+            log::LevelFilter::Debug
+        } else {
+            log::LevelFilter::Info
+        })
+        .max_file_size(5_000_000) // 5 MB per file
+        .rotation_strategy(RotationStrategy::KeepSome(5))
+        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .build()
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    notify_sender::claim(&app.config().identifier);
+    app.manage(mcp::start(app.handle().clone()));
+    // The boot-default push-to-talk combo, live until the frontend
+    // applies the saved selection. A failure is logged, not fatal.
+    hotkey::register_boot_trigger(app.handle());
+    // Start the global fn-key push-to-talk listener (no-op until the
+    // user grants Input Monitoring).
+    hotkey::init(app.handle().clone());
+    // Re-assert the push-to-talk trigger after sleep/wake and session
+    // unlock — Carbon hotkey registrations and CGEventTaps can come
+    // back dead from a sleep cycle.
+    hotkey::install_wake_observer(app.handle().clone());
+    // Tell the frontend how long the machine slept, so a meeting left
+    // recording overnight is ended on wake instead of absorbing the
+    // next morning's meeting.
+    sleep_watch::install(app.handle().clone());
+    // Follow the user across Spaces while the voice-typing overlay is up.
+    voice_typing::install_space_observer(app.handle().clone());
+    let has_way_back = install_way_back(app);
+    log::info!("app: starting up (parley {})", env!("CARGO_PKG_VERSION"));
+    show_main_window_unless_login_launch(app.handle(), has_way_back);
+    // A LaunchAgent missing AbandonProcessGroup gets it now, so the
+    // next login launch survives an update relaunch (autostart.rs).
+    #[cfg(target_os = "macos")]
+    autostart::repair_launch_agent(app.handle());
+    Ok(())
+}
+
+/// Whether a hidden main window can be brought back by the user.
+///
+/// Windows: the notification-area icon the close button hides to.
+/// A failure is logged, not fatal — `tray_active` then answers false
+/// and the close button quits instead of hiding into nowhere.
+#[cfg(target_os = "windows")]
+fn install_way_back(app: &tauri::App) -> bool {
+    app.manage(tray::TrayState::default());
+    match tray::install(app.handle()) {
+        Ok(()) => true,
+        Err(e) => {
+            log::error!("tray: failed to install notification-area icon: {e}");
+            false
+        }
+    }
+}
+
+/// macOS: the Dock icon is always there (RunEvent::Reopen in `run`).
+/// Linux (not shipped): nothing to come back through.
+#[cfg(not(target_os = "windows"))]
+fn install_way_back(_app: &tauri::App) -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// The main window is created hidden ("visible": false in every
+/// tauri*.conf.json — Tauri builds config windows BEFORE setup
+/// runs, so hiding a visible one here would flash it and steal
+/// focus). A login launch leaves it that way: the user asked for
+/// Parley to be RUNNING (voice typing's host lives in this window's
+/// JS), not to look at it. Every other launch shows it here, still
+/// before the page has loaded, which matches the old
+/// visible-at-creation behavior.
+///
+/// Hidden is the all-day state after a login launch, and macOS
+/// throttles a hidden webview's timers — voice typing's settle and
+/// cap timers in host.ts among them. tauri.macos.conf.json therefore
+/// sets `"backgroundThrottling": "disabled"` on this window (honoured
+/// on macOS 14+). Windows has no per-window switch: WebView2 takes
+/// browser arguments per environment, shared with every other window.
+///
+/// tao still activates the app at a login launch (its menu bar may
+/// show briefly). Accepted: AppHandle::hide() would avoid it, but a
+/// hidden app keeps the voice-typing overlay panel from coming up.
+///
+/// An in-app update relaunch inherits `--autostart` from the process
+/// it replaces; the marker the update path left says to show the
+/// window anyway. Taken on every launch, so it is always consumed.
+fn show_main_window_unless_login_launch(app: &tauri::AppHandle, has_way_back: bool) {
+    let launched_at_login = autostart::is_autostart_launch(std::env::args());
+    let relaunched_after_update = autostart::take_show_on_next_launch(app);
+    if autostart::start_hidden(launched_at_login, has_way_back, relaunched_after_update) {
+        log::info!("app: launched at login; main window stays hidden");
+        return;
+    }
+    if launched_at_login && relaunched_after_update {
+        log::info!("app: relaunched by an update; showing the main window");
+    }
+    show_main_window(app);
 }
 
 /// Bring the main window back for a Dock-icon click (macOS Reopen), a second
