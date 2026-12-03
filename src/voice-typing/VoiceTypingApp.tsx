@@ -10,7 +10,7 @@ import { log } from "../lib/log";
 import { isTauri } from "../lib/platform";
 import { sameHitRects, toHitRects, type HitRect } from "../lib/voiceTyping/hitRegions";
 import { SessionTranscript } from "../lib/voiceTyping/transcript";
-import { donePill } from "../lib/voiceTyping/overlay";
+import { donePill, REGION_NOTICE_EXTRA_MS } from "../lib/voiceTyping/overlay";
 import {
   CANCEL_ACTION_EVENT,
   CANCEL_UNDO_MS,
@@ -163,6 +163,7 @@ export const VoiceTypingApp = () => {
   // It picks the closing confirmation (see donePill): "Inserted", the paste
   // key to press when no paste went out, a note when polish did not come
   // back.
+  const [regionBlocked, setRegionBlocked] = useState(false);
   const [verdict, setVerdict] = useState<string | null>(null);
 
   const transcript = useRef(new SessionTranscript());
@@ -254,6 +255,7 @@ export const VoiceTypingApp = () => {
     setLimited(false);
     setFading(false);
     setVerdict(null);
+    setRegionBlocked(false);
     setSuggest(null);
     setSuggestAdded(false);
   };
@@ -321,6 +323,7 @@ export const VoiceTypingApp = () => {
           frozen.current = true;
           if (typeof ev.text === "string") setText(ev.text);
           setVerdict(ev.message ?? null);
+          setRegionBlocked(ev.regionBlocked === true);
           // Every done comes with a fresh hide on the host's side, so it is
           // shown in full again.
           setFading(false);
@@ -402,9 +405,10 @@ export const VoiceTypingApp = () => {
   // as the host restarts its hide.
   useEffect(() => {
     if (phase !== "done" || error || suggest) return;
-    const id = setTimeout(() => setFading(true), DONE_DWELL_MS);
+    const dwell = DONE_DWELL_MS + (regionBlocked ? REGION_NOTICE_EXTRA_MS : 0);
+    const id = setTimeout(() => setFading(true), dwell);
     return () => clearTimeout(id);
-  }, [phase, error, suggest, verdict]);
+  }, [phase, error, suggest, verdict, regionBlocked]);
 
   // A cancelled dictation is not "done": its Undo stays fully visible for
   // (almost) the whole offer, then fades just before the host takes the
@@ -426,7 +430,8 @@ export const VoiceTypingApp = () => {
   // The host's start blocks ("no-key", …) and the backend's failure codes
   // share this channel; anything else gets the generic line.
   const errorKey = failureMessageKey("voiceTyping", error);
-  const bubble = error ? t(errorKey) : text;
+  const showRegionNotice = phase === "done" && regionBlocked;
+  const bubble = error ? t(errorKey) : showRegionNotice ? t("ai.error.regionBlocked") : text;
 
   // The "done" confirmation, when the verdict has one.
   const pill = phase === "done" && !error ? donePill(verdict) : null;
@@ -478,7 +483,8 @@ export const VoiceTypingApp = () => {
         <div
           data-overlay-hit
           className={`flex max-h-[84px] max-w-[420px] flex-col justify-end overflow-hidden rounded-[14px] px-3.5 py-1.5 text-center text-[14px] font-medium leading-snug shadow-md ${
-            error ? "bg-destructive text-white" : "bg-foreground text-background"
+            error ? "bg-destructive text-white" :
+              showRegionNotice ? "bg-warning text-warning-foreground" : "bg-foreground text-background"
           } ${phase === "cancelled" ? "opacity-50" : ""}`}
         >
           {/* Bottom-anchored + clipped: the newest words stay visible while a

@@ -80,7 +80,7 @@ final class ChatThrottleTests: XCTestCase {
     }
 
     func testOtherStatusesAreNeverRetried() {
-        for status in [400, 401, 402, 403, 413, 500, 503] {
+        for status in [400, 401, 402, 403, 413, 451, 500, 503] {
             XCTAssertNil(
                 policy.delay(after: CloudError(status: status, message: ""), retry: 0, jitter: 0),
                 "HTTP \(status)")

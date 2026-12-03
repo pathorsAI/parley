@@ -613,6 +613,7 @@
     <string name="study_failure_network">沒有網路連線</string>
     <string name="study_failure_quota">Parley AI 額度已用完，請等待下期重置</string>
     <string name="study_failure_signed_out">登入階段已過期，請重新登入</string>
+    <string name="study_failure_region_blocked">此 AI 模型在你所在的國家或地區可能無法使用，我們已通報 Parley 團隊</string>
     <string name="study_failure_server">伺服器回傳錯誤</string>
     <string name="study_failure_unreadable">無法讀取模型的回覆</string>
     <string name="delivery_pace">語速</string>
@@ -662,6 +663,7 @@
     <string name="ime_status_finishing">正在整理你說的話…</string>
     <string name="ime_time_elapsed">%1$d:%2$02d</string>
     <string name="ime_countdown">%1$d 秒後自動結束</string>
+    <string name="ai_error_region_blocked">這個 AI 模型在你所在的國家或地區可能無法使用。我們已經通報 Parley 團隊，正在處理中。</string>
     <string name="ime_notice_limit_reached">已達單次語音輸入上限（%1$d 分鐘）</string>
 
     <!-- Voice typing: the standing hint under the key -->

@@ -6,6 +6,8 @@ public struct CloudError: Error, Equatable {
     /// The response's `Retry-After`, in seconds, when it carried one.
     public var retryAfter: TimeInterval?
     public var isAuthExpired: Bool { status == 401 }
+    public static let regionBlockedCode = "region_blocked"
+    public var isRegionBlocked: Bool { status == 451 || code == Self.regionBlockedCode }
 
     /// The machine-readable reason in a `{"error": "<code>"}` body, when the
     /// body is one — `task_daily_limit`, `unknown_task` — and `nil` otherwise.

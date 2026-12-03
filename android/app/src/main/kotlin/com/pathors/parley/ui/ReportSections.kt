@@ -221,6 +221,7 @@ internal fun failureText(failure: StudyFailure?): Int = when (failure) {
     StudyFailure.NETWORK -> R.string.study_failure_network
     StudyFailure.QUOTA -> R.string.study_failure_quota
     StudyFailure.SIGNED_OUT -> R.string.study_failure_signed_out
+    StudyFailure.REGION_BLOCKED -> R.string.study_failure_region_blocked
     StudyFailure.UNREADABLE -> R.string.study_failure_unreadable
     StudyFailure.SERVER, null -> R.string.study_failure_server
 }

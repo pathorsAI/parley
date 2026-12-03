@@ -9826,6 +9826,22 @@
         }
       }
     },
+    "This AI model may be blocked in your country or region. We've reported this to the Parley team and are working on a fix." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This AI model may be blocked in your country or region. We've reported this to the Parley team and are working on a fix."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 AI 模型在你所在的國家或地區可能無法使用。我們已經通報 Parley 團隊，正在處理中。"
+          }
+        }
+      }
+    },
     "This device's microphone format isn't supported." : {
       "extractionState" : "manual",
       "localizations" : {

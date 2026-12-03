@@ -272,6 +272,17 @@ class HandoffStringsParityTest {
         )
     }
 
+    @Test
+    fun `region block message matches iOS in both languages`() {
+        val region = mapOf(
+            "ai_error_region_blocked" to
+                "This AI model may be blocked in your country or region. " +
+                "We've reported this to the Parley team and are working on a fix.",
+        )
+        assertEquals(emptyList<Pair<String, String?>>(), mismatches("values", "en", region, catalogue))
+        assertEquals(emptyList<Pair<String, String?>>(), mismatches("values-zh-rTW", "zh-Hant", region, catalogue))
+    }
+
     /**
      * The Android keys in [keys] whose text differs from iOS's. English may fall
      * back to the key (a catalogue entry with no `en` is its own English);

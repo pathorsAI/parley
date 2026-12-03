@@ -35,6 +35,7 @@ import {
   prewarmOverlay,
   doneMessage,
   recoveredMessage,
+  REGION_NOTICE_EXTRA_MS,
 } from "./overlay";
 import {
   SessionDrains,
@@ -968,17 +969,18 @@ async function deliverSettled(d: Delivery): Promise<void> {
     phase: "done",
     message: doneMessage({ text, pasted, copied, outcome }),
     text,
+    regionBlocked: outcome === "regionBlocked",
   });
-  scheduleHide();
+  scheduleHide(outcome === "regionBlocked" ? REGION_NOTICE_EXTRA_MS : 0);
 }
 
-function scheduleHide() {
+function scheduleHide(extraMs = 0) {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     hideOverlay().catch((error) =>
       log.warn("voice-typing: scheduled hide failed", { error: String(error) }),
     );
-  }, HIDE_DELAY_MS);
+  }, HIDE_DELAY_MS + extraMs);
 }
 
 // ── Esc and Undo ────────────────────────────────────────────────────────────
@@ -1176,8 +1178,9 @@ async function deliverRecovered(
     phase: "done",
     message: recoveredMessage({ text: out, outcome }),
     text: out,
+    regionBlocked: outcome === "regionBlocked",
   });
-  scheduleHide();
+  scheduleHide(outcome === "regionBlocked" ? REGION_NOTICE_EXTRA_MS : 0);
 }
 
 /** The Undo offer ran out: the text goes nowhere but the history, and the

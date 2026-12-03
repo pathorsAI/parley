@@ -133,6 +133,7 @@ struct DictationView: View {
     }
 
     private var statusSubtitle: String {
+        if let notice = coordinator.polishNotice { return notice }
         if coordinator.awaitingMicPermission {
             return String(
                 localized:

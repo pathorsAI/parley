@@ -106,6 +106,23 @@ describe("streamObjectResilient", () => {
     expect(doGenerate).not.toHaveBeenCalled();
   });
 
+  it("surfaces a hosted region block without a response-format fallback", async () => {
+    const doGenerate = vi.fn(async () => generated('{"a":"fallback"}'));
+    const error = new APICallError({ message: "region_blocked", url: "u", requestBodyValues: {}, statusCode: 451 });
+    model.current = new MockLanguageModelV3({
+      doStream: async () => { throw error; },
+      doGenerate,
+    });
+    await expect(call({
+      settings: {
+        ...settings,
+        llmProviders: { deep: "parley", realtime: "parley" },
+        models: { ...settings.models, parley: { deep: "parley-smart", realtime: "parley-fast" } },
+      },
+    })).rejects.toBe(error);
+    expect(doGenerate).not.toHaveBeenCalled();
+  });
+
   it("gives up on a stalled stream and falls back to one non-streamed call", async () => {
     const onPartial = vi.fn();
     model.current = new MockLanguageModelV3({

@@ -130,6 +130,8 @@ final class DictationHistory: ObservableObject {
         case .timedOut: String(localized: "Original · timed out")
         case .rejectedScript: String(localized: "Original · model replied in Simplified")
         case .rejectedLength: String(localized: "Original · length changed too much")
+        case .regionBlocked:
+            String(localized: "This AI model may be blocked in your country or region. We've reported this to the Parley team and are working on a fix.")
         case .failed: String(localized: "Original · connection failed")
         case .overdue: String(localized: "Original · took too long")
         }

@@ -1,7 +1,7 @@
 import { APICallError, generateText } from "ai";
 import { getModel, getProviderOptions } from "../ai/provider";
 import { hasProviderKey } from "../ai/settings";
-import { logAiError } from "../ai/errors";
+import { hostedLlmErrorCode, logAiError } from "../ai/errors";
 import { log } from "../log";
 import { aiTask } from "../ai/tasks/catalog";
 import type { Settings, VoiceTypingPolishStyle } from "../types";
@@ -43,6 +43,7 @@ import { isSingleClause } from "./punctuation";
  * - `timedOut`: no answer inside {@link POLISH_TIMEOUT_MS}.
  * - `rejectedLength`, `rejectedScript`: an answer came back and
  *   {@link polishVerdict} refused it.
+ * - `regionBlocked`: Parley Cloud reported a model region restriction.
  * - `failed`: the request itself failed (transport, HTTP status, sign-in).
  * - `cancelled`: the caller's own signal aborted it; not a failure.
  */
@@ -54,6 +55,7 @@ export type PolishOutcome =
   | "timedOut"
   | "rejectedLength"
   | "rejectedScript"
+  | "regionBlocked"
   | "failed"
   | "cancelled";
 
@@ -608,8 +610,9 @@ function failedPolish(
   error: unknown,
   at: { rawChars: number; ms: number; timedOut: boolean },
 ): { text: null; outcome: PolishOutcome } {
-  const outcome: PolishOutcome = at.timedOut ? "timedOut" : "failed";
   const provider = settings.llmProviders.realtime;
+  const regionBlocked = hostedLlmErrorCode(error, provider) === "region";
+  const outcome = regionBlocked ? "regionBlocked" : at.timedOut ? "timedOut" : "failed";
   logAiError(
     "voice-typing.polish",
     { rawChars: at.rawChars, ms: at.ms, provider, model: settings.models[provider]?.realtime, outcome },
