@@ -76,7 +76,7 @@ export function ApiKeysField() {
 
   return (
     <Field label={t("settings.apiKeys.title")}>
-      <div className="flex max-w-md flex-col gap-3 rounded-lg border p-3">
+      <div className="flex max-w-md flex-col gap-3">
         <p className="text-[11px] text-muted-foreground">
           {t("settings.apiKeys.desc")}{" "}
           <a className="underline underline-offset-2" href={DOCS_URL} target="_blank" rel="noreferrer">
@@ -142,9 +142,9 @@ function KeyList({
   if (keys === null) return <Loader2 className="size-4 animate-spin text-muted-foreground" />;
   if (keys.length === 0) return <p className="text-[11px] text-muted-foreground">{t("settings.apiKeys.empty")}</p>;
   return (
-    <ul className="flex flex-col divide-y">
+    <ul className="flex flex-col divide-y rounded-md border">
       {keys.map((k) => (
-        <li key={k.id} className="flex items-center gap-2 py-1.5">
+        <li key={k.id} className="flex items-center gap-2 px-2 py-1.5">
           <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm">{k.name}</div>

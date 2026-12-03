@@ -1,5 +1,4 @@
-import type { LlmProvider, ProviderModels } from "../types";
-import type { TranslationKey } from "../../i18n/messages";
+import type { LlmProvider, LlmWorkload, ProviderModels } from "../types";
 
 /**
  * Single source of truth for LLM providers. Adding a new provider is one entry
@@ -7,21 +6,9 @@ import type { TranslationKey } from "../../i18n/messages";
  * Settings UI all derive from this registry. Kept dependency-free (types only)
  * so it can be imported into light bundles like the Settings window.
  */
-/** Tone drives the badge color in the picker; label is the marketing pitch. */
-export type ProviderTagTone = "smart" | "fast" | "local" | "value" | "default";
-export interface ProviderTag {
-  /** i18n key for the marketing pitch (resolved with `t()` in the UI). */
-  label: TranslationKey;
-  tone: ProviderTagTone;
-}
-
 export interface ProviderInfo {
   id: LlmProvider;
   label: string;
-  /** i18n key for the short note shown next to the name in the picker. */
-  note?: TranslationKey;
-  /** A colored pitch badge (e.g. "smartest" / "fastest") shown in the picker. */
-  tag?: ProviderTag;
   /** Brand icon in /public/providers. */
   icon: string;
   /** How to talk to it: native Anthropic SDK vs an OpenAI-compatible endpoint. */
@@ -49,9 +36,8 @@ export interface ProviderInfo {
   requiresKey?: boolean;
   /**
    * Hosted on a Parley account (the signed-in cloud session is the
-   * credential): only offered in the cloud build when signed in, shows whose
-   * account it bills to instead of a key field, and spends the hosted
-   * allowance.
+   * credential): only offered in the cloud build when signed in, and spends
+   * the hosted allowance.
    */
   requiresAccount?: boolean;
   /**
@@ -67,8 +53,8 @@ export interface ProviderInfo {
    * json_schema shape; leave off for Ollama (its /v1 ignores/rejects it).
    */
   supportsStructuredOutputs?: boolean;
-  /** Curated model choices (the current value is always shown too). */
-  models: string[];
+  /** Missing lanes are unavailable. Custom uses an empty list for free text. */
+  laneModels: Partial<Record<LlmWorkload, readonly string[]>>;
   defaults: ProviderModels;
 }
 
@@ -76,124 +62,127 @@ export const PROVIDERS: ProviderInfo[] = [
   {
     id: "anthropic",
     label: "Claude",
-    note: "provider.note.anthropic",
-    tag: { label: "provider.tag.smartest", tone: "smart" },
     icon: "/providers/anthropic.png",
     kind: "anthropic",
     apiKeyField: "anthropicApiKey",
     keyPlaceholder: "sk-ant-…",
-    models: ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-4-6", "claude-haiku-4-5"],
+    laneModels: {
+      realtime: ["claude-haiku-4-5"],
+      deep: ["claude-opus-5", "claude-opus-4-8", "claude-sonnet-4-6"],
+    },
     defaults: { realtime: "claude-haiku-4-5", deep: "claude-opus-4-8" },
   },
   {
     id: "openai",
     label: "OpenAI",
-    note: "provider.note.openai",
     icon: "/providers/openai.png",
     kind: "openai-compatible",
     baseURL: "https://api.openai.com/v1",
     apiKeyField: "openaiApiKey",
     keyPlaceholder: "sk-…",
     supportsStructuredOutputs: true,
-    models: ["gpt-5.5", "gpt-4.1", "gpt-4.1-mini", "o4-mini"],
+    laneModels: {
+      realtime: ["gpt-4.1-mini"],
+      deep: ["gpt-5.5", "gpt-4.1"],
+    },
     defaults: { realtime: "gpt-4.1-mini", deep: "gpt-5.5" },
   },
   {
     id: "gemini",
     label: "Gemini",
-    note: "provider.note.gemini",
-    tag: { label: "provider.tag.longContext", tone: "default" },
     icon: "/providers/gemini.png",
     kind: "openai-compatible",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
     apiKeyField: "geminiApiKey",
     keyPlaceholder: "AIza…",
     supportsStructuredOutputs: true,
-    models: ["gemini-2.5-pro", "gemini-2.5-flash"],
+    laneModels: {
+      realtime: ["gemini-2.5-flash"],
+      deep: ["gemini-2.5-pro"],
+    },
     defaults: { realtime: "gemini-2.5-flash", deep: "gemini-2.5-pro" },
   },
   {
     id: "groq",
     label: "Groq",
-    note: "provider.note.groq",
-    tag: { label: "provider.tag.fastest", tone: "fast" },
     icon: "/providers/groq.png",
     kind: "openai-compatible",
     baseURL: "https://api.groq.com/openai/v1",
     apiKeyField: "groqApiKey",
     keyPlaceholder: "gsk_…",
     supportsStructuredOutputs: true,
-    models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "meta-llama/llama-4-maverick-17b-128e-instruct"],
+    laneModels: {
+      realtime: ["openai/gpt-oss-20b", "meta-llama/llama-4-maverick-17b-128e-instruct"],
+      deep: ["openai/gpt-oss-120b"],
+    },
     defaults: { realtime: "openai/gpt-oss-20b", deep: "openai/gpt-oss-120b" },
   },
   {
     id: "qwen",
     label: "Qwen",
-    note: "provider.note.qwen",
     icon: "/providers/qwen.png",
     kind: "openai-compatible",
     baseURL: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
     apiKeyField: "qwenApiKey",
     keyPlaceholder: "sk-…",
-    models: ["qwen-max", "qwen-plus", "qwen3-235b-a22b"],
+    laneModels: {
+      deep: ["qwen-max", "qwen3-235b-a22b"],
+    },
     defaults: { realtime: "qwen-plus", deep: "qwen-max" },
   },
   {
     id: "kimi",
     label: "Kimi",
-    note: "provider.note.kimi",
-    tag: { label: "provider.tag.longContext", tone: "default" },
     icon: "/providers/kimi.png",
     kind: "openai-compatible",
     baseURL: "https://api.moonshot.ai/v1",
     apiKeyField: "kimiApiKey",
     keyPlaceholder: "sk-…",
-    // Moonshot ships new K2 point-releases often; pick the exact current id with
-    // the "Custom model" field in Settings if a newer one isn't listed here.
-    models: ["kimi-k2-thinking", "kimi-k2-turbo-preview", "kimi-k2-0905-preview"],
+    laneModels: {
+      deep: ["kimi-k2-thinking", "kimi-k2-0905-preview"],
+    },
     defaults: { realtime: "kimi-k2-turbo-preview", deep: "kimi-k2-thinking" },
   },
   {
     id: "ollama",
     label: "Ollama",
-    note: "provider.note.ollama",
-    tag: { label: "provider.tag.local", tone: "local" },
     icon: "/providers/ollama.png",
     kind: "openai-compatible",
     baseURL: "http://localhost:11434/v1",
     apiKeyField: "ollamaApiKey",
     keyPlaceholder: "",
     requiresKey: false,
-    models: ["qwen3", "llama3.2", "gpt-oss:20b"],
+    laneModels: {
+      realtime: ["llama3.2", "qwen3", "gpt-oss:20b"],
+      deep: ["qwen3", "llama3.2", "gpt-oss:20b"],
+    },
     defaults: { realtime: "llama3.2", deep: "qwen3" },
   },
   {
     id: "openrouter",
     label: "OpenRouter",
-    note: "provider.note.openrouter",
-    tag: { label: "provider.tag.multiModel", tone: "value" },
     icon: "/providers/openrouter.png",
     kind: "openai-compatible",
     baseURL: "https://openrouter.ai/api/v1",
     apiKeyField: "openrouterApiKey",
     keyPlaceholder: "sk-or-…",
     supportsStructuredOutputs: true,
-    models: [
-      "openai/gpt-5.5",
-      "anthropic/claude-opus-4.8",
-      "anthropic/claude-sonnet-4.6",
-      "anthropic/claude-haiku-4.5",
-      "z-ai/glm-5.2",
-      "moonshotai/kimi-k2-thinking",
-      "openai/gpt-oss-120b",
-    ],
+    laneModels: {
+      realtime: ["anthropic/claude-haiku-4.5"],
+      deep: [
+        "openai/gpt-5.5",
+        "anthropic/claude-opus-4.8",
+        "anthropic/claude-sonnet-4.6",
+        "z-ai/glm-5.2",
+        "moonshotai/kimi-k2-thinking",
+        "openai/gpt-oss-120b",
+      ],
+    },
     defaults: { realtime: "anthropic/claude-haiku-4.5", deep: "openai/gpt-5.5" },
   },
   {
     id: "parley",
     label: "Parley",
-    note: "provider.note.parley",
-    tag: { label: "provider.tag.hosted", tone: "value" },
     // Parley's own brand mark — the hosted service is Parley's, so it must read
     // as Parley, not as the upstream backend (Groq) it happens to route to.
     icon: "/providers/parley.svg",
@@ -207,13 +196,15 @@ export const PROVIDERS: ProviderInfo[] = [
     requiresAccount: true,
     // Mirror Groq (the hosted backend) — it accepts the OpenAI json_schema shape.
     supportsStructuredOutputs: true,
-    models: ["parley-fast", "parley-smart"],
+    laneModels: {
+      realtime: ["parley-fast"],
+      deep: ["parley-smart"],
+    },
     defaults: { realtime: "parley-fast", deep: "parley-smart" },
   },
   {
     id: "custom",
     label: "Custom",
-    note: "provider.note.custom",
     // Neutral glyph — this is not a vendor, so it must not look like one.
     icon: "/providers/custom.svg",
     kind: "openai-compatible",
@@ -233,10 +224,10 @@ export const PROVIDERS: ProviderInfo[] = [
     // looks like a schema failure rather than an unsupported feature. There is
     // deliberately no toggle — a wrong setting here fails in a confusing way.
     supportsStructuredOutputs: false,
-    // No curated list: only the operator knows what their server serves. The
-    // model field is free text (ModelSelect falls back to it when models is
-    // empty).
-    models: [],
+    laneModels: {
+      realtime: [],
+      deep: [],
+    },
     defaults: { realtime: "", deep: "" },
   },
 ];
@@ -261,7 +252,7 @@ export function isReasoningModel(modelId: string): boolean {
  * without trailing slashes. Deliberately does NOT append `/v1` — vLLM, LM
  * Studio and LiteLLM all serve it, but private gateways routinely mount the
  * OpenAI surface somewhere else, and silently rewriting the URL a user typed
- * turns a 404 into a mystery. The Settings hint tells them about `/v1` instead.
+ * turns a 404 into a mystery. The Settings placeholder shows an example with `/v1`.
  */
 export function normalizeBaseUrl(raw: string): string {
   // A loop rather than `/\/+$/`: a quantifier anchored at the end is the

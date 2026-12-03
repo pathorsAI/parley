@@ -30,6 +30,7 @@ import type { ParleyState } from "./types";
 import type { MeetingDraft } from "./prep";
 import { normalizePlaybook, withLegacyQuestions } from "../meeting/playbook";
 import { sanitizeMutedApps } from "../meeting/detect";
+import { normalizeLaneSelections } from "../ai/laneSelection";
 import { CLOUD_ENABLED } from "../flags";
 import { resolveSetupMode } from "../onboarding/setupMode";
 
@@ -261,10 +262,11 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
   const layout: Settings["layout"] =
     rawLayout === "transcript" ? "transcript" : DEFAULT_SETTINGS.layout;
 
+  const cloudAuth = (persisted as { cloudAuth?: CloudAuth } | undefined)?.cloudAuth ?? null;
   return {
     ...current,
     drafts: restoredDrafts(persisted),
-    settings: {
+    settings: normalizeLaneSelections({
       ...DEFAULT_SETTINGS,
       ...p,
       layout,
@@ -306,10 +308,10 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
       meetingDetectEnabled:
         typeof p.meetingDetectEnabled === "boolean" ? p.meetingDetectEnabled : DEFAULT_SETTINGS.meetingDetectEnabled,
       meetingDetectMutedApps: sanitizeMutedApps(p.meetingDetectMutedApps),
-    },
+    }, DEFAULT_SETTINGS.llmProviders, { cloudEnabled: CLOUD_ENABLED, signedIn: !!cloudAuth }),
     evaluations: evalsFromDefs(relabeledEvals),
     // Restore the persisted cloud sign-in (re-validated on startup).
-    cloudAuth: (persisted as { cloudAuth?: CloudAuth } | undefined)?.cloudAuth ?? null,
+    cloudAuth,
   };
 }
 

@@ -135,6 +135,36 @@ describe("receiving window", () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
+  it("uses the sign-in from the same snapshot to keep hosted lane selections", async () => {
+    await listenForSettings();
+    const incoming = {
+      ...useStore.getState().settings,
+      llmProviders: { realtime: "parley", deep: "parley" } as const,
+    };
+    const cloudAuth = { token: "t", email: "e" };
+    domListeners.get("storage")!({
+      key: "parley-settings",
+      newValue: JSON.stringify({ state: { settings: incoming, cloudAuth }, version: 4 }),
+    });
+    expect(useStore.getState().settings.llmProviders).toEqual(incoming.llmProviders);
+  });
+
+  it("normalizes a received lane selection without echoing it back", async () => {
+    await listenForSettings();
+    const incoming = {
+      ...useStore.getState().settings,
+      llmProviders: { realtime: "qwen", deep: "qwen" } as const,
+      qwenApiKey: "qwen-key",
+      geminiApiKey: "gemini-key",
+    };
+    handlers.get("settings://updated")!({ payload: incoming });
+    expect(useStore.getState().settings).toEqual({
+      ...incoming,
+      llmProviders: { realtime: "gemini", deep: "qwen" },
+    });
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it("ignores storage events for other keys", async () => {
     await listenForSettings();
     const before = useStore.getState().settings;

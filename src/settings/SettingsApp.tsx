@@ -1,4 +1,8 @@
 import { useRef } from "react";
+import { ArrowUpRight } from "lucide-react";
+import { log } from "../lib/log";
+import { openInMainWindow } from "../lib/nav/mainWindow";
+import { isTauri } from "../lib/tauriEvents";
 import { useCommandScope, useCommandShortcut } from "../lib/commands/bind";
 import { useTabShortcuts } from "../lib/commands/tabs";
 import { useStore } from "../lib/store";
@@ -24,7 +28,6 @@ import { OrganizationsCategory } from "./categories/OrganizationsCategory";
 import { BasicCategory } from "./categories/BasicCategory";
 import { ProviderCategory } from "./categories/ProviderCategory";
 import { TranscriptionCategory } from "./categories/TranscriptionCategory";
-import { DictionaryCategory } from "./categories/DictionaryCategory";
 import { VoiceTypingCategory } from "./categories/VoiceTypingCategory";
 import { PermissionsCategory } from "./categories/PermissionsCategory";
 import { EvaluationsCategory } from "./categories/EvaluationsCategory";
@@ -58,7 +61,7 @@ export function SettingsApp() {
   // as it is shown (a search narrows it). ⌘F is the list's search box.
   useCommandScope("settings");
   useTabShortcuts(
-    navMatches.map((n) => n.id),
+    navMatches.flatMap((n) => n.kind === "panel" ? [n.id] : []),
     cat,
     setCat
   );
@@ -101,12 +104,17 @@ export function SettingsApp() {
           <button
             key={n.id}
             type="button"
-            onClick={() => setCat(n.id)}
+            onClick={n.kind === "link" ? openContextLibrary : () => setCat(n.id)}
             className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors ${
-              cat === n.id ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              n.kind === "link"
+                ? "text-muted-foreground underline-offset-4 hover:bg-muted hover:text-foreground hover:underline"
+                : cat === n.id
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
             }`}
           >
             {t(n.labelKey)}
+            {n.kind === "link" && <ArrowUpRight aria-hidden className="size-3.5 shrink-0" />}
             {n.id === "organizations" && pendingInvites > 0 && (
               <span
                 className="min-w-4 rounded-full bg-primary px-1.5 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
@@ -150,7 +158,7 @@ export function SettingsApp() {
           />
         )}
         {cat === "provider" && (
-          <ProviderCategory settings={settings} patch={patch} listing={listing} cloudEmail={cloudEmail} />
+          <ProviderCategory settings={settings} patch={patch} listing={listing} />
         )}
         {cat === "transcription" && (
           <TranscriptionCategory
@@ -164,7 +172,6 @@ export function SettingsApp() {
             onToggleTest={toggleTest}
           />
         )}
-        {cat === "dictionary" && <DictionaryCategory />}
         {cat === "voiceTyping" && <VoiceTypingCategory />}
         {cat === "permissions" && <PermissionsCategory />}
         {cat === "evaluations" && <EvaluationsCategory settings={settings} patch={patch} />}
@@ -182,4 +189,21 @@ export function SettingsApp() {
       </div>
     </div>
   );
+}
+
+async function openContextLibrary() {
+  try {
+    await openInMainWindow({ kind: "library", selection: { kind: "context" } });
+  } catch (error) {
+    log.warn("settings: open context library failed", { error: String(error) });
+    return;
+  }
+
+  if (!isTauri()) return;
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().close();
+  } catch (error) {
+    log.warn("settings: close window after opening context library failed", { error: String(error) });
+  }
 }
