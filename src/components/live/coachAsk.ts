@@ -93,7 +93,11 @@ export const useCoachAsk = create<CoachAskState>((set, get) => ({
       });
     } catch (e) {
       log.error("feed: ask failed", { error: String(e) });
-      set((s) => ({ cards: patch(s.cards, id, { answer: String(e) }) }));
+      const { hostedLlmErrorCode } = await import("../../lib/ai/errors");
+      const answer = hostedLlmErrorCode(e, state.settings.llmProviders.realtime) === "region"
+        ? translate(state.settings.language, "ask.error.regionBlocked")
+        : String(e);
+      set((s) => ({ cards: patch(s.cards, id, { answer }) }));
     } finally {
       set((s) => ({ cards: patch(s.cards, id, { busy: false }) }));
     }

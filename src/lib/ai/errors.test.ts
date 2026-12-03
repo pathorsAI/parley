@@ -133,8 +133,8 @@ describe("logAiError", () => {
 });
 
 describe("httpStatusOf / isCapacityFailure", () => {
-  const apiError = (statusCode: number) =>
-    new APICallError({ message: "x", url: "u", requestBodyValues: {}, statusCode });
+  const apiError = (statusCode: number, responseBody?: string) =>
+    new APICallError({ message: "x", url: "u", requestBodyValues: {}, statusCode, responseBody });
 
   it("reads the status through a RetryError and a cause chain", async () => {
     const { httpStatusOf } = await import("./errors");
@@ -149,6 +149,7 @@ describe("httpStatusOf / isCapacityFailure", () => {
     expect(isCapacityFailure(apiError(429))).toBe(true);
     expect(isCapacityFailure(apiError(502))).toBe(true);
     expect(isCapacityFailure(apiError(400))).toBe(false);
+    expect(isCapacityFailure(apiError(451))).toBe(false);
     expect(isCapacityFailure(new Error("no status"))).toBe(false);
   });
 
@@ -156,6 +157,16 @@ describe("httpStatusOf / isCapacityFailure", () => {
     const { hostedLlmErrorCode } = await import("./errors");
     expect(hostedLlmErrorCode(apiError(429), "parley")).toBe("busy");
     expect(hostedLlmErrorCode(apiError(429), "groq")).toBeNull();
+  });
+
+  it("recognizes a hosted region block by status or error code through SDK wrappers", async () => {
+    const { hostedLlmErrorCode } = await import("./errors");
+    for (const error of [apiError(451), apiError(403, '{"error":"region_blocked"}')]) {
+      const wrapped = Object.assign(new Error("wrapper"), { cause: error });
+      expect(hostedLlmErrorCode(wrapped, "parley")).toBe("region");
+      expect(hostedLlmErrorCode(wrapped, "groq")).toBeNull();
+    }
+    expect(hostedLlmErrorCode(apiError(403, '{"message":"region_blocked"}'), "parley")).toBeNull();
   });
 });
 

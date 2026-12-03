@@ -7,7 +7,7 @@ import { profileContext, outputLanguageFor } from "./profile";
 import { aiTask, taskLanguage, type TaskLanguage } from "./tasks/catalog";
 import { briefIntro, briefSections } from "../analysis/lens";
 import { log } from "../log";
-import { isCapacityFailure } from "./errors";
+import { hostedLlmErrorCode, isCapacityFailure } from "./errors";
 import { fillPrompt, meetingContextBlock, STUDY } from "./studyPrompt";
 import {
   createDeadline,
@@ -205,9 +205,9 @@ export async function generatePostMeetingReport(opts: {
       log.warn("ai.report: stream failed mid-brief", { provider, model, chars: full.length, finishReason });
       throw streamError;
     }
-    // Rate limited / server down: the non-streamed retry would be the same
-    // request again, so the failure surfaces instead (the brief can be regenerated).
-    if (!full.trim() && isCapacityFailure(streamError)) throw streamError;
+    if (isCapacityFailure(streamError) || hostedLlmErrorCode(streamError, provider) === "region") {
+      throw streamError;
+    }
     if (!full.trim()) {
       log.warn("ai.report: empty stream, retrying non-streamed", {
         provider,

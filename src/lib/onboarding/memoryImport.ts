@@ -18,7 +18,7 @@ import { outputLanguageFor } from "../ai/profile";
 import { aiTask, taskLanguage } from "../ai/tasks/catalog";
 import { recordLlmUsage } from "../usage/log";
 import { isProviderReady } from "../ai/settings";
-import { describeAiError } from "../ai/errors";
+import { describeAiError, hostedLlmErrorCode } from "../ai/errors";
 import { log } from "../log";
 import * as ipc from "../ipc/commands";
 import type { MemoryFile } from "../ipc/commands";
@@ -271,7 +271,7 @@ export function removeBackgroundLines(background: string, lines: readonly string
 
 /** Why memory that WAS found couldn't be written in: no AI provider set up,
  *  or the call failed (the error, described for the user). */
-export type MemoryNotCondensed = "needLlm" | { failed: string };
+export type MemoryNotCondensed = "needLlm" | "regionBlocked" | { failed: string };
 
 /** What one {@link refreshAiMemory} run ended in. */
 export type AiMemoryOutcome =
@@ -335,7 +335,10 @@ export async function refreshAiMemory(deps: AiMemoryDeps): Promise<AiMemoryOutco
     return { kind: "condensed", empty: false, added };
   } catch (e) {
     log.warn("memory: writing the background from memory failed", { error: String(e) });
-    return { kind: "notCondensed", why: { failed: describeAiError(e) }, excerpt: false };
+    const why = hostedLlmErrorCode(e, settings.llmProviders.realtime) === "region"
+      ? "regionBlocked"
+      : { failed: describeAiError(e) };
+    return { kind: "notCondensed", why, excerpt: false };
   }
 }
 

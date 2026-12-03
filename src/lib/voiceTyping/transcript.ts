@@ -21,7 +21,7 @@ export type SessionEvent =
   | { phase: "start"; session: number }
   /** `fromRecording`: the live stream broke and the text was transcribed
    *  from the dictation's recording instead. */
-  | { phase: "done"; message?: string; text?: string; fromRecording?: boolean }
+  | { phase: "done"; message?: string; text?: string; fromRecording?: boolean; regionBlocked?: boolean }
   /** `undoMs` is how long the host leaves the Undo on offer for THIS
    *  dictation (undoWindowMs); absent means the floor, CANCEL_UNDO_MS. */
   | { phase: "cancelled"; message?: string; undoMs?: number }

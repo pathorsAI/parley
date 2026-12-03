@@ -69,6 +69,15 @@ final class DictationChannelTests: XCTestCase {
         XCTAssertEqual(back.committed, "Hello, world.")
     }
 
+    func testPolishNoticeTravelsWithTheCompletedDictation() throws {
+        let back = try roundTrip(
+            DictationChannel.Downlink(
+                session: "s", committed: "hello world", state: .done, polishNotice: "Model unavailable"))
+        XCTAssertEqual(back.state, .done)
+        XCTAssertEqual(back.committed, "hello world")
+        XCTAssertEqual(back.polishNotice, "Model unavailable")
+    }
+
     func testRawIsLeftOutWhenThereIsNone() throws {
         // Absent rather than `null` or an empty string: an older keyboard reads
         // the file exactly as it did, and an older app's file has no key at all.

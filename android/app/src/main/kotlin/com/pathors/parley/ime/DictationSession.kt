@@ -7,6 +7,7 @@ import com.pathors.parley.audio.MicCapture
 import com.pathors.parley.audio.MicCaptureException
 import com.pathors.parley.auth.AuthManager
 import com.pathors.parley.cloud.CloudClient
+import com.pathors.parley.cloud.CloudException
 import com.pathors.parley.kit.SttRelayClient
 import com.pathors.parley.kit.SttRelayEvent
 import com.pathors.parley.kit.TranscriptPolisher
@@ -60,6 +61,7 @@ sealed interface DictationState {
         val text: String,
         val polished: Boolean,
         val reachedLimit: Boolean = false,
+        val regionBlocked: Boolean = false,
     ) : DictationState
 
     /**
@@ -420,36 +422,37 @@ class DictationSession(
             return
         }
 
-        val polished = polishedOrNull(raw)
+        val polished = try {
+            polishedOrNull(raw)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            publishDone(text = raw, polished = false, regionBlocked = (e as? CloudException)?.isRegionBlocked == true)
+            return
+        }
         publishDone(text = polished ?: raw, polished = polished != null)
     }
 
     /** The one place [DictationState.Done] is published, guarded by [terminal]. */
-    private fun publishDone(text: String, polished: Boolean) {
+    private fun publishDone(text: String, polished: Boolean, regionBlocked: Boolean = false) {
         if (!terminal.compareAndSet(false, true)) return
-        _state.value = DictationState.Done(text = text, polished = polished, reachedLimit = reachedLimit)
+        _state.value = DictationState.Done(
+            text = text, polished = polished, regionBlocked = regionBlocked, reachedLimit = reachedLimit,
+        )
         teardown()
     }
 
     /**
      * The cleanup pass with a deadline on it. Every way this can go wrong — the
      * switch being off, too short to bother with, a timeout, no network, an HTTP
-     * error, a reply that failed `accept` — comes back as null, which the caller
-     * reads as "keep the raw transcript". None of them is news the user has to be
-     * told, and none of them may cost them their words.
+     * error, a reply that failed `accept` — keeps the raw transcript. Cloud
+     * errors reach the caller so it can show a notice for a region block.
      */
     private suspend fun polishedOrNull(raw: String): String? {
         if (!runCatching { settings.polishEnabledNow() }.getOrDefault(true)) return null
         if (!TranscriptPolisher.shouldPolish(raw)) return null
         return withTimeoutOrNull(TranscriptPolisher.POLISH_BUDGET_MS) {
-            runCatching {
-                TranscriptPolisher.polish(
-                    raw = raw,
-                    // CloudClient is the ChatCompletions transport, exactly
-                    // as for the filing pass (`filing/FilingPass`).
-                    chat = cloud,
-                )
-            }.getOrNull()
+            TranscriptPolisher.polish(raw = raw, chat = cloud)
         }
     }
 

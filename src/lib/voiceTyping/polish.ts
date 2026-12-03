@@ -1,7 +1,7 @@
 import { APICallError, generateText } from "ai";
 import { getModel, getProviderOptions } from "../ai/provider";
 import { hasProviderKey } from "../ai/settings";
-import { logAiError } from "../ai/errors";
+import { hostedLlmErrorCode, logAiError } from "../ai/errors";
 import { log } from "../log";
 import { aiTask, type AiTaskRequest } from "../ai/tasks/catalog";
 import type { Settings, VoiceTypingPolishStyle } from "../types";
@@ -46,6 +46,7 @@ import { clearRefusal, hostedChatBlocked, noteHostedChatRejected } from "../ai/h
  * - `timedOut`: no answer inside {@link POLISH_TIMEOUT_MS}.
  * - `rejectedLength`, `rejectedScript`: an answer came back and
  *   {@link polishVerdict} refused it.
+ * - `regionBlocked`: Parley Cloud reported a model region restriction.
  * - `failed`: the request itself failed (transport, HTTP status, sign-in).
  * - `cancelled`: the caller's own signal aborted it; not a failure.
  * - `authRejected`: Parley Cloud's chat route refused the session (401), or
@@ -60,6 +61,7 @@ export type PolishOutcome =
   | "timedOut"
   | "rejectedLength"
   | "rejectedScript"
+  | "regionBlocked"
   | "failed"
   | "cancelled"
   | "authRejected";
@@ -815,8 +817,10 @@ async function failedPolish(
   const provider = settings.llmProviders.realtime;
   const refused =
     provider === "parley" && APICallError.isInstance(error) && error.statusCode === 401;
+  const regionBlocked = hostedLlmErrorCode(error, provider) === "region";
   let outcome: PolishOutcome = "failed";
-  if (at.timedOut) outcome = "timedOut";
+  if (regionBlocked) outcome = "regionBlocked";
+  else if (at.timedOut) outcome = "timedOut";
   else if (refused) outcome = "authRejected";
   logAiError(
     "voice-typing.polish",

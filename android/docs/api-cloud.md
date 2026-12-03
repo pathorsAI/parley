@@ -212,6 +212,11 @@ retries a 429 only when it is not `task_daily_limit` — and each lands where an
 other failure does: a study stage fails as `SERVER`, the filing pass, the
 cleanup and the mic check keep what the user already has.
 
+When the AI provider blocks access to the model in the user's country or
+region, the task endpoint returns HTTP 451 with `{"error":"region_blocked"}`.
+`ChatGate` skips retries. Study stages and the keyboard show a localized
+notice, and dictation still inserts the original text.
+
 ### `X-Parley-Feature`
 
 Every task call also carries `X-Parley-Feature`, the product feature it bills

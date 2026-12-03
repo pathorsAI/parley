@@ -33,7 +33,11 @@ export async function runFindingSolution(findingId: string): Promise<void> {
     useStore.getState().setFindingSolution(findingId, { status: "done", solution, error: null });
   } catch (err) {
     console.error("[solution]", err);
-    const { describeAiError } = await import("../ai/errors");
-    useStore.getState().setFindingSolution(findingId, { status: "error", error: describeAiError(err) });
+    const { describeAiError, hostedLlmErrorCode } = await import("../ai/errors");
+    const { translate } = await import("../../i18n/messages");
+    const error = hostedLlmErrorCode(err, settings.llmProviders.realtime) === "region"
+      ? translate(settings.language, "analysis.error.regionBlocked")
+      : describeAiError(err);
+    useStore.getState().setFindingSolution(findingId, { status: "error", error });
   }
 }

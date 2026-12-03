@@ -64,22 +64,28 @@ function formatUnknown(value: unknown): string {
  * the generic {@link describeAiError} string. Walks the SDK's `cause` chain
  * because the real status usually sits on a nested APICallError.
  */
-export function hostedLlmErrorCode(err: unknown, provider: string): "credits" | "auth" | "busy" | null {
+export function hostedLlmErrorCode(err: unknown, provider: string): "credits" | "auth" | "busy" | "region" | null {
   if (provider !== "parley") return null;
-  if (httpStatusOf(err) === 429) return "busy";
+  let code: "credits" | "auth" | "busy" | null = httpStatusOf(err) === 429 ? "busy" : null;
   const seen = new Set<unknown>();
   let cur: unknown = err;
   let depth = 0;
   while (cur && typeof cur === "object" && !seen.has(cur) && depth < 5) {
     seen.add(cur);
     const e = cur as Record<string, unknown>;
-    const status = typeof e.statusCode === "number" ? e.statusCode : undefined;
-    const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
-    if (status === 402 || msg.includes("402")) return "credits";
-    if (status === 401 || msg.includes("401") || msg.includes("unauthorized")) return "auth";
-    cur = e.cause;
+    const status = e.statusCode;
+    if (status === 451 || parseJson(e.responseBody)?.error === "region_blocked") return "region";
+    if (!code) code = creditsOrAuthCode(status, e);
+    cur = RetryError.isInstance(cur) ? cur.lastError : e.cause;
     depth++;
   }
+  return code;
+}
+
+function creditsOrAuthCode(status: unknown, e: Record<string, unknown>): "credits" | "auth" | null {
+  const msg = typeof e.message === "string" ? e.message.toLowerCase() : "";
+  if (status === 402 || msg.includes("402")) return "credits";
+  if (status === 401 || msg.includes("401") || msg.includes("unauthorized")) return "auth";
   return null;
 }
 
