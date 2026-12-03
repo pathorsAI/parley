@@ -1238,42 +1238,68 @@ async function deliver(d: Delivery): Promise<void> {
   }
 }
 
-async function deliverSettled(d: Delivery): Promise<void> {
-  // A restart: the session the next press took over finishes its flush first.
-  if (d.drain) await d.drain;
-  // Settled dictations only exist after a press, which already waited for
-  // this — but the report below reads the dictionary cache, so say so here.
-  await whenDictionaryReady();
-  const report = await d.t.report(normalizeTranscriptText);
-  let raw = (report?.text ?? "").trim();
-  // The polish length gate measures the text before softening: dropping the
-  // space after a full-width mark must not also drop it below
-  // MIN_POLISH_CHARS (punctuation.ts).
-  let gateText = report?.sttText ?? raw;
-  logSettled(d, raw.length);
-  // Esc came first (while it recorded or settled, or while an earlier
-  // delivery held this one up): hold the text for Undo, deliver nothing.
-  if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
-  // The stream failed, or timed out without closing cleanly: even when it
-  // delivered the start, a stalled stream may have dropped the tail. The
-  // recording has all of it.
+type SettledText =
+  | { kind: "text"; raw: string; gateText: string; fromRecording: boolean }
+  | { kind: "stop"; done: Promise<void> };
+
+/** If the live stream broke, transcribe the recording; otherwise keep `raw`. */
+async function recoverSettledText(
+  d: Delivery,
+  raw: string,
+  gateText: string,
+): Promise<SettledText> {
   const streamBroke = d.failCode !== null || d.reason === "timeout";
-  let fromRecording = false;
-  if (streamBroke && d.audioId) {
-    const recovered = await recoverFromRecording(d);
-    if (recovered === null) {
-      if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
-      return keepForRetry(d, raw);
-    }
-    // Only an answer with words replaces what the stream heard.
-    if (recovered) {
-      raw = recovered;
-      gateText = recovered;
-      fromRecording = true;
-    }
-    if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, gateText);
+  if (!(streamBroke && d.audioId)) {
+    return { kind: "text", raw, gateText, fromRecording: false };
   }
-  let text = raw;
+  const recovered = await recoverFromRecording(d);
+  if (recovered === null) {
+    if (cancels.isCancelled(d.myGen)) {
+      return { kind: "stop", done: holdCancelled(d.myGen, raw, false, gateText) };
+    }
+    return { kind: "stop", done: keepForRetry(d, raw) };
+  }
+  // Only an answer with words replaces what the stream heard.
+  if (recovered) {
+    raw = recovered;
+    gateText = recovered;
+  }
+  if (cancels.isCancelled(d.myGen)) {
+    return { kind: "stop", done: holdCancelled(d.myGen, raw, false, gateText) };
+  }
+  return { kind: "text", raw, gateText, fromRecording: Boolean(recovered) };
+}
+
+async function polishSettledText(
+  d: Delivery,
+  raw: string,
+  gateText: string,
+): Promise<{ text: string; outcome: PolishOutcome; polishStyle: PolishedStyle | undefined }> {
+  // Esc during the round trip abandons it (outcome "cancelled", not a
+  // failure) — the user is no longer waiting on this text.
+  const ctl = new AbortController();
+  polishing = { gen: d.myGen, ctl };
+  try {
+    const polished = await polishForPaste(raw, d.myGen, {
+      signal: ctl.signal,
+      gateText,
+      targetApp: d.targetApp,
+      fieldContext: d.fieldContext,
+    });
+    return { text: polished.text, outcome: polished.outcome, polishStyle: polished.polishStyle };
+  } finally {
+    if (polishing?.ctl === ctl) polishing = null;
+  }
+}
+
+async function insertSettledText(
+  d: Delivery,
+  text: string,
+  raw: string,
+  outcome: PolishOutcome,
+  polishStyle: PolishedStyle | undefined,
+  fromRecording: boolean,
+): Promise<{ pasted: boolean; copied: boolean }> {
   /** Did the paste go out? Stays true when the insert threw, because then we
    *  don't know what reached the clipboard and must not tell the user to
    *  paste something that isn't there. */
@@ -1282,37 +1308,6 @@ async function deliverSettled(d: Delivery): Promise<void> {
    *  the same reason: the confirmation must not promise a ⌘V that may paste
    *  something else. */
   let copied = false;
-  let outcome: PolishOutcome = "off";
-  /** The style that produced `text`, when it is the polish. */
-  let polishStyle: PolishedStyle | undefined;
-  if (raw) {
-    // Esc during the round trip abandons it (outcome "cancelled", not a
-    // failure) — the user is no longer waiting on this text.
-    const ctl = new AbortController();
-    polishing = { gen: d.myGen, ctl };
-    try {
-      ({ text, outcome, polishStyle } = await polishForPaste(raw, d.myGen, {
-        signal: ctl.signal,
-        gateText,
-        targetApp: d.targetApp,
-        fieldContext: d.fieldContext,
-      }));
-    } finally {
-      if (polishing?.ctl === ctl) polishing = null;
-    }
-    // A polish that ran to its end (whatever came of it) is not redone on
-    // Undo; one the Esc abandoned is.
-    if (cancels.isCancelled(d.myGen)) {
-      return holdCancelled(d.myGen, text, outcome !== "cancelled", gateText);
-    }
-  }
-  // The point of no return: from here the text goes into the field, so Esc
-  // goes back to the app in front. Only this dictation's arming — a newer
-  // press may own Esc already.
-  if (cancellable === d.myGen) {
-    cancellable = null;
-    armCancel(false);
-  }
   if (raw) {
     let appBundleId: string | null = null;
     try {
@@ -1337,6 +1332,52 @@ async function deliverSettled(d: Delivery): Promise<void> {
     // Nothing was said: no line, so no recording to keep.
     releaseAudio(d.audioId, true);
   }
+  return { pasted, copied };
+}
+
+async function deliverSettled(d: Delivery): Promise<void> {
+  // A restart: the session the next press took over finishes its flush first.
+  if (d.drain) await d.drain;
+  // Settled dictations only exist after a press, which already waited for
+  // this — but the report below reads the dictionary cache, so say so here.
+  await whenDictionaryReady();
+  const report = await d.t.report(normalizeTranscriptText);
+  let raw = (report?.text ?? "").trim();
+  // The polish length gate measures the text before softening: dropping the
+  // space after a full-width mark must not also drop it below
+  // MIN_POLISH_CHARS (punctuation.ts).
+  const startGate = report?.sttText ?? raw;
+  logSettled(d, raw.length);
+  // Esc came first (while it recorded or settled, or while an earlier
+  // delivery held this one up): hold the text for Undo, deliver nothing.
+  if (cancels.isCancelled(d.myGen)) return holdCancelled(d.myGen, raw, false, startGate);
+  const recovered = await recoverSettledText(d, raw, startGate);
+  if (recovered.kind === "stop") return recovered.done;
+  raw = recovered.raw;
+  const gateText = recovered.gateText;
+  const fromRecording = recovered.fromRecording;
+  let text = raw;
+  let outcome: PolishOutcome = "off";
+  /** The style that produced `text`, when it is the polish. */
+  let polishStyle: PolishedStyle | undefined;
+  if (raw) {
+    ({ text, outcome, polishStyle } = await polishSettledText(d, raw, gateText));
+    // A polish that ran to its end (whatever came of it) is not redone on
+    // Undo; one the Esc abandoned is.
+    if (cancels.isCancelled(d.myGen)) {
+      return holdCancelled(d.myGen, text, outcome !== "cancelled", gateText);
+    }
+  }
+  // The point of no return: from here the text goes into the field, so Esc
+  // goes back to the app in front. Only this dictation's arming — a newer
+  // press may own Esc already.
+  if (cancellable === d.myGen) {
+    cancellable = null;
+    armCancel(false);
+  }
+  const { pasted, copied } = await insertSettledText(
+    d, text, raw, outcome, polishStyle, fromRecording,
+  );
   // A new press may have started a session while the delivery above was in
   // flight — its overlay is live, and this delivery's tail must not flip it
   // to "done" or hide it. The text above was still delivered (it predates the

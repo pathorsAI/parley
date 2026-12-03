@@ -18,7 +18,7 @@ const COMBO = "combo:";
 export function pasteLastAccelerator(shortcut: string | null | undefined): string | null {
   if (!shortcut?.startsWith(COMBO)) return null;
   const accel = shortcut.slice(COMBO.length).trim();
-  return accel ? accel : null;
+  return accel || null;
 }
 
 /**

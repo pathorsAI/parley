@@ -54,7 +54,7 @@ function store(): RefusalStore | null {
 export function tokenFingerprint(token: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < token.length; i++) {
-    h ^= token.charCodeAt(i);
+    h ^= token.codePointAt(i) ?? 0;
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return h.toString(16);

@@ -1,6 +1,6 @@
 import { zodSchema } from "ai";
 import type { z } from "zod";
-import type { AnalysisLens, AppLanguage } from "../../types";
+import type { AnalysisLens, AppLanguage, VoiceTypingPolishStyle } from "../../types";
 import { AI_TASK_IDS, AI_TASK_META, type AiTaskId, type AiTaskLane } from "./catalog";
 import { variantKey, type SlotDef } from "./fill";
 import { meetingKindSchema, meetingKindSystem } from "../meetingKind";
@@ -24,7 +24,6 @@ import {
   polishContextLines,
 } from "../../voiceTyping/polish";
 import { APP_CATEGORIES, type AppCategory } from "../../voiceTyping/appContext";
-import type { VoiceTypingPolishStyle } from "../../types";
 import { backgroundDraftSchema, draftBackgroundSystem } from "../../onboarding/memoryImport";
 import { findNameEditSystem, introSchema, nameEditSchema, summarizeIntroSystem } from "../../onboarding/micCheck";
 
