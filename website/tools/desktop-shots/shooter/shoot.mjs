@@ -5,7 +5,7 @@
 //
 // Serves ../dist on an ephemeral localhost port for the duration of the run
 // (closed on exit — nothing is left listening), drives headless Chrome with a
-// macOS user agent at 1440×900 CSS px @2x, blocks every non-local request, and
+// macOS user agent at 1440×900 CSS px @2x (the small windows at their own size), blocks every non-local request, and
 // writes PNG (transparent rounded corners) + JPEG (white, ≤2000px wide) into
 // ../out. Fails loudly on page errors or IPC commands the harness didn't expect.
 import http from "node:http";
@@ -26,11 +26,47 @@ const MAC_UA =
 const W = 1440;
 const H = 900;
 
-/** name → harness query + optional post-ready action. */
+/** The floating meeting window's real default frame: FLOATING_SIZE (760×858)
+ *  capped to a third of the screen's width (floatingFrame in
+ *  lib/meeting/floatingWindow.ts) — 504×858 on a 14" MacBook Pro (1512 pt wide). */
+const MEETING = { width: 504, height: 858 };
+/** The voice-typing overlay's fixed window (see main.tsx). */
+const OVERLAY = { width: 460, height: 180 };
+
+/** name → harness query, optional viewport and post-ready action. */
 const SHOTS = [];
 for (const lang of ["zh", "en"]) {
   SHOTS.push(
-    { name: `live-${lang}-light`, q: { scene: "live", lang, theme: "light" } },
+    { name: `home-${lang}-light`, q: { scene: "home", lang, theme: "light" } },
+    { name: `draft-${lang}-light`, q: { scene: "draft", lang, theme: "light" } },
+    {
+      // The same sheet scrolled to its end: the agenda and the playbook.
+      name: `draft-playbook-${lang}-light`,
+      q: { scene: "draft", lang, theme: "light" },
+      after: async (page) => {
+        await page.evaluate(() => {
+          const sheet = document.querySelector('[role="dialog"]');
+          const scroller = [...(sheet?.querySelectorAll("*") ?? [])].find(
+            (el) => el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== "visible",
+          );
+          if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        });
+        await new Promise((r) => setTimeout(r, 300));
+      },
+    },
+    { name: `meeting-suggest-${lang}-light`, q: { scene: "meeting", tab: "suggest", lang, theme: "light" }, size: MEETING },
+    { name: `meeting-coach-${lang}-light`, q: { scene: "meeting", tab: "coach", lang, theme: "light" }, size: MEETING },
+    {
+      name: `meeting-transcript-${lang}-light`,
+      q: { scene: "meeting", tab: "transcript", lang, theme: "light" },
+      size: MEETING,
+    },
+    { name: `voicetyping-${lang}-light`, q: { scene: "voicetyping", lang, theme: "light" } },
+    {
+      name: `voicetyping-overlay-${lang}-light`,
+      q: { scene: "voicetyping-overlay", lang, theme: "light" },
+      size: OVERLAY,
+    },
     { name: `report-${lang}-light`, q: { scene: "report", lang, theme: "light" } },
     { name: `library-${lang}-light`, q: { scene: "library", lang, theme: "light" } },
     {
@@ -47,10 +83,8 @@ for (const lang of ["zh", "en"]) {
         await new Promise((r) => setTimeout(r, 600));
       },
     },
-    { name: `home-${lang}-light`, q: { scene: "home", lang, theme: "light" } },
   );
 }
-SHOTS.push({ name: "live-zh-dark", q: { scene: "live", lang: "zh", theme: "dark" } });
 
 const filters = process.argv.slice(2);
 const selected = filters.length ? SHOTS.filter((s) => filters.some((f) => s.name.startsWith(f))) : SHOTS;
@@ -94,7 +128,8 @@ try {
     const ctx = await browser.createBrowserContext();
     const page = await ctx.newPage();
     await page.setUserAgent(MAC_UA);
-    await page.setViewport({ width: W, height: H, deviceScaleFactor: 2 });
+    const size = shot.size ?? { width: W, height: H };
+    await page.setViewport({ ...size, deviceScaleFactor: 2 });
     await page.emulateMediaFeatures([
       { name: "prefers-color-scheme", value: shot.q.theme === "dark" ? "dark" : "light" },
     ]);
@@ -135,8 +170,10 @@ try {
     const jpgFull = path.join(OUT, `${shot.name}.full.jpg`);
     await page.screenshot({ path: jpgFull, type: "jpeg", quality: 92 });
     const jpg = path.join(OUT, `${shot.name}.jpg`);
-    // Absolute path, so the macOS system tool runs regardless of PATH.
-    execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "80", "-Z", "2000", jpgFull, "--out", jpg], {
+    // Absolute path, so the macOS system tool runs regardless of PATH. Only the
+    // main window (2880 px) is scaled down; the small windows keep their @2x.
+    const resize = size.width * 2 > 2000 ? ["-Z", "2000"] : [];
+    execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "80", ...resize, jpgFull, "--out", jpg], {
       stdio: "ignore",
     });
     fs.rmSync(jpgFull);
