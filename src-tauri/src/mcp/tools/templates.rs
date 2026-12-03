@@ -1,9 +1,9 @@
-//! TODO templates: CRUD on `templates.json`, the same file the app's template
+//! to-do templates: CRUD on `templates.json`, the same file the app's template
 //! editor reads and writes.
 //!
 //! Files written by older versions may still carry an `evalTemplates` array
 //! (evaluation templates were retired). serde skips the unknown key on read, so
-//! the TODO templates load as before, and the key is dropped the next time the
+//! the to-do templates load as before, and the key is dropped the next time the
 //! file is written.
 
 use std::path::PathBuf;

@@ -8,7 +8,7 @@ import * as ipc from "./ipc/commands";
 import { subscribeDebounced } from "./store/subscribe";
 
 /**
- * Sync TODO templates with a shared on-disk JSON file
+ * Sync to-do templates with a shared on-disk JSON file
  * (`<appConfigDir>/templates.json`) that a local MCP server also reads/writes.
  * The file is the source of truth: we load it on startup and on window focus,
  * and write it back whenever the templates change in the app.

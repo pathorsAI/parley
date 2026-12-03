@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Timing contract of the two store → file mirrors: session.json (600 ms after
 // the last change, seeded at start, a pending write dropped on teardown) and
-// templates.json (400 ms after the TODO templates change, never echoing a load
+// templates.json (400 ms after the to-do templates change, never echoing a load
 // from the file back, a pending save still landing after teardown).
 
 vi.mock("./log", () => ({
@@ -113,7 +113,7 @@ describe("templates.json mirror", () => {
   });
 
   // Evaluation templates were retired: a file from an older version still
-  // carrying them loads its TODO templates as before, and the leftover key is
+  // carrying them loads its to-do templates as before, and the leftover key is
   // neither read into settings nor written back.
   it("ignores a leftover evalTemplates array and drops it on the next write", async () => {
     const custom = { id: "todo-custom", name: "Mine", items: ["a", "b"] };

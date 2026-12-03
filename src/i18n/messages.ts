@@ -1735,7 +1735,7 @@ export const zhTW = {
   "actionItems.owner.unassigned": "未指定",
   "actionItems.owner.count": "{n} 件",
   "actionItems.owner.rename": "點一下改名，回放和評分會一起更新",
-  // Built-in content — eval definitions and TODO templates. These are resolved
+  // Built-in content — eval definitions and to-do templates. These are resolved
   // into settings at seed/reconcile time (and when the language changes) so
   // built-in content follows the UI language.
 
