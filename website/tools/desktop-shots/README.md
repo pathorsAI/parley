@@ -66,8 +66,8 @@ meeting window.
 | Shot | Window | Seeded through |
 |---|---|---|
 | `home` | main | `list_history` → the library before the renewal call (7 recordings); drafts from the persisted store (`restoredDrafts`): the Northwind renewal at the next round five minutes at least six minutes out (即將開始, "in 6–10 min"), two more in 會議草稿; `openHome()` |
-| `draft` | main | home, then `editDraft(<renewal>)`, the path the draft row's title takes: the sheet with folder, name, time, reminder and context |
-| `draft-playbook` | main | the same sheet scrolled to its end: the agenda and the playbook (branches, directions) |
+| `draft` | main | home, then `editDraft(<renewal>)`, the path the draft row's title takes: the sheet as it opens, with the name, the time / reminder / folder row, context, agenda and the playbook folded into one row |
+| `draft-playbook` | main | the same sheet with the playbook row unfolded and scrolled to its end: responses (they say / you) and topics. Also shot as `draft-playbook-zh-dark`, and as `draft-adding-zh-light` with the "+ Add response" form open |
 | `meeting-suggest` / `-coach` / `-transcript` | meeting (`#meeting`) | The meeting is built in the page's own `useLiveStore` through the main window's actions (`startMeeting`, `upsertSegment` × 7 with the last `isFinal: false`, `setFindings`, `showLiveSuggestion` × 7), with the draft's prep fields and `meetingDraftId`, as `beginLiveSession` leaves them. Its state goes over `meeting-window://state`, the event the main window mirrors with, and the window's real `initMeetingWindowClient` applies it. The clock is anchored to 18:47 just before capture. The window opens on 建議 (a meeting from a draft does); the harness clicks the other tabs. `audio://level` drives the mic chip. |
 | `voicetyping` | main | `read_voice_history` → 9 dictations (JSONL, mixed zh/en in zh), `openLibrary({kind:"voice"})` |
 | `voicetyping-overlay` | voice-typing HUD (`#voice-typing`) | The events Rust sends: `voicetyping://session` `start` (session 7), `transcript://segment` (one committed run, then the tentative tail, source `voice-typing`), `audio://level` for the waveform |
