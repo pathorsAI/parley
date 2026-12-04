@@ -33,27 +33,40 @@ const MEETING = { width: 504, height: 858 };
 /** The voice-typing overlay's fixed window (see main.tsx). */
 const OVERLAY = { width: 460, height: 180 };
 
+/** Unfold the draft sheet's playbook (its aria-expanded row) and scroll the
+ *  sheet to its end. `addResponse` also opens the "+ Add response" form. */
+async function unfoldPlaybook(page, { addResponse = false } = {}) {
+  await page.evaluate(() => document.querySelector('[role="dialog"] button[aria-controls="draft-playbook"][aria-expanded="false"]')?.click());
+  await new Promise((r) => setTimeout(r, 200));
+  if (addResponse) {
+    await page.evaluate(() => {
+      const add = [...document.querySelectorAll('[role="dialog"] button')].find((b) =>
+        ["新增應對", "Add response"].includes(b.textContent?.trim() ?? ""),
+      );
+      add?.click();
+    });
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  await page.evaluate(() => {
+    // The sheet's scrolling body (SheetContent's `overflow-y-auto`), to its end.
+    document.querySelector('[role="dialog"] .overflow-y-auto')?.scrollTo(0, 1e6);
+    // A scripted click leaves the focus trap on the dialog itself, ringed;
+    // a real click would have left it on the row. The add form keeps its input.
+    const active = document.activeElement;
+    if (active?.getAttribute("role") === "dialog") active.blur();
+  });
+  await new Promise((r) => setTimeout(r, 300));
+}
+
 /** name → harness query, optional viewport and post-ready action. */
 const SHOTS = [];
 for (const lang of ["zh", "en"]) {
   SHOTS.push(
     { name: `home-${lang}-light`, q: { scene: "home", lang, theme: "light" } },
+    // The draft sheet as it opens: the playbook folded into one row.
     { name: `draft-${lang}-light`, q: { scene: "draft", lang, theme: "light" } },
-    {
-      // The same sheet scrolled to its end: the agenda and the playbook.
-      name: `draft-playbook-${lang}-light`,
-      q: { scene: "draft", lang, theme: "light" },
-      after: async (page) => {
-        await page.evaluate(() => {
-          const sheet = document.querySelector('[role="dialog"]');
-          const scroller = [...(sheet?.querySelectorAll("*") ?? [])].find(
-            (el) => el.scrollHeight > el.clientHeight + 4 && getComputedStyle(el).overflowY !== "visible",
-          );
-          if (scroller) scroller.scrollTop = scroller.scrollHeight;
-        });
-        await new Promise((r) => setTimeout(r, 300));
-      },
-    },
+    // The same sheet with the playbook unfolded, scrolled to its end.
+    { name: `draft-playbook-${lang}-light`, q: { scene: "draft", lang, theme: "light" }, after: unfoldPlaybook },
     { name: `meeting-suggest-${lang}-light`, q: { scene: "meeting", tab: "suggest", lang, theme: "light" }, size: MEETING },
     { name: `meeting-coach-${lang}-light`, q: { scene: "meeting", tab: "coach", lang, theme: "light" }, size: MEETING },
     {
@@ -85,6 +98,16 @@ for (const lang of ["zh", "en"]) {
     },
   );
 }
+
+// The unfolded playbook in dark, and its "+ Add response" form open.
+SHOTS.push(
+  { name: "draft-playbook-zh-dark", q: { scene: "draft", lang: "zh", theme: "dark" }, after: unfoldPlaybook },
+  {
+    name: "draft-adding-zh-light",
+    q: { scene: "draft", lang: "zh", theme: "light" },
+    after: (page) => unfoldPlaybook(page, { addResponse: true }),
+  },
+);
 
 const filters = process.argv.slice(2);
 const selected = filters.length ? SHOTS.filter((s) => filters.some((f) => s.name.startsWith(f))) : SHOTS;
