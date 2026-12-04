@@ -1,0 +1,404 @@
+{
+  "about": "Gap-only backfill (parley-internal#109) cases shared by the desktop (src/lib/meeting/gapBackfillShared.test.ts), iOS (GapBackfillSharedCasesTests) and Android (GapBackfillSharedCasesTest), so the three platforms plan, map and merge identically. Hand-written expectations; every platform must reproduce them exactly. Live segments use their id as their text, so `merged` lists the text of every line in order. `plans[].live` is the transcript the coverage report is built from; `ranges` is the plan (gaps >= gapMinMs, padded by gapPadMs, clamped, joined when < gapJoinMs apart). Live lines may carry `text` (else their id is their text). `merges[].why` explains each line. `silences[].levels` is run-length encoded per planned range: [dBFS, frames] pairs, frame 0 at the range start, energyFrameMs per frame; `refined` is what is sent after silence is left out (empty: no STT call); the rationale for every constant is in the doc comment of src/lib/meeting/coverageBackfill.ts.",
+  "constants": {
+    "gapMinMs": 5000,
+    "gapPadMs": 1500,
+    "gapJoinMs": 2000,
+    "mergeTimeCover": 0.4,
+    "mergeNovelMinTokens": 4,
+    "mergeNovelMinRatio": 0.25,
+    "mergeTextWindowMs": 1000,
+    "energyFrameMs": 20,
+    "silenceMinMs": 5000,
+    "energyFloorDbfs": -100,
+    "noiseFloorPercentile": 10,
+    "speechMarginDb": 10,
+    "speechThresholdMinDbfs": -55,
+    "speechThresholdMaxDbfs": -35,
+    "speechEdgeMinMs": 500
+  },
+  "plans": [
+    {
+      "name": "full live coverage: nothing to send, no trigger",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 20000, "endMs": 40000 },
+        { "id": "l3", "startMs": 40100, "endMs": 60000 }
+      ],
+      "needsBackfill": false,
+      "ranges": [],
+      "wholeFile": false
+    },
+    {
+      "name": "only short pauses: triggered by the 10% rule, but the plan is empty, so no STT call",
+      "totalMs": 50000,
+      "live": [
+        { "id": "l0", "startMs": 0, "endMs": 3500 },
+        { "id": "l1", "startMs": 5000, "endMs": 8500 },
+        { "id": "l2", "startMs": 10000, "endMs": 13500 },
+        { "id": "l3", "startMs": 15000, "endMs": 18500 },
+        { "id": "l4", "startMs": 20000, "endMs": 23500 },
+        { "id": "l5", "startMs": 25000, "endMs": 28500 },
+        { "id": "l6", "startMs": 30000, "endMs": 33500 },
+        { "id": "l7", "startMs": 35000, "endMs": 38500 },
+        { "id": "l8", "startMs": 40000, "endMs": 43500 },
+        { "id": "l9", "startMs": 45000, "endMs": 48500 }
+      ],
+      "needsBackfill": true,
+      "ranges": [],
+      "wholeFile": false
+    },
+    {
+      "name": "one 40 s hole mid-recording: one padded range",
+      "totalMs": 300000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 50000 },
+        { "id": "l2", "startMs": 50500, "endMs": 100000 },
+        { "id": "l3", "startMs": 140000, "endMs": 220000 },
+        { "id": "l4", "startMs": 220300, "endMs": 300000 }
+      ],
+      "needsBackfill": true,
+      "ranges": [[98500, 141500]],
+      "wholeFile": false
+    },
+    {
+      "name": "holes at the start, in the middle and at the end",
+      "totalMs": 120000,
+      "live": [
+        { "id": "l1", "startMs": 8000, "endMs": 50000 },
+        { "id": "l2", "startMs": 60000, "endMs": 100000 }
+      ],
+      "needsBackfill": true,
+      "ranges": [[0, 9500], [48500, 61500], [98500, 120000]],
+      "wholeFile": false
+    },
+    {
+      "name": "boundaries: a 5000 ms gap is kept, 4999 ms is not; padded spans 1500 ms apart join, 2000 ms apart do not",
+      "totalMs": 200000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 26000, "endMs": 28500 },
+        { "id": "l3", "startMs": 35000, "endMs": 60000 },
+        { "id": "l4", "startMs": 65000, "endMs": 70000 },
+        { "id": "l5", "startMs": 76000, "endMs": 100000 },
+        { "id": "l6", "startMs": 104999, "endMs": 200000 }
+      ],
+      "needsBackfill": true,
+      "ranges": [[18500, 36500], [58500, 66500], [68500, 77500]],
+      "wholeFile": false
+    },
+    {
+      "name": "a pause under 5 s at the start is ignored; a 10 s hole later is padded on both sides",
+      "totalMs": 100000,
+      "live": [
+        { "id": "l1", "startMs": 3000, "endMs": 40000 },
+        { "id": "l2", "startMs": 50000, "endMs": 100000 }
+      ],
+      "needsBackfill": true,
+      "ranges": [[38500, 51500]],
+      "wholeFile": false
+    },
+    {
+      "name": "no live transcript: the whole file",
+      "totalMs": 90000,
+      "live": [],
+      "needsBackfill": true,
+      "ranges": [[0, 90000]],
+      "wholeFile": true
+    },
+    {
+      "name": "only a tentative line and the live tail: neither counts, so the whole file",
+      "totalMs": 60000,
+      "live": [
+        { "id": "a", "startMs": 0, "endMs": 30000, "isFinal": false },
+        { "id": "b-tail", "startMs": 30000, "endMs": 60000 }
+      ],
+      "needsBackfill": true,
+      "ranges": [[0, 60000]],
+      "wholeFile": true
+    },
+    {
+      "name": "synthetic speech used for the real-decoder validation: utterances every 5 s, 0, 8-15 and 23 missed live",
+      "totalMs": 120000,
+      "live": [
+        { "id": "u1", "startMs": 5100, "endMs": 6344 },
+        { "id": "u2", "startMs": 10100, "endMs": 11300 },
+        { "id": "u3", "startMs": 15100, "endMs": 16338 },
+        { "id": "u4", "startMs": 20100, "endMs": 21356 },
+        { "id": "u5", "startMs": 25100, "endMs": 26571 },
+        { "id": "u6", "startMs": 30100, "endMs": 31339 },
+        { "id": "u7", "startMs": 35100, "endMs": 36368 },
+        { "id": "u16", "startMs": 80100, "endMs": 81666 },
+        { "id": "u17", "startMs": 85100, "endMs": 86591 },
+        { "id": "u18", "startMs": 90100, "endMs": 91593 },
+        { "id": "u19", "startMs": 95100, "endMs": 96496 },
+        { "id": "u20", "startMs": 100100, "endMs": 101864 },
+        { "id": "u21", "startMs": 105100, "endMs": 106664 },
+        { "id": "u22", "startMs": 110100, "endMs": 111662 }
+      ],
+      "needsBackfill": true,
+      "ranges": [[0, 6600], [34868, 81600], [110162, 120000]],
+      "wholeFile": false
+    }
+  ],
+  "merges": [
+    {
+      "name": "one hole: lines in the padding the live transcript already has are dropped, the rest go in time order",
+      "totalMs": 300000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 50000 },
+        { "id": "l2", "startMs": 50500, "endMs": 100000 },
+        { "id": "l3", "startMs": 140000, "endMs": 220000 },
+        { "id": "l4", "startMs": 220300, "endMs": 300000 }
+      ],
+      "pieces": [{ "srcStartMs": 98500, "outStartMs": 0, "durationMs": 43000 }],
+      "slice": [
+        { "text": "edge repeat start", "startMs": 0, "endMs": 1200 },
+        { "text": "gap alpha", "startMs": 2000, "endMs": 20000 },
+        { "text": "gap bravo", "startMs": 20500, "endMs": 40000 },
+        { "text": "straddle", "startMs": 39500, "endMs": 42500 },
+        { "text": "edge repeat end", "startMs": 41500, "endMs": 43000 },
+        { "text": "tentative", "startMs": 5000, "endMs": 6000, "isFinal": false },
+        { "text": "  ", "startMs": 7000, "endMs": 8000 }
+      ],
+      "mapped": [
+        { "text": "edge repeat start", "startMs": 98500, "endMs": 99700 },
+        { "text": "gap alpha", "startMs": 100500, "endMs": 118500 },
+        { "text": "gap bravo", "startMs": 119000, "endMs": 138500 },
+        { "text": "straddle", "startMs": 138000, "endMs": 141000 },
+        { "text": "edge repeat end", "startMs": 140000, "endMs": 141500 }
+      ],
+      "merged": ["l1", "l2", "gap alpha", "gap bravo", "straddle", "l3", "l4"],
+      "added": 3
+    },
+    {
+      "name": "page-aligned pieces from holes at start, middle and end; a line across a splice is cut at its piece",
+      "totalMs": 120000,
+      "live": [
+        { "id": "l1", "startMs": 8000, "endMs": 50000 },
+        { "id": "l2", "startMs": 60000, "endMs": 100000 }
+      ],
+      "pieces": [
+        { "srcStartMs": 0, "outStartMs": 0, "durationMs": 10000 },
+        { "srcStartMs": 48000, "outStartMs": 10000, "durationMs": 14000 },
+        { "srcStartMs": 98000, "outStartMs": 24000, "durationMs": 22000 }
+      ],
+      "slice": [
+        { "text": "start words", "startMs": 500, "endMs": 7000 },
+        { "text": "across splice", "startMs": 7500, "endMs": 12000 },
+        { "text": "middle words", "startMs": 11000, "endMs": 20000 },
+        { "text": "end words", "startMs": 24500, "endMs": 45000 },
+        { "text": "last words", "startMs": 45500, "endMs": 47000 },
+        { "text": "past the end", "startMs": 46500, "endMs": 48000 }
+      ],
+      "mapped": [
+        { "text": "start words", "startMs": 500, "endMs": 7000 },
+        { "text": "across splice", "startMs": 7500, "endMs": 10000 },
+        { "text": "middle words", "startMs": 49000, "endMs": 58000 },
+        { "text": "end words", "startMs": 98500, "endMs": 119000 },
+        { "text": "last words", "startMs": 119500, "endMs": 120000 }
+      ],
+      "merged": ["start words", "l1", "middle words", "l2", "end words", "last words"],
+      "added": 4
+    },
+    {
+      "name": "everything the gaps said the live transcript already has: nothing added",
+      "totalMs": 60000,
+      "live": [{ "id": "l1", "startMs": 0, "endMs": 60000 }],
+      "pieces": [{ "srcStartMs": 10000, "outStartMs": 0, "durationMs": 5000 }],
+      "slice": [{ "text": "repeat", "startMs": 0, "endMs": 5000 }],
+      "mapped": [{ "text": "repeat", "startMs": 10000, "endMs": 15000 }],
+      "merged": ["l1"],
+      "added": 0
+    },
+    {
+      "name": "dedupe rule edges: time cover 0.4 AND fewer than 4 new tokens (or under 25 %) drops; CJK per character, English per word, case and fullwidth folded",
+      "totalMs": 100000,
+      "live": [
+        { "id": "a1", "text": "我們下週三開會討論報價。", "startMs": 0, "endMs": 20000 },
+        { "id": "a2", "text": "OK, let's send the revised quote by Friday.", "startMs": 40000, "endMs": 60000 },
+        { "id": "a3", "text": "好的，謝謝。", "startMs": 80000, "endMs": 100000 }
+      ],
+      "pieces": [{ "srcStartMs": 0, "outStartMs": 0, "durationMs": 100000 }],
+      "slice": [
+        { "text": "開會討論報價", "startMs": 18600, "endMs": 20000 },
+        { "text": "討論報價，跟合約細節", "startMs": 18800, "endMs": 21000 },
+        { "text": "報價單吧", "startMs": 19000, "endMs": 20000 },
+        { "text": "and the budget numbers too. OK let's send", "startMs": 39000, "endMs": 41500 },
+        { "text": "ＯＫ，LET'S SEND the revised", "startMs": 40000, "endMs": 41500 },
+        { "text": "the revised quote by Friday", "startMs": 58000, "endMs": 63000 },
+        { "text": "send the revised quote by Friday", "startMs": 58001, "endMs": 63001 },
+        { "text": "我們會再確認價格，好的謝謝", "startMs": 79000, "endMs": 81500 }
+      ],
+      "mapped": [
+        { "text": "開會討論報價", "startMs": 18600, "endMs": 20000 },
+        { "text": "討論報價，跟合約細節", "startMs": 18800, "endMs": 21000 },
+        { "text": "報價單吧", "startMs": 19000, "endMs": 20000 },
+        { "text": "and the budget numbers too. OK let's send", "startMs": 39000, "endMs": 41500 },
+        { "text": "ＯＫ，LET'S SEND the revised", "startMs": 40000, "endMs": 41500 },
+        { "text": "the revised quote by Friday", "startMs": 58000, "endMs": 63000 },
+        { "text": "send the revised quote by Friday", "startMs": 58001, "endMs": 63001 },
+        { "text": "我們會再確認價格，好的謝謝", "startMs": 79000, "endMs": 81500 }
+      ],
+      "merged": [
+        "我們下週三開會討論報價。",
+        "討論報價，跟合約細節",
+        "and the budget numbers too. OK let's send",
+        "OK, let's send the revised quote by Friday.",
+        "send the revised quote by Friday",
+        "我們會再確認價格，好的謝謝",
+        "好的，謝謝。"
+      ],
+      "added": 4,
+      "why": [
+        "開會討論報價: padding only, all 6 characters in a1 → dropped",
+        "討論報價，跟合約細節: 0.55 covered, but 跟合約細節 are 5 of 9 new → kept",
+        "報價單吧: fully covered, 單吧 = 2 new < 4 → dropped",
+        "and the budget numbers too…: 0.6 covered, and/budget/numbers/too = 4 of 9 new → kept",
+        "ＯＫ，LET'S SEND the revised: folds to ok/let/s/send/the/revised, all in a2 → dropped",
+        "the revised quote by Friday: overlap 2000 of 5000 = 0.4, at the threshold, nothing new → dropped",
+        "send the revised quote by Friday: overlap 1999 of 5000, just under 0.4 → kept on time alone",
+        "我們會再確認價格，好的謝謝: spans the a3 edge, 0.6 covered, 我們會再確認價格 = 8 of 12 new → kept"
+      ]
+    }
+  ],
+  "silences": [
+    {
+      "name": "a fully silent gap (digital silence): dropped, so no STT call at all",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-20, 75], [-100, 1000], [-20, 75]]],
+      "thresholdDbfs": -55,
+      "refined": []
+    },
+    {
+      "name": "a partly silent gap (room tone at -62 dBFS): only the speech, padded, is kept",
+      "totalMs": 120000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 30000 },
+        { "id": "l2", "startMs": 60000, "endMs": 120000 }
+      ],
+      "ranges": [[28500, 61500]],
+      "levels": [[[-22, 75], [-25, 300], [-62, 1000], [-24, 275]]],
+      "thresholdDbfs": -52,
+      "refined": [[28500, 37500], [54500, 61500]]
+    },
+    {
+      "name": "speech throughout, with a short pause: unchanged",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-28, 600], [-45, 10], [-30, 540]]],
+      "thresholdDbfs": -35,
+      "refined": [[18500, 41500]]
+    },
+    {
+      "name": "quiet mic: speech at -50 dBFS over a -80 dBFS floor still counts; its 10 s silence goes",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-50, 75], [-50, 250], [-80, 500], [-52, 250], [-50, 75]]],
+      "thresholdDbfs": -55,
+      "refined": [[18500, 26500], [33500, 41500]]
+    },
+    {
+      "name": "loud room tone at -45 dBFS: the threshold stops at -35, so the tone is silence",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-25, 75], [-45, 1000], [-25, 75]]],
+      "thresholdDbfs": -35,
+      "refined": []
+    },
+    {
+      "name": "a silence of 4980 ms is a pause and stays",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-20, 325], [-90, 249], [-20, 576]]],
+      "thresholdDbfs": -55,
+      "refined": [[18500, 41500]]
+    },
+    {
+      "name": "a silence of exactly 5000 ms goes; the padded halves end 2000 ms apart, so they stay apart",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-20, 325], [-90, 250], [-20, 575]]],
+      "thresholdDbfs": -55,
+      "refined": [[18500, 26500], [28500, 41500]]
+    },
+    {
+      "name": "two gaps, one silent and one spoken: only the spoken one is sent",
+      "totalMs": 100000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 },
+        { "id": "l3", "startMs": 80000, "endMs": 100000 }
+      ],
+      "ranges": [[18500, 41500], [58500, 81500]],
+      "levels": [
+        [[-20, 75], [-90, 1000], [-20, 75]],
+        [[-20, 75], [-25, 1000], [-20, 75]]
+      ],
+      "thresholdDbfs": -55,
+      "refined": [[58500, 81500]]
+    },
+    {
+      "name": "the live line's 200 ms tail at the gap's start is not new speech: the gap is dropped",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-20, 85], [-90, 990], [-20, 75]]],
+      "thresholdDbfs": -55,
+      "refined": []
+    },
+    {
+      "name": "600 ms of sound at the gap's end is words live lost: kept, padded",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [[[-20, 75], [-90, 970], [-20, 30], [-20, 75]]],
+      "thresholdDbfs": -55,
+      "refined": [[37900, 41500]]
+    },
+    {
+      "name": "levels that do not line up with the plan (decoder failure): the plan is sent unchanged",
+      "totalMs": 60000,
+      "live": [
+        { "id": "l1", "startMs": 0, "endMs": 20000 },
+        { "id": "l2", "startMs": 40000, "endMs": 60000 }
+      ],
+      "ranges": [[18500, 41500]],
+      "levels": [],
+      "thresholdDbfs": null,
+      "refined": [[18500, 41500]]
+    }
+  ]
+}

@@ -195,6 +195,8 @@ pub fn run() {
             replay::probe_upload_audio,
             replay::split_upload_audio,
             replay::discard_upload_parts,
+            replay::extract_audio_ranges,
+            replay::measure_audio_levels,
             diarize::diarize_audio,
             history::save_history_entry,
             history::save_remote_history_entry,

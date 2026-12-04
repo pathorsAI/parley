@@ -1174,7 +1174,9 @@ final class MeetingUploader {
     // MARK: backfill
 
     /// A recording whose transcript does not account for its audio, waiting for
-    /// the async transcription that will replace it.
+    /// the async transcription that will repair it — only the gaps for the
+    /// automatic backfill (merged into the live transcript), the whole file for
+    /// a manual re-run (replacing it). See `runBackfill`.
     ///
     /// Its own queue rather than a flag on `PendingUpload`, because the two
     /// describe different debts. A pending upload owes the cloud a recording;
@@ -1336,6 +1338,7 @@ final class MeetingUploader {
         retireAudio(id: id, at: try? backfillAudioURL(for: id))
         removeBackfill(id: id)
         batchJobStore.clear(id)
+        batchJobStore.clear(gapJobKey(for: id))
     }
 
     /// The hosted batch jobs created and not yet collected, by recording id
@@ -1403,14 +1406,16 @@ final class MeetingUploader {
         return .queued(lastAttempt: backfillRequest(id: id)?.lastAttemptAt)
     }
 
-    /// Transcribe the queued audio in full and replace the transcripts that
-    /// came up short, oldest first.
+    /// Repair the transcripts that came up short, oldest first.
     ///
-    /// Whole-file rather than gap-filling on purpose: an async job costs less
-    /// than the realtime leg that already ran, so the arithmetic never favours
-    /// stitching. What stitching would cost instead is a seam — two models,
-    /// two speaker numberings and two clocks meeting in the middle of a
-    /// sentence — for a saving of a few cents.
+    /// An automatic backfill transcribes only the gaps and merges them into
+    /// the live transcript (parley-internal#109): re-running the whole file
+    /// billed a mostly-covered meeting a second time in full. The seam that
+    /// costs — two models and two clocks meeting at a gap's edge — is kept
+    /// small by padding each gap and dropping what the live transcript
+    /// already says, and gap-filled text carries no speaker rather than a
+    /// borrowed one. A manual re-run still transcribes the whole file and
+    /// replaces the transcript.
     ///
     /// Safe to call from anywhere at any time: passes are serialized by
     /// `BackfillDrainGate`. `onRepaired` is called as each recording lands
@@ -1551,6 +1556,37 @@ final class MeetingUploader {
     private static func runBackfill(_ request: BackfillRequest, cloud: CloudClient) async throws {
         let id = request.pending.id
         let audio = try Data(contentsOf: backfillAudioURL(for: id))
+
+        // The automatic backfill transcribes only what the live transcript
+        // missed and merges it in (parley-internal#109): re-running the whole
+        // file billed a mostly-covered meeting twice. A manual re-run is a
+        // request for a fresh transcript, so it stays whole-file below.
+        if request.manualRetries == 0 {
+            let totalMs = UInt64(max(0, request.pending.durationMs))
+            let report = TranscriptCoverage.report(
+                segments: request.pending.segments, totalMs: totalMs)
+            let planned = GapBackfill.plan(report)
+            // A plan that is the whole recording (no live transcript at all, a
+            // crash-adopted Ogg) has nothing to merge with: whole-file path,
+            // silence and all.
+            let wholeFile = GapBackfill.isWholeFile(planned, totalMs: totalMs)
+            let plan = wholeFile ? planned : withoutSilence(planned, report: report, id: id)
+            if plan.isEmpty {
+                // Every hole is a pause between utterances, or silence: nothing to send.
+                finishBackfill(id: id)
+                return
+            }
+            if !wholeFile {
+                if let slice = OggOpusSlicer.slice(audio, ranges: plan) {
+                    try await runGapBackfill(request, slice: slice, totalMs: totalMs, cloud: cloud)
+                    return
+                }
+                // Not the layout the slicer trusts; correctness over savings.
+                AppLog.sync.error(
+                    "backfill \(id, privacy: .public) slice refused; transcribing the whole file")
+            }
+        }
+
         // Same call the import path makes: no language hints, so the cloud
         // auto-detects exactly as the desktop does with an empty list.
         //
@@ -1628,6 +1664,83 @@ final class MeetingUploader {
         }
     }
 
+    /// The gap-only half of `runBackfill`: transcribe the spliced slice, move
+    /// what comes back onto the recording's timeline, and add it to the
+    /// transcript the recording has *now*.
+    ///
+    /// Its own job key, so a whole-file job a previous build left under `id`
+    /// is never read back through this slice's piece table, nor this one
+    /// through none.
+    private static func runGapBackfill(
+        _ request: BackfillRequest, slice: OggOpusSlicer.Slice, totalMs: UInt64,
+        cloud: CloudClient
+    ) async throws {
+        let id = request.pending.id
+        let terms = LexiconStore.recognitionTerms()
+        let transcript = try await BackgroundGrace.run("backfill-transcription") {
+            try await BatchTranscriber(service: cloud)
+                .transcribe(
+                    audio: slice.data, diarization: true, languages: [], terms: terms,
+                    resume: BatchResume(store: batchJobStore, key: gapJobKey(for: id)))
+        }
+
+        let mapped = GapBackfill.map(transcript.segments, pieces: slice.pieces, totalMs: totalMs)
+        guard !mapped.isEmpty else {
+            finishBackfill(id: id)
+            return
+        }
+
+        // Re-read for the same reasons as the whole-file path, and merge into
+        // that copy: live segments the user may have edited stay as they are.
+        var meta = try await cloud.recordingMeta(id: id)
+        let merged = GapBackfill.merge(live: meta.segments, mapped: mapped)
+        guard merged.added > 0 else {
+            finishBackfill(id: id)
+            return
+        }
+        // The recording's own length: the job's duration is the slice's.
+        meta.replaceTranscript(segments: merged.segments, durationMs: meta.durationMs)
+        let summary = repushSummary(
+            meta: meta, fallback: request.pending, segments: merged.segments)
+        try await cloud.pushRecording(id: id, summary: summary, meta: meta)
+        finishBackfill(id: id)
+
+        // As on the whole-file path: what the user named or filed on the live
+        // screen is not proposed over.
+        if !request.pending.defaultSave.isOrg {
+            FilingPass.shared.start(
+                id: id, cloud: cloud,
+                named: request.pending.namedByUser, filed: request.pending.filedByUser)
+        }
+    }
+
+    private static func gapJobKey(for id: String) -> String { "\(id)#gaps" }
+
+    /// `plan` with the silence in its gaps left out (`GapBackfill.refine`),
+    /// measured from the queued Ogg: long silences are never sent to STT. A
+    /// file whose levels cannot be read is sent as planned — correctness over
+    /// savings.
+    private static func withoutSilence(
+        _ plan: [GapBackfill.Span], report: TranscriptCoverage.Report, id: String
+    ) -> [GapBackfill.Span] {
+        guard !plan.isEmpty else { return plan }
+        do {
+            let levels = try AudioLevels.frameLevels(url: backfillAudioURL(for: id), ranges: plan)
+            let refined = GapBackfill.refine(report, plan: plan, levels: levels)
+            let plannedMs = plan.reduce(0) { $0 + $1.durationMs }
+            let sendMs = refined.reduce(0) { $0 + $1.durationMs }
+            AppLog.sync.info(
+                "backfill \(id, privacy: .public) silence left out: \(plannedMs) ms planned, \(sendMs) ms to send"
+            )
+            return refined
+        } catch {
+            AppLog.sync.error(
+                "backfill \(id, privacy: .public) gap levels unreadable (\(error.localizedDescription, privacy: .public)); sending the gaps whole"
+            )
+            return plan
+        }
+    }
+
     /// The summary that goes up beside a re-pushed meta on the automatic path,
     /// derived from that meta rather than from the queued request.
     ///
@@ -1679,10 +1792,12 @@ final class MeetingUploader {
     /// already in the cloud.
     ///
     /// The same queue the automatic backfill uses, and deliberately so: the
-    /// work is identical — transcribe the whole file, push the metadata, leave
-    /// the audio in the cloud alone — and a second mechanism would be a second
-    /// set of retry, persistence and cap bugs. What is different is only how it
-    /// got there, which is what `manualRetries` records.
+    /// work is nearly identical — transcribe, push the metadata, leave the
+    /// audio in the cloud alone — and a second mechanism would be a second set
+    /// of retry, persistence and cap bugs. What is different is how it got
+    /// there, which is what `manualRetries` records, and what follows from
+    /// that: a manual run transcribes the whole file and replaces the
+    /// transcript, where the automatic one sends only the gaps.
     ///
     /// `audio` is **copied**, not moved, unlike `enqueueBackfill`. The file it
     /// points at is the one in `LocalAudioStore` that the player on screen is

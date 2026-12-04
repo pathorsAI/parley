@@ -11,7 +11,9 @@ import com.pathors.parley.cloud.toDtos
 import com.pathors.parley.kit.BatchJobStore
 import com.pathors.parley.kit.BatchTranscriber
 import com.pathors.parley.kit.FileBatchJobStore
+import com.pathors.parley.kit.GapBackfill
 import com.pathors.parley.kit.ManualRetryBudget
+import com.pathors.parley.kit.OggOpusSlicer
 import com.pathors.parley.kit.TranscriptCoverage
 import com.pathors.parley.playback.AudioRetention
 import com.pathors.parley.playback.LocalAudioStore
@@ -80,7 +82,7 @@ sealed interface BackfillStatus {
 
 /**
  * The transcript safety net: recordings whose live transcript came up short get
- * their audio transcribed again, in full, and the thin transcript replaced.
+ * the audio it is missing transcribed again and the words merged in.
  *
  * ## Why this exists at all
  *
@@ -90,12 +92,21 @@ sealed interface BackfillStatus {
  * and iOS has been doing it since `MeetingUploader.syncPendingBackfills`. This
  * is the Android half.
  *
- * ## Whole-file, not gap-filling
+ * ## Automatic runs fill gaps; a manual one is whole-file
  *
- * An async job costs less than the realtime leg that already ran, so the
- * arithmetic never favours stitching. What stitching would cost instead is a
- * seam — two models, two speaker numberings and two clocks meeting in the middle
- * of a sentence — for a saving of a few cents.
+ * An automatic run used to re-transcribe the whole file and replace the
+ * transcript, which billed the entire recording a second time even when the
+ * live leg had covered nearly all of it (pathorsAI/parley-internal#109). It now
+ * sends only the uncovered stretches ([GapBackfill.plan]), cut out of the Ogg as
+ * one file ([OggOpusSlicer]) and transcribed as one job under its own resume
+ * key ([gapJobKey]), and merges what comes back into the live transcript, which
+ * is kept untouched. The seam that costs — another model's speaker numbering
+ * meeting the live one — is avoided by leaving gap segments' speaker unknown.
+ *
+ * A plan that is the whole recording (no live transcript at all), a file the
+ * slicer cannot read, and every hand-triggered run take the old whole-file
+ * path: transcribe everything, replace the transcript. Somebody asking for a
+ * re-run is asking for a different answer over all of it, not a patch.
  *
  * ## What a run is allowed to change
  *
@@ -125,6 +136,16 @@ class TranscriptBackfiller(
      * `LexiconStore.recognitionTerms()` the same way).
      */
     private val recognitionTerms: () -> List<String> = { emptyList() },
+    /**
+     * The audio level of each planned gap range, one dBFS value per
+     * [GapBackfill.ENERGY_FRAME_MS] frame, so silence inside the gaps is never
+     * sent to STT ([GapBackfill.refine]). Null when it could not be read: the
+     * plan is then sent unchanged. Injectable because decoding needs a Context
+     * and `MediaCodec`, which plain JVM tests have neither of; the default
+     * measures nothing.
+     */
+    private val gapLevels: suspend (File, List<TranscriptCoverage.Span>) -> List<DoubleArray>? =
+        { _, _ -> null },
 ) {
     private val drainMutex = Mutex()
 
@@ -194,8 +215,10 @@ class TranscriptBackfiller(
         withContext(Dispatchers.IO) {
             queue.remove(id)
             ledger.forget(id)
+            gapSliceFile(queue.audioFile(id)).deleteQuietly()
         }
         transcriber.forgetJob(id)
+        transcriber.forgetJob(gapJobKey(id))
     }
 
     // ── asking for one by hand ───────────────────────────────────────────────
@@ -357,6 +380,7 @@ class TranscriptBackfiller(
         // No log line: this class runs under plain JVM tests, where
         // android.util.Log is not available. [BackfillResult.discarded] counts it.
         transcriber.forgetJob(request.id)
+        transcriber.forgetJob(gapJobKey(request.id))
         finish(request.id, audio)
     }
 
@@ -394,6 +418,19 @@ class TranscriptBackfiller(
 
     private suspend fun run(request: BackfillRequest, audio: File) {
         val id = request.id
+        if (!request.isManual) {
+            val report = coverage(request.pending)
+            val planned = GapBackfill.plan(report)
+            // No live transcript at all: the whole file, silence and all.
+            val wholeFile = GapBackfill.isWholeFile(planned, report.totalMs)
+            val plan = if (wholeFile) planned else withoutSilence(audio, planned, report)
+            // Only pauses shorter than a gap worth sending, or silence: no STT at all.
+            if (plan.isEmpty()) {
+                finish(id, audio)
+                return
+            }
+            if (!wholeFile && runGaps(request, audio, plan, report.totalMs)) return
+        }
         // Same call the import path makes: no language hints, so the cloud
         // auto-detects exactly as the desktop does with an empty list.
         //
@@ -469,6 +506,82 @@ class TranscriptBackfiller(
         finish(id, audio)
     }
 
+    /** [plan] with the silence in its gaps left out; unchanged when the levels cannot be read. */
+    private suspend fun withoutSilence(
+        audio: File,
+        plan: List<TranscriptCoverage.Span>,
+        report: TranscriptCoverage.Report,
+    ): List<TranscriptCoverage.Span> {
+        if (plan.isEmpty()) return plan
+        val levels = gapLevels(audio, plan) ?: return plan
+        return GapBackfill.refine(report, plan, levels)
+    }
+
+    /**
+     * The gap path of [run]: slice [plan] out of [audio], transcribe that, merge
+     * it into the recording's current transcript and push. False when the file
+     * could not be sliced, so the caller transcribes the whole file instead —
+     * correctness over savings.
+     */
+    private suspend fun runGaps(
+        request: BackfillRequest,
+        audio: File,
+        plan: List<TranscriptCoverage.Span>,
+        totalMs: Long,
+    ): Boolean {
+        val id = request.id
+        val slice = gapSliceFile(audio)
+        try {
+            // No log line on failure: this class runs under plain JVM tests,
+            // where android.util.Log is not available.
+            val pieces = withContext(Dispatchers.IO) {
+                runCatching {
+                    audio.inputStream().buffered().use { input ->
+                        slice.outputStream().buffered().use { output ->
+                            OggOpusSlicer.slice(input, plan, output)
+                        }
+                    }
+                }.getOrNull()
+            } ?: return false
+
+            // Its own key: a whole-file job an older build left under `id` must
+            // never be read through this slice's piece table, nor this one
+            // through none.
+            val transcript = transcriber.transcribe(
+                audio = slice,
+                diarization = true,
+                languageHints = emptyList(),
+                terms = recognitionTerms(),
+                resumeKey = gapJobKey(id),
+            )
+            val mapped = GapBackfill.mapToRecording(transcript.segments, pieces, totalMs).toDtos()
+
+            // Same re-read under the meta lock as the whole-file path, and for
+            // the same reasons; see [run].
+            RecordingMetaLocks.withLock<Unit>(id) {
+                val current = try {
+                    cloud.recordingMeta(id)
+                } catch (e: CloudException) {
+                    if (!e.isNotFound) throw e
+                    return@withLock
+                }
+                val merged = GapBackfill.merge(
+                    live = current.segments,
+                    mapped = mapped,
+                    totalMs = maxOf(totalMs, current.durationMs.toLong()),
+                ) { GapBackfill.Timing(it.id, it.isFinal, it.startMs, it.endMs, it.text) }
+                    ?: return@withLock
+                // The recording's own duration: the job's is the slice's length.
+                val meta = current.replacingTranscript(merged, current.durationMs)
+                cloud.pushRecording(id, repushSummary(meta, request.pending), meta)
+            }
+            finish(id, audio)
+            return true
+        } finally {
+            withContext(Dispatchers.IO) { slice.deleteQuietly() }
+        }
+    }
+
     /**
      * The summary that goes up beside a re-pushed meta, derived from that meta rather than from the queued request: every field
      * except the ones the transcript speaks for is a fact the *recording* owns
@@ -523,6 +636,13 @@ class TranscriptBackfiller(
             (failure as? CloudException)?.status == 413
         private const val DEFAULT_MAX_PASSES = 3
 
+        /** The batch-job resume key of a recording's gap run, apart from its whole-file one. */
+        fun gapJobKey(id: String): String = "$id#gaps"
+
+        /** Where a gap run writes its slice: beside the queued audio, deleted when the run ends. */
+        internal fun gapSliceFile(audio: File): File =
+            File(audio.parentFile, audio.name.removeSuffix(".ogg") + ".gaps.ogg")
+
         /** Where the batch jobs a run has uploaded are remembered — see [BatchTranscriber]. */
         fun jobStore(context: Context): BatchJobStore =
             FileBatchJobStore(File(context.filesDir, BATCH_JOBS_DIRECTORY))
@@ -538,6 +658,7 @@ class TranscriptBackfiller(
                 transcriber = BatchTranscriber(cloud, jobs = jobStore(context)),
                 localAudio = LocalAudioStore.default(context),
                 keepsAudioOnPhone = retention::keepsAudioOnPhoneNow,
+                gapLevels = { audio, ranges -> GapAudioLevels.measure(context, audio, ranges) },
             )
         }
 
