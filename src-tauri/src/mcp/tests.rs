@@ -88,10 +88,10 @@ fn a_failed_path_resolver_falls_back_inside_the_fallback_dir() {
     );
 }
 
-type Events = Arc<std::sync::Mutex<Vec<Value>>>;
+pub(super) type Events = Arc<std::sync::Mutex<Vec<Value>>>;
 
 /// A tool context over a scratch dir, recording every event it emits.
-fn harness(tag: &str) -> (McpContext, PathBuf, Events) {
+pub(super) fn harness(tag: &str) -> (McpContext, PathBuf, Events) {
     let dir = std::env::temp_dir().join(format!("parley-mcp-{tag}-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(dir.join("history")).unwrap();
     let events: Events = Arc::default();
@@ -366,6 +366,10 @@ fn local_cases() -> Value {
         ["create_folder", {}],
         ["import_transcript", { "paths": [] }],
         ["import_transcript", { "folder": "f1" }],
+        ["import_recording", {}],
+        ["import_recording", { "path": " " }],
+        ["import_recording", { "path": "/tmp/call.mp4", "wait": "yes" }],
+        ["get_import_status", {}],
         ["list_org_recordings", {}],
         ["rename_org_folder", { "orgId": "o1", "name": "x" }],
         ["share_recording_to_org", { "id": "r1" }],
@@ -401,6 +405,9 @@ fn rpc_cases() -> Value {
         ["delete_recording", { "id": "r1" }],
         ["import_transcript", { "paths": ["/tmp/a.txt"] }],
         ["import_transcript", { "paths": ["/tmp/a.txt", "/tmp/b.srt"], "folder": "f1" }],
+        ["import_recording", { "path": "/tmp/call.mp4", "wait": false }],
+        ["import_recording", { "path": " /tmp/2026-12-01 pricing.m4a ", "title": "Pricing call", "createdAt": "2026-12-01T10:00:00+08:00", "folderId": "f1", "speakerCount": 3, "wait": false, "extra": 1 }],
+        ["get_import_status", { "jobId": "imp-1" }],
         ["move_recording_to_folder", { "id": "r1" }],
         ["move_recording_to_folder", { "id": "r1", "folderId": "f2" }],
         ["list_cloud_recordings", {}],

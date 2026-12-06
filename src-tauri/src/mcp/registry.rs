@@ -17,7 +17,14 @@ pub(super) enum Handler {
     Forward(&'static [Field]),
     /// By the frontend, with the RPC arguments this builds from the tool's.
     ForwardWith(fn(Value) -> anyhow::Result<Value>),
+    /// Here, asynchronously — for a tool that talks to the frontend more than
+    /// once (start a job, then wait it out).
+    Async(for<'a> fn(&'a McpContext, Value) -> ToolFuture<'a>),
 }
+
+/// What a [`Handler::Async`] tool returns.
+pub(super) type ToolFuture<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Value>> + Send + 'a>>;
 
 /// One argument a [`Handler::Forward`] tool passes on.
 #[derive(Clone, Copy)]
@@ -72,6 +79,7 @@ pub(super) async fn call_tool(state: &McpContext, params: Value) -> anyhow::Resu
             call_frontend(state, name, forward_args(&args, fields)?).await?
         }
         Handler::ForwardWith(build) => call_frontend(state, name, build(args)?).await?,
+        Handler::Async(run) => run(state, args).await?,
     };
     Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value)? }] }))
 }

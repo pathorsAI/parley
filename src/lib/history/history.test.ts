@@ -13,6 +13,7 @@ import {
   leaveStoppedCockpit,
   mergeAnalysisSnapshot,
   mergeStageOutputs,
+  recordingImportEntry,
   replaySessionFor,
   shouldKeepLiveRecording,
   snapshotAnalysis,
@@ -436,5 +437,49 @@ describe("the agenda is kept with the recording", () => {
     const snap = snapshotLiveMeeting();
     useLiveStore.getState().toggleTodo("c");
     expect(snap?.agenda?.[2].done).toBe(false);
+  });
+});
+
+// The headless MCP audio import saves without the store: everything the entry
+// holds comes from the explicit save, never from whatever the window has open.
+describe("recordingImportEntry", () => {
+  const save = {
+    title: "Pricing call",
+    audioPath: "/recordings/pricing.mp4",
+    segments: [seg({ id: "a", speaker: 2 })],
+    speakerNames: { "them-2": "Alice" },
+    durationMs: 61_000,
+    createdAt: 1_764_554_400_000,
+    speechRateHz: 4.1,
+    folderId: "f1",
+    named: false,
+  };
+
+  it("is an unanalyzed upload with compressed audio, filed where it was told", () => {
+    useStore.setState({ meetingContext: "whatever is on screen", findings: [] });
+    const entry = recordingImportEntry("e1", save);
+    expect(entry).toEqual({
+      id: "e1",
+      title: "Pricing call",
+      source: "upload",
+      createdAt: 1_764_554_400_000,
+      durationMs: 61_000,
+      segments: save.segments,
+      speakerNames: { "them-2": "Alice" },
+      findings: [],
+      actionItems: [],
+      analyzed: false,
+      meetingContext: "",
+      meetingBatna: "",
+      meetingTarget: "",
+      meetingFloor: "",
+      speechRateHz: 4.1,
+      audio: "audio.ogg",
+      folderId: "f1",
+    });
+  });
+
+  it("marks a caller-named recording as filed, so the filing pass can't rename it", () => {
+    expect(recordingImportEntry("e1", { ...save, named: true }).filingSuggested).toBe(true);
   });
 });

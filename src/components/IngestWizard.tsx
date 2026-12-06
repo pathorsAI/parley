@@ -3,7 +3,7 @@ import { AudioLines, Check, Loader2, Mic, Pause, Play, Scissors } from "lucide-r
 import { localizedDefaultSpeakerLabel, labelContextOf } from "../lib/speakers/labels";
 import { useStore, speakerKey, formatClock, hasSpokenSegment, type ReplayTrim } from "../lib/store";
 import { speakerDotClass } from "../lib/speakerColors";
-import { hasProviderKey } from "../lib/ai/settings";
+import { uploadAnalysisGate } from "../lib/analysis/uploadGate";
 import { runAnalysis } from "../lib/analysis/engine";
 import { loadHistoryEntry, saveUploadToHistory } from "../lib/history/history";
 import { partTitle, type SplitPlan } from "../lib/replay/split";
@@ -306,16 +306,10 @@ export function IngestWizard() {
 
   function confirmAnalyze() {
     // No LLM key → can't analyze; keep the transcript-only recording and land on
-    // the (diarized) results page.
-    const settings = useStore.getState().settings;
-    if (!hasProviderKey(settings, "deep")) {
-      finishTranscriptOnly();
-      return;
-    }
-    // Auto-analysis off: save the import UNANALYZED so an external AI can claim
-    // it over MCP (list_recordings' `analyzed` flag). Same landing as the
-    // no-key path — the study pipeline is gated too, so nothing follows.
-    if (!settings.autoStudyAnalysis) {
+    // the (diarized) results page. Auto-analysis off: save the import
+    // UNANALYZED so an external AI can claim it over MCP. Same landing either
+    // way — the study pipeline is gated too, so nothing follows.
+    if (uploadAnalysisGate(useStore.getState().settings) !== "analyze") {
       finishTranscriptOnly();
       return;
     }

@@ -51,7 +51,13 @@ Hold <kbd>Option</kbd>+<kbd>Space</kbd> (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Spa
 claude mcp add --transport http parley http://127.0.0.1:3011/mcp
 ```
 
-54 tools, local or as a cloud connector. [Setup guide](https://parley.tw/guides/connect-claude-chatgpt/) · [Tool list](src-tauri/src/mcp/snapshots/tools_list.json)
+56 tools, local or as a cloud connector. [Setup guide](https://parley.tw/guides/connect-claude-chatgpt/) · [Tool list](src-tauri/src/mcp/snapshots/tools_list.json)
+
+The local server can also bring files in: `import_recording` imports an audio or video file (mp3, m4a, wav, mp4, webm, …) the way dropping it on the window does — transcribed with your own transcription settings, split into speakers, then summarized — and `import_transcript` takes `.txt` transcripts. A one-hour file takes minutes, so `import_recording` waits until it's done by default; pass `"wait": false` to get a job id and poll `get_import_status`. From a shell:
+
+```bash
+node scripts/parley-import.mjs ~/Downloads/customer-call.mp4 --folder "Customers"
+```
 
 ## Local or cloud
 

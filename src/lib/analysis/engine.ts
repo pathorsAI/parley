@@ -98,8 +98,9 @@ const REPLAY_WORKLOAD: LlmWorkload = "deep";
 
 /** Land a finished findings pass (fresh or from the content cache) in the
  *  store: the findings, the kind they were read through, and the eval set they
- *  reflect. */
-function applyFindings(events: TimelineEvent[], kind: MeetingKind | null, evalSig: string): void {
+ *  reflect. Exported for the saved-entry pass (entryAnalysis.ts), which lands
+ *  the same way when its recording is opened mid-run. */
+export function applyFindings(events: TimelineEvent[], kind: MeetingKind | null, evalSig: string): void {
   const store = useStore.getState();
   // A kind detected while the recording was off screen (the user left and came
   // back mid-pass) arrives here instead of from resolveMeetingKind.

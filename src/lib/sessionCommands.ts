@@ -6,6 +6,7 @@ import { syncEnabled } from "./cloud/client";
 import { log } from "./log";
 import type { ActionItem, EvalDef, TimelineEvent } from "./types";
 import type { MeetingDraft } from "./store/prep";
+import type { ImportJobs } from "./replay/importJobs";
 import { playbookFromLists } from "./meeting/playbook";
 import { usedDraft } from "./meeting/usedDrafts";
 import * as ipc from "./ipc/commands";
@@ -504,23 +505,6 @@ async function rpcMoveRecordingToOrg(a: RpcArgs): Promise<unknown> {
   return shared;
 }
 
-/** Resolve the personal folder an import lands in, creating it when needed. */
-async function resolveImportFolder(folderName: string): Promise<string | null> {
-  if (!folderName) return null;
-  const { listFoldersFresh, createLocalFolder, emitFoldersUpdated } = await import(
-    "./history/folders"
-  );
-  // Adopt a same-name folder if there is one, else create it. Fresh read first:
-  // another instance may have added it since this window loaded. An archived
-  // match falls through to createLocalFolder, which revives that same folder
-  // rather than creating a second one wearing its name.
-  const existing = (await listFoldersFresh()).find((f) => f.name === folderName && !f.archivedAt);
-  if (existing) return existing.id;
-  const created = createLocalFolder(folderName);
-  await emitFoldersUpdated().catch(() => {});
-  return created.id;
-}
-
 /**
  * Text-ingest over MCP (issue #130): parse .txt transcripts and save them as
  * audio-less history entries — same pipeline as the import dialog. Never
@@ -530,6 +514,7 @@ async function rpcImportTranscript(a: RpcArgs): Promise<unknown> {
   const paths = Array.isArray(a.paths) ? a.paths.map(argStr).filter(Boolean) : [];
   if (!paths.length) throw new Error("paths (array of absolute .txt paths) is required");
   const folderName = a.folder ? argStr(a.folder).trim() : "";
+  const { resolveImportFolder } = await import("./history/importFolder");
   const folderId = await resolveImportFolder(folderName);
   const { prepareTranscriptFile } = await import("./replay/importFiles");
   const { saveTranscriptToHistory } = await import("./history/history");
@@ -557,6 +542,49 @@ async function rpcImportTranscript(a: RpcArgs): Promise<unknown> {
     });
   }
   return { imported, failed, folderId, folder: folderName || null };
+}
+
+/** The import job queue, created with the real pipeline on first use. */
+let importJobs: ImportJobs | null = null;
+async function recordingImportJobs(): Promise<ImportJobs> {
+  if (importJobs) return importJobs;
+  const [{ createImportJobs }, { importRecording, defaultImportRecordingDeps }] = await Promise.all([
+    import("./replay/importJobs"),
+    import("./replay/importRecording"),
+  ]);
+  const deps = await defaultImportRecordingDeps();
+  importJobs ??= createImportJobs((req, onStage) => importRecording(req, req.resolvedFolderId, deps, onStage));
+  return importJobs;
+}
+
+/**
+ * Audio/video ingest over MCP: the same pipeline as dropping a file on the
+ * window and running the ingest wizard with its defaults, minus every dialog
+ * (replay/importRecording.ts). Everything checkable up front — the path, the
+ * arguments, the STT credential, the destination folder — is checked HERE, so a
+ * bad call fails at once with the reason; the import itself runs as a job and
+ * this answers with its status right away (see importJobs.ts for why).
+ */
+async function rpcImportRecording(a: RpcArgs): Promise<unknown> {
+  const { parseImportRecordingArgs } = await import("./replay/importRecording");
+  const { assertUploadTranscribable } = await import("./replay/ingest");
+  const { resolveImportDestination } = await import("./history/importFolder");
+  const req = parseImportRecordingArgs(a);
+  const { settings } = useStore.getState();
+  assertUploadTranscribable(settings);
+  const folderId = await resolveImportDestination(req, settings);
+  return (await recordingImportJobs()).start({ ...req, resolvedFolderId: folderId });
+}
+
+/** Where an import job stands (see rpcImportRecording). */
+async function rpcGetImportStatus(a: RpcArgs): Promise<unknown> {
+  const jobId = argStr(a.jobId).trim();
+  if (!jobId) throw new Error("jobId is required");
+  const status = (await recordingImportJobs()).get(jobId);
+  if (!status) {
+    throw new Error(`unknown import job "${jobId}" — the app may have restarted since it was started`);
+  }
+  return status;
 }
 
 /**
@@ -863,6 +891,8 @@ const RPC_HANDLERS = new Map<string, (a: RpcArgs) => Promise<unknown>>([
   ["share_recording_to_org", rpcShareRecordingToOrg],
   ["move_recording_to_org", rpcMoveRecordingToOrg],
   ["import_transcript", rpcImportTranscript],
+  ["import_recording", rpcImportRecording],
+  ["get_import_status", rpcGetImportStatus],
   ["list_cloud_recordings", rpcListCloudRecordings],
   ["download_cloud_recording", rpcDownloadCloudRecording],
   ["copy_org_recording_to_personal", rpcCopyOrgRecordingToPersonal],

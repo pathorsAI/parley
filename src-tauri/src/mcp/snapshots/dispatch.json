@@ -1615,6 +1615,31 @@
   },
   {
     "args": {},
+    "error": "path (absolute path of an audio or video file) is required",
+    "tool": "import_recording"
+  },
+  {
+    "args": {
+      "path": " "
+    },
+    "error": "path (absolute path of an audio or video file) is required",
+    "tool": "import_recording"
+  },
+  {
+    "args": {
+      "path": "/tmp/call.mp4",
+      "wait": "yes"
+    },
+    "error": "wait must be a boolean",
+    "tool": "import_recording"
+  },
+  {
+    "args": {},
+    "error": "missing string field: jobId",
+    "tool": "get_import_status"
+  },
+  {
+    "args": {},
     "error": "missing string field: orgId",
     "tool": "list_org_recordings"
   },
@@ -2057,6 +2082,68 @@
       }
     },
     "tool": "import_transcript"
+  },
+  {
+    "args": {
+      "path": "/tmp/call.mp4",
+      "wait": false
+    },
+    "result": {
+      "received": {
+        "action": "import_recording",
+        "args": {
+          "createdAt": null,
+          "folder": null,
+          "folderId": null,
+          "path": "/tmp/call.mp4",
+          "speakerCount": null,
+          "title": null
+        },
+        "instance": "http://127.0.0.1:3011/mcp"
+      }
+    },
+    "tool": "import_recording"
+  },
+  {
+    "args": {
+      "createdAt": "2026-12-01T10:00:00+08:00",
+      "extra": 1,
+      "folderId": "f1",
+      "path": " /tmp/2026-12-01 pricing.m4a ",
+      "speakerCount": 3,
+      "title": "Pricing call",
+      "wait": false
+    },
+    "result": {
+      "received": {
+        "action": "import_recording",
+        "args": {
+          "createdAt": "2026-12-01T10:00:00+08:00",
+          "folder": null,
+          "folderId": "f1",
+          "path": "/tmp/2026-12-01 pricing.m4a",
+          "speakerCount": 3,
+          "title": "Pricing call"
+        },
+        "instance": "http://127.0.0.1:3011/mcp"
+      }
+    },
+    "tool": "import_recording"
+  },
+  {
+    "args": {
+      "jobId": "imp-1"
+    },
+    "result": {
+      "received": {
+        "action": "get_import_status",
+        "args": {
+          "jobId": "imp-1"
+        },
+        "instance": "http://127.0.0.1:3011/mcp"
+      }
+    },
+    "tool": "get_import_status"
   },
   {
     "args": {

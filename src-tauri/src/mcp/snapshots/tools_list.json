@@ -1025,6 +1025,69 @@
       "title": "Delete a saved recording (DESTRUCTIVE)"
     },
     {
+      "description": "Import a local audio or video file as a normal personal recording — the same pipeline as dragging the file onto the Parley window and running the import wizard with its defaults, with no dialogs: batch transcription with the app's own transcription provider and credentials, voice diarization (speaker count auto-detected unless speakerCount is given), no trimming, then the first analysis (meeting kind auto-detected; findings, action items and the brief) when an AI provider is set up and auto-analysis is on. Video containers (mp4, webm) are fine: only their audio track is transcribed. Accepted extensions: mp3, m4a, wav, aac, flac, ogg, oga, opus, wma, webm, mp4 — use import_transcript for .txt files. The import runs as a job inside the app. By default (wait: true) this call blocks until the job settles and returns { jobId, stage: \"saved\", id, title, createdAt, durationMs, folderId, analyzed, brief, analysisSkipped, analysisError, speakers, warnings }, or fails with the job's error (e.g. no transcription credential, file missing, unsupported type). It waits up to 4 hours, then returns the still-running status. A 1-hour recording typically takes several minutes; if your client cannot hold a call that long, pass wait: false to get { jobId, stage } at once and poll get_import_status. Requires the Parley app to be running; jobs are forgotten when it restarts.",
+      "inputSchema": {
+        "properties": {
+          "createdAt": {
+            "description": "When the meeting happened: ISO 8601 or epoch ms. Omit to use a YYYY-MM-DD in the file name, else the file's modification time.",
+            "type": [
+              "string",
+              "number"
+            ]
+          },
+          "folder": {
+            "description": "Personal folder NAME instead of folderId: adopted if it exists, created if missing (the import_transcript rule).",
+            "type": "string"
+          },
+          "folderId": {
+            "description": "Existing personal folder id (from list_folders). Omit (and omit folder) for the default save folder set in Settings, else the personal root.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute local path of the audio or video file.",
+            "type": "string"
+          },
+          "speakerCount": {
+            "description": "How many speakers the voice diarization should find; omit to auto-detect.",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": {
+            "description": "Recording title; omit to derive it from the file name.",
+            "type": "string"
+          },
+          "wait": {
+            "description": "Block until the import finishes (default true). false returns the job status at once; follow it with get_import_status.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "name": "import_recording",
+      "title": "Import an audio or video file as a recording"
+    },
+    {
+      "description": "Read-only. Where an import_recording job stands: { jobId, stage, path, queuedAt, updatedAt } plus, once stage is \"saved\", the recording's id, title, createdAt, durationMs, folderId, analyzed, brief, analysisSkipped, analysisError, speakers and warnings — or error when stage is \"failed\". Stages in order: queued, decoding, uploading, transcribing, diarizing, saving, analyzing, then saved or failed. Imports run one at a time, so a job waits as queued behind an earlier one. An unknown jobId means the app restarted since the job started.",
+      "inputSchema": {
+        "properties": {
+          "jobId": {
+            "description": "The jobId import_recording returned.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "type": "object"
+      },
+      "name": "get_import_status",
+      "title": "Check on an import_recording job"
+    },
+    {
       "description": "List the organizations the signed-in user belongs to, as { id, name, role }. Requires the user to be signed in to Parley cloud.",
       "inputSchema": {
         "properties": {},
