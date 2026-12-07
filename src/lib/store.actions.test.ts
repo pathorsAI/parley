@@ -104,6 +104,34 @@ describe("enterReplay / exitReplay", () => {
     expect(s.deliveryAssessment).toBeNull();
     expect(s.deliveryStatus).toBe("idle");
   });
+
+  it("exitReplay drops the recording's context so the next meeting does not inherit it", () => {
+    useStore.getState().enterReplay(replaySession([seg({ id: "s1" })]));
+    // What loadHistory writes from the opened recording.
+    useStore.setState({
+      meetingContext: "Avis playbook",
+      meetingFolderId: "folder-a",
+      meetingBatna: "b",
+      meetingTarget: "t",
+      meetingFloor: "f",
+    });
+
+    useStore.getState().exitReplay();
+
+    const s = useStore.getState();
+    expect(s.meetingContext).toBe("");
+    expect(s.meetingFolderId).toBeNull();
+    expect([s.meetingBatna, s.meetingTarget, s.meetingFloor]).toEqual(["", "", ""]);
+  });
+
+  it("exitReplay leaves the prep alone while a draft is open", () => {
+    useStore.getState().enterReplay(replaySession([seg({ id: "s1" })]));
+    useStore.setState({ draftOpen: true, meetingContext: "typed into the draft" });
+
+    useStore.getState().exitReplay();
+
+    expect(useStore.getState().meetingContext).toBe("typed into the draft");
+  });
 });
 
 describe("loadHistory", () => {
