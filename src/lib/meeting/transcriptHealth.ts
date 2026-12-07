@@ -202,7 +202,7 @@ export function batchHealthFor(
     replaced,
     gapMs: r.gapMs,
     longestGapMs: r.longestGapMs,
-    ...(extra.attempts != null ? { attempts: extra.attempts } : {}),
+    ...(extra.attempts == null ? {} : { attempts: extra.attempts }),
   };
 }
 
@@ -225,15 +225,15 @@ export function liveHealthLogLine(id: string, h: TranscriptHealth): string {
   const { live } = h;
   const r = live.reconnects;
   const lag = live.lag ? `lag p50=${live.lag.p50Ms} p95=${live.lag.p95Ms} max=${live.lag.maxMs}` : "lag none";
-  const drops = live.dropReasons
-    ? ` drops=${Object.entries(live.dropReasons)
-        .map(([k, n]) => `${k}:${n}`)
-        .join(",")}`
-    : "";
+  const dropList = Object.entries(live.dropReasons ?? {})
+    .map(([k, n]) => k + ":" + n)
+    .join(",");
+  const drops = live.dropReasons ? " drops=" + dropList : "";
+  const mix = r.mix ? "/mix:" + r.mix : "";
   return (
     `transcript-health: id=${id} provider=${h.provider} durationMs=${live.durationMs} ` +
     `gapMs=${live.coverage.gapMs} longestGapMs=${live.coverage.longestGapMs} ` +
-    `reconnects=me:${r.me}/them:${r.them}${r.mix ? `/mix:${r.mix}` : ""} ${lag}${drops}`
+    `reconnects=me:${r.me}/them:${r.them}${mix} ${lag}${drops}`
   );
 }
 
@@ -241,6 +241,6 @@ export function liveHealthLogLine(id: string, h: TranscriptHealth): string {
 export function batchHealthLogLine(id: string, b: BatchTranscriptHealth): string {
   return (
     `transcript-health: id=${id} batch replaced=${b.replaced} gapMs=${b.gapMs} longestGapMs=${b.longestGapMs}` +
-    (b.attempts != null ? ` attempts=${b.attempts}` : "")
+    (b.attempts == null ? "" : ` attempts=${b.attempts}`)
   );
 }
