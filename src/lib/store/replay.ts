@@ -206,7 +206,15 @@ export const createReplaySlice: SliceCreator<ReplaySlice> = (set) => ({
 
   exitReplay: () => {
     log.info("store: exit replay");
-    set(() => ({
+    set((s) => ({
+      // loadHistory wrote the recording's own context, folder and deal setup
+      // into these shared prep fields. Leaving them behind made the next
+      // meeting started from 總覽 take them as its prep: one recording's
+      // background then rode into every later meeting (and its folder). A
+      // draft open or being edited owns the prep, so it is left alone.
+      ...(s.editingDraftId == null && !s.draftOpen
+        ? { meetingContext: "", meetingFolderId: null, meetingBatna: "", meetingTarget: "", meetingFloor: "" }
+        : {}),
       appMode: "home",
       replay: null,
       loadedHistoryId: null,
