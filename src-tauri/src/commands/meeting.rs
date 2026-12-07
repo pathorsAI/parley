@@ -234,6 +234,15 @@ pub fn start_meeting(
     let model = model
         .filter(|m| !m.trim().is_empty())
         .unwrap_or_else(|| provider.default_model().to_string());
+    let wiring = arm_meeting(&app, &state, meeting_id);
+    // The id the recording is saved under (the frontend's, or the one made up
+    // for a caller that sent none): the hosted relay ties its sessions to it.
+    let recording_id = state
+        .current
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|m| m.meeting_id.clone());
     let sessions = MeetingSessions {
         provider,
         // Honor the request only if the provider can actually diarize.
@@ -250,8 +259,9 @@ pub fn start_meeting(
             leg: 0,
             time_offset_ms: 0,
             level_events: true,
+            recording_id,
         },
-        wiring: arm_meeting(&app, &state, meeting_id),
+        wiring,
     };
     let tasks = start_meeting_captures(&app, &coord, &gate, input_device, &sessions);
     finish_meeting_start(&app, &state, &coord, tasks);
@@ -1034,6 +1044,7 @@ mod tests {
                 leg: 0,
                 time_offset_ms: 0,
                 level_events: true,
+                recording_id: None,
             },
             wiring: MeetingWiring {
                 recorder: Default::default(),

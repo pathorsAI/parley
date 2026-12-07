@@ -113,6 +113,56 @@ export interface HistoryEntry {
    *  compares with what the user then said (meeting/suggestAdoption.ts).
    *  Written once by the live save; absent when none were shown. */
   liveSuggestions?: ShownSuggestion[];
+  /** How well the transcript was captured: the live session's coverage,
+   *  reconnects and lag, and whether a batch re-transcription replaced it
+   *  (meeting/transcriptHealth.ts). Numbers only, never transcript text.
+   *  Written by the live save, updated by a re-transcription; absent on
+   *  uploads, imports and entries saved before it existed. */
+  transcriptHealth?: TranscriptHealth;
+}
+
+/** Per-recording transcription diagnostics, kept in meta.json. */
+export interface TranscriptHealth {
+  v: 1;
+  /** The live transcription provider id ("parley", "soniox", …). */
+  provider: string;
+  /** Which transcript the entry holds now. */
+  source: "live" | "batch";
+  live: LiveTranscriptHealth;
+  /** Set once a batch re-transcription ran over the recording, replacing the
+   *  live transcript or not. */
+  batch?: BatchTranscriptHealth;
+}
+
+export interface LiveTranscriptHealth {
+  /** The recording's length the coverage is measured over. */
+  durationMs: number;
+  coverage: {
+    gapMs: number;
+    longestGapMs: number;
+    /** Up to 20 of the largest gaps as [startMs, endMs], in time order. */
+    gaps: [number, number][];
+  };
+  /** Reconnect episodes per source (a source going from live to
+   *  reconnecting; the redials inside one episode count once). */
+  reconnects: { me: number; them: number; mix?: number };
+  /** Every dropped leg by its short cause ("send failed", "HTTP 429", …). */
+  dropReasons?: Record<string, number>;
+  /** Final-segment lag: wall-clock recorded time when the final line reached
+   *  the transcript minus the audio position it ends at. */
+  lag?: { samples: number; p50Ms: number; p95Ms: number; maxMs: number };
+}
+
+export interface BatchTranscriptHealth {
+  /** When the batch transcript was judged (epoch ms). */
+  at: number;
+  /** Whether it replaced the transcript the entry held. */
+  replaced: boolean;
+  /** The batch transcript's own coverage of the recording. */
+  gapMs: number;
+  longestGapMs: number;
+  /** The coverage backfill's try that produced it (1-based). */
+  attempts?: number;
 }
 
 /** The card shown in the history grid — small, so listing stays cheap. */

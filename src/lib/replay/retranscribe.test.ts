@@ -161,6 +161,33 @@ describe("retranscribedEntry", () => {
   it("never shortens the saved duration", () => {
     expect(retranscribedEntry(entry({ durationMs: 90_000 }), freshSession([seg("n1", 1)], 0)).durationMs).toBe(90_000);
   });
+
+  it("keeps the live transcript health and records the batch run that replaced it", () => {
+    const live: NonNullable<HistoryEntry["transcriptHealth"]>["live"] = {
+      durationMs: 60_000,
+      coverage: { gapMs: 59_000, longestGapMs: 59_000, gaps: [[1000, 60_000]] },
+      reconnects: { me: 2, them: 5 },
+      dropReasons: { "send failed": 7 },
+      lag: { samples: 1, p50Ms: 800, p95Ms: 800, maxMs: 800 },
+    };
+    const next = retranscribedEntry(
+      entry({ transcriptHealth: { v: 1, provider: "parley", source: "live", live } }),
+      freshSession([seg("n1", 1)]),
+      { at: 42, attempts: 1 },
+    );
+    expect(next.transcriptHealth).toEqual({
+      v: 1,
+      provider: "parley",
+      source: "batch",
+      live,
+      // freshSession's one line covers 0–1000 ms of the 61 s recording.
+      batch: { at: 42, replaced: true, gapMs: 60_000, longestGapMs: 60_000, attempts: 1 },
+    });
+  });
+
+  it("adds no transcript health to an entry that had none", () => {
+    expect(retranscribedEntry(entry(), freshSession([seg("n1", 1)]))).not.toHaveProperty("transcriptHealth");
+  });
 });
 
 describe("retranscribeLoadedRecording", () => {
@@ -190,7 +217,7 @@ describe("retranscribeLoadedRecording", () => {
     expect(mocks.transcribeRecording).toHaveBeenCalledWith(
       expect.anything(),
       "/entries/e1/audio.ogg",
-      expect.objectContaining({ fresh: true }),
+      expect.objectContaining({ fresh: true, recordingId: "e1" }),
     );
     expect(mocks.rewriteEntry).toHaveBeenCalledWith("e1", expect.any(Function));
     const saved = await mocks.rewriteEntry.mock.results[0].value;

@@ -138,6 +138,7 @@ pub async fn start_voice_typing(
         // The level is metered at capture instead, so the waveform moves while
         // the socket is still connecting (capture::SingleShotSink).
         level_events: false,
+        recording_id: None,
     };
     // Per-session cutoff: `stop_voice_typing` flips it to end the stream
     // RELEASE_TAIL after the key is released, before the mic thread even

@@ -132,6 +132,7 @@ pub async fn start_mic_check(
                 leg: 0,
                 time_offset_ms: 0,
                 level_events: true,
+                recording_id: None,
             },
             label: MIC_CHECK_SOURCE,
             recorder: Some(recorder.clone()),

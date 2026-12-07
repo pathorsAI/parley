@@ -985,6 +985,54 @@ fn backoff_after_drop(
         delay,
         attempt: *attempt,
         reason: ended.refused,
+        cause: drop_cause(&ended.msg, ended.refused),
+    }
+}
+
+/// A dropped leg's reason as a short, stable key for the recording's
+/// transcript health (counted per key by the frontend): the error text
+/// varies by provider and carries server detail, the key does not.
+fn drop_cause(msg: &str, refused: Option<&str>) -> String {
+    if let Some(code) = refused {
+        return format!("refused {code}");
+    }
+    if msg.contains("(send failed)") {
+        return "send failed".into();
+    }
+    if msg.starts_with("connect timed out") {
+        return "connect timed out".into();
+    }
+    if let Some(rest) = msg.strip_prefix("connect failed: HTTP ") {
+        let status: String = rest
+            .trim_start_matches("error: ")
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        return if status.is_empty() {
+            "connect failed".into()
+        } else {
+            format!("HTTP {status}")
+        };
+    }
+    if msg.starts_with("connect failed") {
+        return "connect failed".into();
+    }
+    if msg.contains("ended mid-session") {
+        return "stream ended".into();
+    }
+    if msg.contains("stopped answering") {
+        return "stalled".into();
+    }
+    if msg.contains("without a stop") {
+        return "ended without stop".into();
+    }
+    // Something new: its opening words, never the server's detail.
+    let head = msg.split([':', '(']).next().unwrap_or("").trim();
+    let head: String = head.chars().take(40).collect();
+    if head.is_empty() {
+        "other".into()
+    } else {
+        head
     }
 }
 
@@ -997,6 +1045,8 @@ struct Backoff {
     /// meeting UI says why the transcript stopped instead of a plain
     /// "reconnecting".
     reason: Option<&'static str>,
+    /// Why the leg dropped, as a short key (see [`drop_cause`]).
+    cause: String,
 }
 
 /// Before every leg after the first: wait until audio is held for it, then
@@ -1018,6 +1068,7 @@ async fn ready_to_redial(
         delay,
         attempt,
         reason,
+        cause,
     }) = backoff
     else {
         return true;
@@ -1029,6 +1080,7 @@ async fn ready_to_redial(
             "state": "reconnecting",
             "attempt": attempt,
             "reason": reason,
+            "cause": cause,
         }),
     );
     tokio::select! {
@@ -1576,5 +1628,36 @@ mod meter_tests {
         session.abort();
         assert!(session.await.unwrap_err().is_cancelled());
         assert_eq!(*reported.lock().unwrap(), vec![320]);
+    }
+}
+
+#[cfg(test)]
+mod drop_cause_tests {
+    use super::drop_cause;
+
+    #[test]
+    fn drop_reasons_fold_into_short_stable_keys() {
+        let cases = [
+            ("parley stream died mid-session (send failed)", None, "send failed"),
+            ("deepgram stream died mid-session (send failed)", None, "send failed"),
+            ("connect timed out", None, "connect timed out"),
+            ("connect failed: HTTP 429", None, "HTTP 429"),
+            ("connect failed: HTTP 429: slow down", None, "HTTP 429"),
+            ("connect failed: HTTP error: 502 Bad Gateway", None, "HTTP 502"),
+            ("connect failed: IO error: connection refused", None, "connect failed"),
+            ("soniox stream ended mid-session", None, "stream ended"),
+            (
+                "hosted stream stopped answering: finalize unacknowledged for 8s",
+                None,
+                "stalled",
+            ),
+            ("the leg ended without a stop", None, "ended without stop"),
+            ("connect failed: HTTP 402", Some("quota"), "refused quota"),
+            ("upstream closed: 1011 internal", None, "upstream closed"),
+            ("", None, "other"),
+        ];
+        for (msg, refused, want) in cases {
+            assert_eq!(drop_cause(msg, refused), want, "{msg}");
+        }
     }
 }

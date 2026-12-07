@@ -40,6 +40,9 @@ export interface IngestOptions {
    *  re-transcribing a saved recording, where the cached result may be the
    *  very transcript being replaced. */
   fresh?: boolean;
+  /** The saved recording this transcribes (its history entry id), sent to
+   *  Parley Cloud so the batch job can be tied to it. Absent for a new file. */
+  recordingId?: string;
 }
 
 /** Audio extensions offered in the native file picker. */
@@ -266,6 +269,7 @@ export async function transcribeRecording(
     diarization: request.diarization,
     batchUrl: request.batchUrl ?? null,
     fresh: opts.fresh ?? false,
+    recordingId: opts.recordingId ?? null,
   }).catch((e: unknown) => {
     throw usesLocalModel(provider) ? localUploadError(settings, e) : uploadError(settings, e);
   });

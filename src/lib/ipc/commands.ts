@@ -229,6 +229,9 @@ export const transcribeFile = (args: {
   batchUrl?: string | null;
   /** Skip the cached result and transcribe again (re-transcribe). */
   fresh?: boolean;
+  /** The history entry id of the recording, sent to Parley Cloud as
+   *  `X-Parley-Recording`; null for a file not saved yet. */
+  recordingId?: string | null;
 }) => invoke<TranscriptionResult>("transcribe_file", args);
 export const measureAudioSpeechRate = (args: { path: string }) => invoke<number>("measure_audio_speech_rate", args);
 /** A picked file's duration (container metadata, no decode; null when it

@@ -48,6 +48,7 @@ struct Call<'a> {
     hints: &'a [&'a str],
     diarization: bool,
     vocabulary: &'a [&'a str],
+    recording_id: Option<&'a str>,
     log: &'a dyn ResponseLog,
 }
 
@@ -61,6 +62,7 @@ impl<'a> Call<'a> {
             hints: &[],
             diarization: true,
             vocabulary: &[],
+            recording_id: None,
             log: &NoLog,
         }
     }
@@ -87,6 +89,7 @@ impl<'a> Call<'a> {
             language_hints: &hints,
             diarization: self.diarization,
             vocabulary: &vocabulary,
+            recording_id: self.recording_id,
             log: self.log,
         })
         .await
@@ -789,11 +792,47 @@ async fn parley_cloud_posts_polls_fetches_and_deletes() {
         create.header("content-type"),
         Some("application/octet-stream")
     );
+    // A new file is not a saved recording yet: no recording id.
+    assert_eq!(create.header("x-parley-recording"), None);
     assert_eq!(create.body, AUDIO);
     assert_eq!(
         server.requests_to("GET", "/stt/batch/j1/transcript")[0].query,
         "format=parley"
     );
+}
+
+#[tokio::test]
+async fn parley_cloud_upload_names_the_recording_it_re_transcribes() {
+    for (id, sent) in [
+        ("0b8f65b6-2c1e-4c8e-9d0a-1f2e3d4c5b6a", true),
+        ("bad id/../x", false),
+        ("", false),
+    ] {
+        let server = cloud_server(
+            (200, r#"{"id":"j1"}"#),
+            vec![(200, r#"{"status":"completed","durationMs":4000}"#)],
+            (200, CLOUD_TRANSCRIPT),
+        )
+        .await;
+        Call {
+            recording_id: Some(id),
+            ..Call::new("parley", format!("{}/stt/batch", server.base))
+        }
+        .run("cloud-token")
+        .await
+        .unwrap();
+        let create = &server.requests_to("POST", "/stt/batch")[0];
+        assert_eq!(
+            create.header("x-parley-recording"),
+            sent.then_some(id),
+            "{id}"
+        );
+        assert_eq!(
+            create.query.contains(&format!("recording={id}")) && !id.is_empty(),
+            sent,
+            "{id}"
+        );
+    }
 }
 
 #[tokio::test]
