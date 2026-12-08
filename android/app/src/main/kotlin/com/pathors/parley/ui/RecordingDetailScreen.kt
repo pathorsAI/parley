@@ -901,6 +901,7 @@ internal fun retranscribeNoteRes(block: RetranscribeBlock): Int = when (block) {
     RetranscribeBlock.IN_FLIGHT -> R.string.retranscribe_already_running
     RetranscribeBlock.BUDGET_SPENT -> R.string.retranscribe_budget_spent
     RetranscribeBlock.NO_AUDIO -> R.string.retranscribe_no_audio
+    RetranscribeBlock.TOO_LONG -> R.string.retranscribe_too_long
 }
 
 /**
@@ -1404,6 +1405,7 @@ private fun retranscribeFailureText(failure: RetranscribeFailure): String = when
     RetranscribeFailure.AudioUnavailable -> stringResource(R.string.retranscribe_audio_failed)
     RetranscribeFailure.BudgetSpent -> stringResource(R.string.retranscribe_budget_spent)
     RetranscribeFailure.DidNotFinish -> stringResource(R.string.retranscribe_did_not_finish)
+    RetranscribeFailure.TooLong -> stringResource(R.string.retranscribe_too_long)
 }
 
 @Composable

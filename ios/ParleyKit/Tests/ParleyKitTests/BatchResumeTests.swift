@@ -189,7 +189,8 @@ private actor ResumeFakeService: BatchTranscriptionService {
     }
 
     func startBatchJob(
-        audio: Data, diarization: Bool, languages: [String], terms: [String]
+        audio: Data, diarization: Bool, languages: [String], terms: [String],
+        audioDurationMs: Int64?
     ) async throws -> String {
         starts += 1
         return newJobId

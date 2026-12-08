@@ -4,32 +4,35 @@ import android.content.Context
 import android.net.Uri
 import com.pathors.parley.audio.AudioFileDecoder
 import com.pathors.parley.feedback.Log
+import com.pathors.parley.kit.ImportDecision
 import com.pathors.parley.kit.ImportSplit
-import com.pathors.parley.kit.ImportSplitPlan
 import com.pathors.parley.kit.PartTitleStyle
 import kotlinx.coroutines.CancellationException
 
 private const val TAG = "ImportSplitting"
 
 /**
- * Whether the file at [uri] has to be imported in parts, read from its
- * container metadata (the track's `KEY_DURATION`, else `MediaMetadataRetriever`)
- * without decoding a sample — this runs right after the file is picked.
+ * What to do with the file at [uri], read from its container metadata (the
+ * track's `KEY_DURATION`, else `MediaMetadataRetriever`) without decoding a
+ * sample — this runs right after the file is picked: refuse it (longer than
+ * hosted transcription accepts), import it in parts, or import it whole.
  *
- * Null when it imports whole: short enough for one hosted session, or of a
- * length the metadata does not say. A file that cannot even be opened is null
- * too, and the import reports that itself, exactly as before.
+ * Whole when the metadata does not say how long it is, too. A file that cannot
+ * even be opened is whole as well, and the import reports that itself, exactly
+ * as before.
  */
-suspend fun importSplitFor(context: Context, uri: Uri): ImportSplitPlan? {
+suspend fun importDecisionFor(context: Context, uri: Uri): ImportDecision {
     val durationMs = try {
         AudioFileDecoder.probe(context, uri).durationMs
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "no duration for the picked file: ${e.message}")
-        return null
+        return ImportDecision.Whole
     }
-    return ImportSplit.plan(durationMs)
+    val decision = ImportSplit.decide(durationMs)
+    if (decision == ImportDecision.TooLong) Log.i(TAG, "refused a ${durationMs} ms file: past the hosted limit")
+    return decision
 }
 
 /**

@@ -197,16 +197,32 @@ export async function pickImportFiles(settings: Settings): Promise<ImportPick | 
  *  upload limit. */
 const UNCOMPRESSIBLE_TOO_LARGE_MARKER = "can't be compressed for upload";
 
+/** The opening of the backend's refusal of a recording longer than hosted
+ *  transcription accepts (`HOSTED_TOO_LONG` in transcription/parley.rs: its own
+ *  length check, or the cloud's 413 `audio_too_long`). */
+const HOSTED_TOO_LONG_MARKER = "longer than 2.5 hours";
+
 /** The message key for a rejected cloud/BYOK `transcribe_file` we can show in
  *  the user's language, or null to keep the backend's own message. */
 export function uploadFailureKey(message: string): TranslationKey | null {
-  return message.includes(UNCOMPRESSIBLE_TOO_LARGE_MARKER) ? "ingest.error.uncompressibleTooLarge" : null;
+  if (message.includes(UNCOMPRESSIBLE_TOO_LARGE_MARKER)) return "ingest.error.uncompressibleTooLarge";
+  if (message.includes(HOSTED_TOO_LONG_MARKER)) return "ingest.error.tooLong";
+  return null;
+}
+
+/** Hosted transcription refused the recording as longer than it accepts
+ *  (2.5 h): the backend's own length check or the cloud's 413
+ *  `audio_too_long`. Final — the same audio is refused every time, so callers
+ *  show it and never retry it. The message is the import wording. */
+export class HostedTooLongError extends Error {
+  override name = "HostedTooLongError";
 }
 
 /** A non-local upload failure, translated when {@link uploadFailureKey} knows it. */
 function uploadError(settings: Settings, e: unknown): unknown {
   const message = e instanceof Error ? e.message : String(e);
   const key = uploadFailureKey(message);
+  if (key === "ingest.error.tooLong") return new HostedTooLongError(translate(settings.language, key));
   return key ? new Error(translate(settings.language, key)) : e;
 }
 

@@ -255,6 +255,7 @@
     <string name="retranscribe_start_now">立刻開始</string>
     <string name="retranscribe_start_now_label">立刻開始重新轉錄</string>
     <string name="retranscribe_did_not_finish">這次重新轉錄沒有完成。</string>
+    <string name="retranscribe_too_long">錄音超過 2.5 小時，無法轉錄。</string>
     <string name="retranscribe_budget_spent">這段錄音重新轉錄的次數已達上限。</string>
     <string name="retranscribe_remaining">還可以重新轉錄 %1$d 次</string>
     <string name="retranscribe_confirm_title">要重新轉錄這段錄音嗎？</string>
@@ -267,6 +268,7 @@
     <string name="batch_error_quota">這個月的雲端轉錄額度已經用完，請升級方案或等額度重置。</string>
     <string name="batch_error_too_many">同時進行的轉錄太多了，請等會議或前一個上傳跑完再試一次。</string>
     <string name="batch_error_too_large">這段錄音超過雲端轉錄的大小上限，請切成幾段較短的檔案分別上傳。</string>
+    <string name="batch_error_too_long">錄音超過 2.5 小時，無法上傳。請剪短或分段後再上傳。</string>
     <string name="batch_error_upstream">Parley Cloud 目前連不上轉錄服務，請過幾分鐘再試一次。</string>
     <string name="batch_error_offline">目前連不上雲端。網路恢復後會自動重新轉錄。</string>
     <string name="batch_error_job_failed">轉錄失敗：%1$s</string>

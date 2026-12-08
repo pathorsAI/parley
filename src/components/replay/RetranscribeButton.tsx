@@ -14,7 +14,7 @@ import {
 import { useI18n } from "../../i18n";
 import { hasSpokenSegment, useStore } from "../../lib/store";
 import { retranscribeBlock, retranscribeLoadedRecording } from "../../lib/replay/retranscribe";
-import type { IngestStage } from "../../lib/replay/ingest";
+import { HostedTooLongError, type IngestStage } from "../../lib/replay/ingest";
 
 /** One re-transcription for the screen: whether it can run, and its progress. */
 export interface Retranscribe {
@@ -47,6 +47,12 @@ export function useRetranscribe(): Retranscribe {
       await retranscribeLoadedRecording({ onProgress: (p) => setStage(p.stage) });
       toast.success(t("replay.retranscribe.done"));
     } catch (e) {
+      // Too long for hosted transcription: final, so no retry — and the
+      // transcript now carries the same notice.
+      if (e instanceof HostedTooLongError) {
+        toast.error(t("replay.transcriptionRefused.tooLong"));
+        return;
+      }
       const message = e instanceof Error ? e.message : String(e);
       toast.error(t("replay.retranscribe.failed", { error: message }), {
         duration: Infinity,

@@ -62,6 +62,7 @@ import com.pathors.parley.upload.MeetingUploader
 import com.pathors.parley.upload.PendingBackfillQueue
 import com.pathors.parley.upload.PendingUploadQueue
 import com.pathors.parley.upload.TranscriptBackfiller
+import com.pathors.parley.upload.TranscriptionRefusals
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -201,6 +202,9 @@ class AppContainer(private val app: Application) {
 
     /** How many hand-triggered re-transcriptions each recording has spent. */
     val manualRetries: ManualRetryLedger = ManualRetryLedger.default(app)
+
+    /** Recordings hosted transcription refused as too long; see [TranscriptionRefusals]. */
+    val transcriptionRefusals: TranscriptionRefusals = TranscriptionRefusals.default(app)
 
     /**
      * The library's getting-started checklist. Built before anything can sign
@@ -426,6 +430,7 @@ class AppContainer(private val app: Application) {
         localAudio = localAudio,
         keepsAudioOnPhone = audioRetention::keepsAudioOnPhoneNow,
         recognitionTerms = lexicon::recognitionTerms,
+        refusals = transcriptionRefusals,
     )
 
     /**
@@ -509,6 +514,7 @@ class AppContainer(private val app: Application) {
         uploadQueue.clear()
         backfillQueue.clear()
         manualRetries.clear()
+        transcriptionRefusals.clear()
         batchJobs.clearAll()
     }
 

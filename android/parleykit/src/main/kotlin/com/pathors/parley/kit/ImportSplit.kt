@@ -14,10 +14,25 @@ package com.pathors.parley.kit
  * container's declared duration is not always exact, and the relay meters what
  * it is sent, not what the file claims.
  *
+ * While [HostedUploadLimit] (2.5 h) is below a part's length, [decide] refuses a
+ * file before it is long enough to split, so the split is not offered.
+ *
  * Same rule on every platform (iOS, Android, desktop). Pure so it is tested on
  * the JVM; the app owns the dialog and the decoding.
  */
 object ImportSplit {
+
+    /**
+     * What happens to a picked file of [durationMs] (negative: unknown): past
+     * [HostedUploadLimit] it is refused before anything is decoded or sent;
+     * otherwise it is imported whole or, past [HOSTED_MAX_PART_SECONDS], in
+     * parts. An unknown length imports whole, as before — the server is the
+     * judge.
+     */
+    fun decide(durationMs: Long): ImportDecision {
+        if (durationMs >= 0 && HostedUploadLimit.exceeds(durationMs)) return ImportDecision.TooLong
+        return plan(durationMs)?.let { ImportDecision.Split(it) } ?: ImportDecision.Whole
+    }
 
     /** The longest part one import sends through one hosted session: 5 h 50 min. */
     const val HOSTED_MAX_PART_SECONDS: Long = 5 * 3600 + 50 * 60
@@ -69,6 +84,18 @@ object ImportSplit {
         // Overflow-safe for any real duration: ms * a part count stays far
         // below Long.MAX_VALUE.
         durationMs * k / count
+}
+
+/** What [ImportSplit.decide] says to do with a picked file. */
+sealed interface ImportDecision {
+    /** Import it as one recording. */
+    data object Whole : ImportDecision
+
+    /** Ask, then import it in [plan]'s parts. */
+    data class Split(val plan: ImportSplitPlan) : ImportDecision
+
+    /** Longer than hosted transcription accepts: refuse it, import nothing. */
+    data object TooLong : ImportDecision
 }
 
 /** How a part's title is bracketed. */

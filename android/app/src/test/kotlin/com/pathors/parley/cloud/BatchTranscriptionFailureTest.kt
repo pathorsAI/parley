@@ -33,6 +33,21 @@ class BatchTranscriptionFailureTest {
     }
 
     @Test
+    fun `audio too long is its own failure, apart from the byte cap`() {
+        val cloud = CloudException(413, "", code = CloudException.AUDIO_TOO_LONG)
+            .asBatchTranscriptionProblem()
+        val local = BatchTranscriptionException.TooLong(9_000_001).asBatchTranscriptionProblem()
+        val bytes = CloudException(413, "", code = "too_large").asBatchTranscriptionProblem()
+
+        assertEquals(BatchTranscriptionFailure.TOO_LONG, cloud.failure)
+        assertEquals(BatchTranscriptionFailure.TOO_LONG, local.failure)
+        assertEquals(BatchTranscriptionFailure.TOO_LARGE, bytes.failure)
+        assertNotEquals(cloud.messageRes(), bytes.messageRes())
+        assertEquals(cloud.messageRes(), local.messageRes())
+        assertTrue(cloud.messageArgs().isEmpty())
+    }
+
+    @Test
     fun `an unrecognized status keeps the status and the cloud's error code`() {
         val problem = CloudException(500, "upstream_dead", code = "upstream_dead")
             .asBatchTranscriptionProblem()

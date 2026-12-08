@@ -122,8 +122,8 @@ final class RecordingImporter: ObservableObject {
 
     /// Take what the picker returned, check it can be imported at all, and
     /// read how long it runs — from the container's metadata, without
-    /// decoding, so the library can ask about splitting before anything
-    /// expensive starts.
+    /// decoding, so a file past `HostedUploadLimit` is refused and the library
+    /// can ask about splitting before anything expensive starts.
     func prepare(_ result: Result<[URL], Error>, app: AppState) async -> Preparation {
         guard !isRunning else { return .cancelled }
 
@@ -148,7 +148,12 @@ final class RecordingImporter: ObservableObject {
                         "Sign in under Settings → Account to transcribe an imported recording."))
         }
 
+        // Past what hosted transcription accepts (2.5 h): say so now, before a
+        // minute of decoding and an upload the cloud would refuse.
         let duration = await Self.probeDuration(picked)
+        if HostedUploadLimit.exceeds(seconds: duration) {
+            return .failed(BatchTranscriptionError.tooLongMessage)
+        }
         return .ready(
             Picked(
                 url: picked, name: picked.deletingPathExtension().lastPathComponent,
@@ -254,7 +259,8 @@ final class RecordingImporter: ObservableObject {
         let transcript: BatchTranscriptionResult
         do {
             let bytes = try await Self.read(ogg)
-            transcript = try await Self.transcribe(bytes, resumeKey: resumeKey, cloud: app.cloud)
+            transcript = try await Self.transcribe(
+                bytes, durationMs: durationMs, resumeKey: resumeKey, cloud: app.cloud)
         } catch let error as CloudError {
             return .failure(Failure(message: error.batchTranscriptionMessage))
         } catch let error as BatchTranscriptionError {
@@ -394,14 +400,19 @@ final class RecordingImporter: ObservableObject {
     /// so the cloud auto-detects, exactly as the desktop does with an empty
     /// list.
     private nonisolated static func transcribe(
-        _ bytes: Data, resumeKey: String, cloud: CloudClient
+        _ bytes: Data, durationMs: UInt64, resumeKey: String, cloud: CloudClient
     ) async throws -> BatchTranscriptionResult {
         let terms = LexiconStore.recognitionTerms()
+        // The decoded length travels as `X-Parley-Audio-Duration-Ms`; a file
+        // whose container under-reported its length is still refused here,
+        // before the upload, rather than by the cloud's 413.
+        let audioDurationMs = Int64(clamping: durationMs)
         return try await BackgroundGrace.run("import-transcription") {
             try await BatchTranscriber(service: cloud)
                 .transcribe(
                     audio: bytes, diarization: true, languages: [], terms: terms,
-                    resume: BatchResume(store: MeetingUploader.batchJobStore, key: resumeKey))
+                    resume: BatchResume(store: MeetingUploader.batchJobStore, key: resumeKey),
+                    audioDurationMs: audioDurationMs)
         }
     }
 

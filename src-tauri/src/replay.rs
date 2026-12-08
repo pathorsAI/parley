@@ -252,6 +252,13 @@ async fn run_adapter(
     upload_path: &str,
 ) -> Result<TranscriptionResult, String> {
     let endpoint = batch_endpoint(&upload.request())?;
+    // The hosted adapter needs the length (its 2.5 h limit and the duration
+    // header); reading it off the Ogg's last page is cheap, but no BYOK vendor
+    // wants it, so it is only read for a hosted upload.
+    let audio_duration_ms = match endpoint {
+        Some(_) => probe_duration_ms(upload_path).await,
+        None => None,
+    };
     let audio = read_upload(upload_path).await?;
     let client = reqwest::Client::new();
     adapter(BatchRequest {
@@ -266,9 +273,21 @@ async fn run_adapter(
         diarization: upload.diarization,
         vocabulary: upload.vocabulary,
         recording_id: upload.recording_id,
+        audio_duration_ms,
         log: &DocumentsLog(app),
     })
     .await
+}
+
+/// The upload's length from its container metadata (no decode), or `None`
+/// when it can't be read — the upload then goes ahead without one.
+async fn probe_duration_ms(path: &str) -> Option<u64> {
+    let path = std::path::PathBuf::from(path);
+    tokio::task::spawn_blocking(move || crate::replay_audio::probe_audio(&path))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .and_then(|p| p.duration_ms)
 }
 
 /// Parley Cloud's edge rejects any request body over 100 MB (with an HTML 413),

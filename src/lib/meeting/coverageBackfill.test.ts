@@ -5,7 +5,7 @@ vi.mock("../cloud/client", () => ({ cloudToken: () => "t" }));
 vi.mock("../tauriEvents", () => ({ isTauri: () => false }));
 vi.mock("../log", () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 
-const { coverageReport, needsBackfill, planBackfill, coveredMs, BACKFILL_MAX_DURATION_MS } = await import(
+const { coverageReport, needsBackfill, planBackfill, coveredMs, failedTryOutcome, BACKFILL_MAX_DURATION_MS } = await import(
   "./coverageBackfill"
 );
 import type { TranscriptSegment } from "../types";
@@ -72,9 +72,17 @@ describe("needsBackfill (iOS BackfillPolicy.standard)", () => {
     expect(planBackfill({ segments: [], durationMs: 0 }).kind).toBe("none");
   });
 
-  it("a recording past the 5 h 50 min batch ceiling is skipped, not sent", () => {
+  it("a recording past the 2.5 h hosted limit is not sent", () => {
+    expect(BACKFILL_MAX_DURATION_MS).toBe(9_000_000);
     expect(planBackfill({ segments: [], durationMs: BACKFILL_MAX_DURATION_MS + 1 }).kind).toBe("too-long");
     expect(planBackfill({ segments: [], durationMs: BACKFILL_MAX_DURATION_MS }).kind).toBe("whole");
+  });
+
+  it("a cloud too-long refusal is final; any other failure is retried", () => {
+    const tooLong = Object.assign(new Error("too long"), { name: "HostedTooLongError" });
+    expect(failedTryOutcome(tooLong)).toBe("refused-too-long");
+    expect(failedTryOutcome(new Error("network down"))).toBe("retry");
+    expect(failedTryOutcome("boom")).toBe("retry");
   });
 
   it("coveredMs compares a batch result with the live transcript", () => {

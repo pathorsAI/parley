@@ -227,6 +227,48 @@ final class BatchTranscriptionTests: XCTestCase {
         XCTAssertEqual(result.durationMs, 4_000)
     }
 
+    func testAudioPastTwoAndAHalfHoursIsRefusedBeforeAnythingIsUploaded() async throws {
+        let fake = FakeBatchService(statuses: [BatchJobStatus(status: "completed")])
+        let transcriber = BatchTranscriber(
+            service: fake, pollInterval: .milliseconds(1), maxPolls: 10)
+
+        do {
+            _ = try await transcriber.transcribe(audio: Data([0x01]), audioDurationMs: 9_000_001)
+            XCTFail("a recording past the limit must not be transcribed")
+        } catch let error as BatchTranscriptionError {
+            XCTAssertEqual(error, .tooLong)
+            XCTAssertEqual(error.message, BatchTranscriptionError.tooLongMessage)
+        }
+
+        let starts = await fake.starts
+        let polls = await fake.pollCount
+        XCTAssertTrue(starts.isEmpty, "nothing was uploaded")
+        XCTAssertEqual(polls, 0)
+    }
+
+    func testExactlyTwoAndAHalfHoursIsAllowedAndItsLengthTravelsWithTheUpload() async throws {
+        XCTAssertEqual(HostedUploadLimit.maxUploadSeconds, 9000)
+        let fake = FakeBatchService(statuses: [BatchJobStatus(status: "completed")])
+        let transcriber = BatchTranscriber(
+            service: fake, pollInterval: .milliseconds(1), maxPolls: 10)
+
+        _ = try await transcriber.transcribe(audio: Data([0x01]), audioDurationMs: 9_000_000)
+        _ = try await transcriber.transcribe(audio: Data([0x01]))
+
+        let starts = await fake.starts
+        XCTAssertEqual(starts.map(\.audioDurationMs), [9_000_000, nil])
+    }
+
+    func testHostedUploadLimitBoundary() {
+        XCTAssertFalse(HostedUploadLimit.exceeds(seconds: 9000))
+        XCTAssertTrue(HostedUploadLimit.exceeds(seconds: 9000.001))
+        XCTAssertFalse(HostedUploadLimit.exceeds(seconds: nil))
+        XCTAssertFalse(HostedUploadLimit.exceeds(seconds: .nan))
+        XCTAssertFalse(HostedUploadLimit.exceeds(durationMs: 9_000_000))
+        XCTAssertTrue(HostedUploadLimit.exceeds(durationMs: 9_000_001))
+        XCTAssertFalse(HostedUploadLimit.exceeds(durationMs: nil))
+    }
+
     func testUnknownStatusKeepsPolling() async throws {
         // The cloud may grow a state we have never heard of; that has to read as
         // "still working", not as a failure.
@@ -385,6 +427,74 @@ final class BatchTranscriptionTests: XCTestCase {
         XCTAssertEqual(Set(messages).count, statuses.count)
     }
 
+    func testA413AudioTooLongIsWordedAsTooLongNotTooLarge() {
+        let tooLong = CloudError(
+            status: 413, message: #"{"error":"audio_too_long","maxSeconds":9000}"#)
+        let tooLarge = CloudError(status: 413, message: #"{"error":"too_large"}"#)
+
+        XCTAssertTrue(tooLong.isAudioTooLong)
+        XCTAssertFalse(tooLarge.isAudioTooLong)
+        XCTAssertEqual(tooLong.batchTranscriptionMessage, BatchTranscriptionError.tooLongMessage)
+        XCTAssertNotEqual(
+            tooLarge.batchTranscriptionMessage, BatchTranscriptionError.tooLongMessage)
+        XCTAssertEqual(
+            tooLarge.batchTranscriptionMessage,
+            CloudError(status: 413, message: "").batchTranscriptionMessage)
+    }
+
+    func testOnlyTheLengthRefusalsCountAsTooLong() {
+        XCTAssertTrue(BatchTranscriptionError.isTooLongRefusal(BatchTranscriptionError.tooLong))
+        XCTAssertTrue(
+            BatchTranscriptionError.isTooLongRefusal(
+                CloudError(status: 413, message: #"{"error":"audio_too_long","maxSeconds":9000}"#)))
+        XCTAssertFalse(
+            BatchTranscriptionError.isTooLongRefusal(
+                CloudError(status: 413, message: #"{"error":"too_large"}"#)))
+        XCTAssertFalse(BatchTranscriptionError.isTooLongRefusal(BatchTranscriptionError.timedOut))
+        XCTAssertFalse(BatchTranscriptionError.isTooLongRefusal(URLError(.notConnectedToInternet)))
+    }
+
+    func testARefusedRecordingSaysItCannotBeTranscribedNotUploaded() {
+        let message = BatchTranscriptionError.tooLongToTranscribeMessage
+        XCTAssertEqual(message, "This recording is longer than 2.5 hours and can't be transcribed.")
+        XCTAssertNotEqual(message, BatchTranscriptionError.tooLongMessage)
+    }
+
+    func testTranscriptionRefusalsRoundTripAndForget() throws {
+        var refusals = TranscriptionRefusals()
+        refusals.markTooLong("rec-1")
+        refusals.markTooLong("rec-1")
+        XCTAssertTrue(refusals.isRefusedTooLong("rec-1"))
+        XCTAssertFalse(refusals.isRefusedTooLong("rec-2"))
+
+        let decoded = try JSONDecoder().decode(
+            TranscriptionRefusals.self, from: JSONEncoder().encode(refusals))
+        XCTAssertEqual(decoded, refusals)
+
+        refusals.forget("rec-1")
+        XCTAssertEqual(refusals, TranscriptionRefusals())
+    }
+
+    func testStartingAJobSendsTheAudioLengthHeaderWhenKnown() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [BatchStubProtocol.self]
+        let cloud = CloudClient(
+            baseURL: URL(string: "https://example.test")!,
+            session: URLSession(configuration: config),
+            tokenProvider: { "token" })
+        BatchStubProtocol.seen = []
+        defer { BatchStubProtocol.seen = [] }
+
+        _ = try await cloud.startBatchJob(
+            audio: Data([0x01]), diarization: true, languages: [], terms: [],
+            audioDurationMs: 9_000_000)
+        _ = try await cloud.startBatchJob(
+            audio: Data([0x01]), diarization: true, languages: [], terms: [])
+
+        XCTAssertEqual(BatchStubProtocol.seen.map(\.url?.path), ["/stt/batch", "/stt/batch"])
+        XCTAssertEqual(BatchStubProtocol.seen.map(\.durationHeader), ["9000000", nil])
+    }
+
     func testUnrecognizedStatusKeepsTheStatusAndTheCloudsErrorCode() {
         let withCode = CloudError(status: 500, message: #"{"error":"upstream_dead"}"#)
             .batchTranscriptionMessage
@@ -417,6 +527,7 @@ private actor FakeBatchService: BatchTranscriptionService {
         let diarization: Bool
         let languages: [String]
         let terms: [String]
+        var audioDurationMs: Int64? = nil
     }
 
     private let statuses: [BatchJobStatus]
@@ -444,12 +555,13 @@ private actor FakeBatchService: BatchTranscriptionService {
     }
 
     func startBatchJob(
-        audio: Data, diarization: Bool, languages: [String], terms: [String]
+        audio: Data, diarization: Bool, languages: [String], terms: [String],
+        audioDurationMs: Int64?
     ) async throws -> String {
         starts.append(
             StartRecord(
                 byteCount: audio.count, diarization: diarization, languages: languages,
-                terms: terms))
+                terms: terms, audioDurationMs: audioDurationMs))
         return jobID
     }
 
@@ -471,4 +583,32 @@ private actor FakeBatchService: BatchTranscriptionService {
         guard deletesSucceed else { return }
         deletedIDs.append(id)
     }
+}
+
+/// Answers every request `{"id":"job-1"}` and records what the batch upload
+/// sent, so the header contract can be checked without a server.
+private final class BatchStubProtocol: URLProtocol {
+    struct Seen {
+        let url: URL?
+        let durationHeader: String?
+    }
+
+    nonisolated(unsafe) static var seen: [Seen] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.seen.append(
+            Seen(
+                url: request.url,
+                durationHeader: request.value(forHTTPHeaderField: "X-Parley-Audio-Duration-Ms")))
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"id":"job-1"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

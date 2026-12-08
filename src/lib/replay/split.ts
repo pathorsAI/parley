@@ -1,11 +1,12 @@
 // Pick-time decisions for an uploaded recording, made from its metadata before
 // any heavy work starts: whether hosted transcription needs it split into
 // parts (one upload is capped at 6 hours), or whether it can't be sent at all
-// (an uncompressible format over the upload size limit).
+// (longer than hosted transcription accepts, or an uncompressible format over
+// the upload size limit).
 
 import type { AppLanguage } from "../types";
 import type { AudioProbe } from "../ipc/commands";
-import { HOSTED_MAX_PART_SECONDS, HOSTED_UPLOAD_LIMIT_BYTES } from "../limits";
+import { HOSTED_MAX_PART_SECONDS, HOSTED_MAX_UPLOAD_SECONDS, HOSTED_UPLOAD_LIMIT_BYTES } from "../limits";
 import { translate, type TranslationKey } from "../../i18n/messages";
 
 /** How a long recording is cut: `parts` equal parts of `partSeconds` each. */
@@ -30,14 +31,23 @@ export type ImportDecision =
   | { kind: "split"; durationSeconds: number; plan: SplitPlan }
   | { kind: "refuse"; key: TranslationKey };
 
+/** Whether a recording of `durationMs` is longer than hosted transcription
+ *  accepts in one upload ({@link HOSTED_MAX_UPLOAD_SECONDS}; exactly the limit
+ *  is allowed). An unknown length is not: the server's 413 then explains it. */
+export function exceedsHostedUploadLength(durationMs: number | null | undefined): boolean {
+  return durationMs != null && Number.isFinite(durationMs) && durationMs > HOSTED_MAX_UPLOAD_SECONDS * 1000;
+}
+
 /**
  * Decide from a file's probe. Only hosted (Parley Cloud) transcription has the
- * 6-hour and 100 MB limits; BYOK vendors set their own, so their uploads always
- * proceed as before. A failed probe (null) proceeds too: compression streams,
- * so nothing crashes, and the server's errors still explain any refusal.
+ * 2.5-hour and 100 MB limits; BYOK vendors set their own, so their uploads
+ * always proceed as before. A failed probe (null) proceeds too: compression
+ * streams, so nothing crashes, and the server's errors still explain any
+ * refusal.
  */
 export function decideImport(probe: AudioProbe | null, hosted: boolean): ImportDecision {
   if (!probe || !hosted) return { kind: "proceed" };
+  if (exceedsHostedUploadLength(probe.durationMs)) return { kind: "refuse", key: "ingest.error.tooLong" };
   if (!probe.compressible) {
     return probe.bytes > HOSTED_UPLOAD_LIMIT_BYTES
       ? { kind: "refuse", key: "ingest.error.uncompressibleTooLarge" }

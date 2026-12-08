@@ -217,6 +217,18 @@ describe("loadHistory", () => {
     expect(s.actionItemsStatus).toBe("done");
   });
 
+  it("restores a too-long transcription refusal, and exitReplay clears it", () => {
+    const session = replaySession([seg({ id: "s1", text: "hi" })], { id: "hist-4" });
+    useStore.getState().loadHistory(histEntry({ id: "hist-4", transcriptionRefused: "too-long" }), session);
+    expect(useStore.getState().replayTranscriptionRefused).toBe("too-long");
+
+    useStore.getState().exitReplay();
+    expect(useStore.getState().replayTranscriptionRefused).toBeNull();
+
+    useStore.getState().loadHistory(histEntry({ id: "hist-5" }), replaySession([seg({ id: "s1" })], { id: "hist-5" }));
+    expect(useStore.getState().replayTranscriptionRefused).toBeNull();
+  });
+
   it("falls back to content inference for entries predating `analyzed`", () => {
     const session = replaySession([seg({ id: "s1", text: "hi" })], { id: "hist-3" });
 

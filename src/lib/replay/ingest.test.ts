@@ -143,6 +143,16 @@ describe("uploadFailureKey", () => {
     expect(translate("zh-TW", "ingest.error.uncompressibleTooLarge")).toContain("100 MB");
   });
 
+  // transcription/parley.rs `HOSTED_TOO_LONG`: its own pre-upload length check,
+  // or the cloud's 413 `audio_too_long`.
+  it("recognizes the backend's too-long refusal", () => {
+    const tooLong =
+      "This recording is longer than 2.5 hours and can't be uploaded. Trim it or split it into shorter parts, then try again.";
+    expect(uploadFailureKey(tooLong)).toBe("ingest.error.tooLong");
+    expect(translate("en", "ingest.error.tooLong")).toBe(tooLong);
+    expect(translate("zh-TW", "ingest.error.tooLong")).toBe("錄音超過 2.5 小時，無法上傳。請剪短或分段後再上傳。");
+  });
+
   it("leaves every other backend message alone", () => {
     expect(uploadFailureKey("Hosted transcription failed (HTTP 500)")).toBeNull();
     expect(

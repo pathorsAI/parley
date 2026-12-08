@@ -57,3 +57,18 @@ fun ImportSplitDialog(
         },
     )
 }
+
+/**
+ * A picked file longer than hosted transcription accepts (2.5 h): nothing was
+ * imported, and the only thing to do is trim or split it elsewhere first.
+ */
+@Composable
+fun ImportTooLongDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { Text(stringResource(R.string.batch_error_too_long)) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
+    )
+}

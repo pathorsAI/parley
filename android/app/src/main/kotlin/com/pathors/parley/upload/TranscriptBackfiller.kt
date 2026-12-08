@@ -10,6 +10,7 @@ import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.cloud.toDtos
 import com.pathors.parley.kit.BatchJobStore
 import com.pathors.parley.kit.BatchTranscriber
+import com.pathors.parley.kit.BatchTranscriptionException
 import com.pathors.parley.kit.FileBatchJobStore
 import com.pathors.parley.kit.ManualRetryBudget
 import com.pathors.parley.kit.TranscriptCoverage
@@ -76,6 +77,13 @@ sealed interface BackfillStatus {
      * when a run last started — null if none ever has.
      */
     data class Queued(val lastAttemptAtMs: Long?) : BackfillStatus
+
+    /**
+     * Nothing queued, because hosted transcription refused this recording as
+     * longer than it takes (2.5 h) — locally before uploading, or the cloud's
+     * 413 `audio_too_long`. Final: the screen says so and offers no retry.
+     */
+    data object RefusedTooLong : BackfillStatus
 }
 
 /**
@@ -125,6 +133,11 @@ class TranscriptBackfiller(
      * `LexiconStore.recognitionTerms()` the same way).
      */
     private val recognitionTerms: () -> List<String> = { emptyList() },
+    /**
+     * Where a too-long refusal is remembered, so the recording's screen can say
+     * why it was never re-transcribed. Null remembers nothing (older tests).
+     */
+    private val refusals: TranscriptionRefusals? = null,
 ) {
     private val drainMutex = Mutex()
 
@@ -172,7 +185,7 @@ class TranscriptBackfiller(
         if (id in _running.value) return BackfillStatus.Running
         return withContext(Dispatchers.IO) {
             if (!queue.has(id)) {
-                BackfillStatus.None
+                if (refusals?.isRefusedTooLong(id) == true) BackfillStatus.RefusedTooLong else BackfillStatus.None
             } else {
                 BackfillStatus.Queued(lastAttemptAtMs = queue.request(id)?.lastAttemptAtMs)
             }
@@ -194,6 +207,7 @@ class TranscriptBackfiller(
         withContext(Dispatchers.IO) {
             queue.remove(id)
             ledger.forget(id)
+            refusals?.forget(id)
         }
         transcriber.forgetJob(id)
     }
@@ -333,6 +347,7 @@ class TranscriptBackfiller(
         _running.update { it + request.id }
         try {
             run(request, audio)
+            withContext(Dispatchers.IO) { refusals?.forget(request.id) }
             _landed.update { it + 1 }
             return Outcome.Repaired
         } catch (e: CancellationException) {
@@ -345,6 +360,9 @@ class TranscriptBackfiller(
             // recording itself is already in the cloud with the live
             // transcript it has; only the repair is given up, the way a
             // recording that vanished (404 on the re-read) is.
+            // Too long is also told to the person: remembered here, it is what
+            // the recording's screen reads to say why (BackfillStatus.RefusedTooLong).
+            if (isTooLong(e)) withContext(Dispatchers.IO) { refusals?.markTooLong(request.id) }
             retireRefused(request, audio)
             return Outcome.Retired
         } finally {
@@ -406,6 +424,9 @@ class TranscriptBackfiller(
             languageHints = emptyList(),
             terms = recognitionTerms(),
             resumeKey = id,
+            // Past the hosted length limit this throws before uploading, and
+            // [isFinalRefusal] retires the request.
+            audioDurationMs = request.pending.durationMs.toLong().takeIf { it > 0 },
         )
 
         // The transcription has completed and been billed, so a hand-triggered
@@ -514,13 +535,25 @@ class TranscriptBackfiller(
          * that retrying it can never succeed and it must not stay at the head
          * of the oldest-first queue.
          *
-         * Only 413 today: the request body is past the batch route's limit, and
-         * the same bytes will be past it on every later pass. Every other
-         * failure stops the pass and keeps the request, because a network, a
-         * quota or a session coming back is what clears it.
+         * A 413 (the request body past the batch route's byte limit, or the
+         * audio past its 2.5 h length limit), or a recording this client
+         * already knows is too long to send: the same audio will be refused on
+         * every later pass. Every other failure stops the pass and keeps the
+         * request, because a network, a quota or a session coming back is what
+         * clears it.
          */
         fun isFinalRefusal(failure: Throwable): Boolean =
-            (failure as? CloudException)?.status == 413
+            failure is BatchTranscriptionException.TooLong ||
+                (failure as? CloudException)?.status == 413
+
+        /**
+         * Whether [failure] is hosted transcription refusing the recording as
+         * longer than it takes — this client's own check or the cloud's 413
+         * `audio_too_long` — as opposed to a file too large in bytes.
+         */
+        fun isTooLong(failure: Throwable): Boolean =
+            failure is BatchTranscriptionException.TooLong ||
+                (failure as? CloudException)?.isAudioTooLong == true
         private const val DEFAULT_MAX_PASSES = 3
 
         /** Where the batch jobs a run has uploaded are remembered — see [BatchTranscriber]. */
@@ -538,6 +571,7 @@ class TranscriptBackfiller(
                 transcriber = BatchTranscriber(cloud, jobs = jobStore(context)),
                 localAudio = LocalAudioStore.default(context),
                 keepsAudioOnPhone = retention::keepsAudioOnPhoneNow,
+                refusals = TranscriptionRefusals.default(context),
             )
         }
 

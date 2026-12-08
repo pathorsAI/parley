@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { HOSTED_MAX_PART_SECONDS, HOSTED_UPLOAD_LIMIT_BYTES } from "../limits";
+import { HOSTED_MAX_PART_SECONDS, HOSTED_MAX_UPLOAD_SECONDS, HOSTED_UPLOAD_LIMIT_BYTES } from "../limits";
 import {
   decideImport,
+  exceedsHostedUploadLength,
   formatLongDuration,
   partTitle,
   splitPlan,
@@ -49,16 +50,24 @@ describe("decideImport", () => {
     bytes,
   });
 
-  it("splits a long hosted upload", () => {
-    expect(decideImport(probe(7 * H * 1000), true)).toEqual({
-      kind: "split",
-      durationSeconds: 7 * H,
-      plan: { parts: 2, partSeconds: 3.5 * H },
-    });
+  it("refuses a hosted upload longer than 2.5 hours before anything is sent", () => {
+    expect(HOSTED_MAX_UPLOAD_SECONDS).toBe(9000);
+    const tooLong = { kind: "refuse", key: "ingest.error.tooLong" };
+    expect(decideImport(probe(HOSTED_MAX_UPLOAD_SECONDS * 1000 + 1), true)).toEqual(tooLong);
+    // Longer than a split part too: the refusal wins, no split is offered.
+    expect(decideImport(probe(7 * H * 1000), true)).toEqual(tooLong);
+    // Known to be too long, so this is the message even for an uncompressible file.
+    expect(decideImport(probe(3 * H * 1000, false, HOSTED_UPLOAD_LIMIT_BYTES + 1), true)).toEqual(tooLong);
   });
 
-  it("never splits for BYOK vendors", () => {
+  it("allows exactly 2.5 hours", () => {
+    expect(decideImport(probe(HOSTED_MAX_UPLOAD_SECONDS * 1000), true)).toEqual({ kind: "proceed" });
+    expect(decideImport(probe(2 * H * 1000), true)).toEqual({ kind: "proceed" });
+  });
+
+  it("never refuses or splits for BYOK vendors", () => {
     expect(decideImport(probe(7 * H * 1000), false)).toEqual({ kind: "proceed" });
+    expect(decideImport(probe(3 * H * 1000), false)).toEqual({ kind: "proceed" });
   });
 
   it("proceeds when the duration is unknown or the probe failed", () => {
@@ -78,11 +87,22 @@ describe("decideImport", () => {
   });
 });
 
+describe("exceedsHostedUploadLength", () => {
+  it("is true only past 9000 s, and false for an unknown length", () => {
+    expect(exceedsHostedUploadLength(9_000_000)).toBe(false);
+    expect(exceedsHostedUploadLength(9_000_001)).toBe(true);
+    expect(exceedsHostedUploadLength(null)).toBe(false);
+    expect(exceedsHostedUploadLength(undefined)).toBe(false);
+    expect(exceedsHostedUploadLength(Number.NaN)).toBe(false);
+  });
+});
+
 describe("wizardGate", () => {
   it("waits for the probe, then shows the refusal, the notice, or the form", () => {
     expect(wizardGate(null, false)).toBe("probing");
     expect(wizardGate({ kind: "refuse", key: "ingest.error.uncompressibleTooLarge" }, false)).toBe("refuse");
-    const split = decideImport({ durationMs: 8 * H * 1000, compressible: true, bytes: 1 }, true);
+    expect(wizardGate({ kind: "refuse", key: "ingest.error.tooLong" }, false)).toBe("refuse");
+    const split = { kind: "split" as const, durationSeconds: 8 * H, plan: splitPlan(8 * H)! };
     expect(wizardGate(split, false)).toBe("splitNotice");
     expect(wizardGate(split, true)).toBe("ready");
     expect(wizardGate({ kind: "proceed" }, false)).toBe("ready");

@@ -1388,6 +1388,11 @@ final class MeetingUploader {
         /// when a run last started — nil if none ever has, which is the state a
         /// freshly queued request and a manifest from an older build share.
         case queued(lastAttempt: Date?)
+        /// Nothing queued, because hosted transcription refused this recording
+        /// as longer than it takes (2.5 h) — this phone's own check or the
+        /// cloud's 413 `audio_too_long`. Final: the screen says so and offers
+        /// no retry.
+        case refusedTooLong
     }
 
     /// Whether this recording's re-transcription is running, merely waiting, or
@@ -1396,7 +1401,7 @@ final class MeetingUploader {
         if RunningBackfills.shared.contains(id) { return .running }
         guard let url = try? backfillManifestURL(for: id),
             FileManager.default.fileExists(atPath: url.path)
-        else { return .none }
+        else { return transcriptionRefusals().isRefusedTooLong(id) ? .refusedTooLong : .none }
         // Deliberately keyed off the file rather than off a successful decode:
         // a manifest this build cannot read is still work somebody is owed, and
         // reporting it as "nothing queued" would offer a second run beside it.
@@ -1495,6 +1500,7 @@ final class MeetingUploader {
 
         do {
             try await runBackfill(request, cloud: cloud)
+            updateTranscriptionRefusals { $0.forget(id) }
             return .repaired
         } catch is CancellationError {
             // Not this recording's failure: the task running the pass was torn
@@ -1510,6 +1516,18 @@ final class MeetingUploader {
                 "backfill \(id, privacy: .public) refused for good: http_\(error.status, privacy: .public)"
             )
             DiagnosticsJournal.record("backfill_refused_http_\(error.status)", "re-transcription dropped")
+            // 413 `audio_too_long` is also told to the person: the recording's
+            // screen reads this to say why (`BackfillState.refusedTooLong`).
+            if error.isAudioTooLong { updateTranscriptionRefusals { $0.markTooLong(id) } }
+            finishBackfill(id: id)
+            return .discarded(error)
+        } catch let error as BatchTranscriptionError where error == .tooLong {
+            // Longer than hosted transcription accepts: never uploaded, and
+            // the same audio is too long on every later pass. Retired the way
+            // a 413 is, so it does not hold the queue head.
+            AppLog.sync.error("backfill \(id, privacy: .public) refused for good: too_long")
+            DiagnosticsJournal.record("backfill_refused_too_long", "re-transcription dropped")
+            updateTranscriptionRefusals { $0.markTooLong(id) }
             finishBackfill(id: id)
             return .discarded(error)
         } catch {
@@ -1558,11 +1576,17 @@ final class MeetingUploader {
         // against the recording, so a pass that iOS suspends mid-poll is picked
         // up by the next foreground's pass instead of uploading the hour again.
         let terms = LexiconStore.recognitionTerms()
+        // Past the hosted length limit this throws `.tooLong` before uploading,
+        // and the pass retires the request (see `attemptBackfill`).
+        let pendingMs = request.pending.durationMs
+        let audioDurationMs: Int64? =
+            pendingMs.isFinite && pendingMs > 0 ? Int64(pendingMs) : nil
         let transcript = try await BackgroundGrace.run("backfill-transcription") {
             try await BatchTranscriber(service: cloud)
                 .transcribe(
                     audio: audio, diarization: true, languages: [], terms: terms,
-                    resume: BatchResume(store: batchJobStore, key: id))
+                    resume: BatchResume(store: batchJobStore, key: id),
+                    audioDurationMs: audioDurationMs)
         }
 
         // The transcription has completed and been billed, so a hand-triggered
@@ -1748,7 +1772,10 @@ final class MeetingUploader {
     /// "waiting" and "in flight" are the two this cannot tell apart, and
     /// conflating them is what left the spinner running forever.
     static func hasQueuedBackfill(for id: String) -> Bool {
-        backfillState(for: id) != .none
+        switch backfillState(for: id) {
+        case .running, .queued: return true
+        case .none, .refusedTooLong: return false
+        }
     }
 
     static func manualRetriesRemaining(for id: String) -> Int {
@@ -1783,6 +1810,33 @@ final class MeetingUploader {
             let budget = try? JSONDecoder().decode(ManualRetryBudget.self, from: data)
         else { return ManualRetryBudget() }
         return budget
+    }
+
+    /// Where `TranscriptionRefusals` lives: beside the retry ledger, on the
+    /// same terms.
+    private static func transcriptionRefusalsURL() throws -> URL {
+        try manualRetryLedgerURL().deletingLastPathComponent()
+            .appendingPathComponent("TranscriptionRefusals.json")
+    }
+
+    /// The recordings hosted transcription refused as too long. An unreadable
+    /// or absent file reads as none: it only costs the notice.
+    static func transcriptionRefusals() -> TranscriptionRefusals {
+        guard let url = try? transcriptionRefusalsURL(),
+            let data = try? Data(contentsOf: url),
+            let refusals = try? JSONDecoder().decode(TranscriptionRefusals.self, from: data)
+        else { return TranscriptionRefusals() }
+        return refusals
+    }
+
+    private static func updateTranscriptionRefusals(_ change: (inout TranscriptionRefusals) -> Void) {
+        var refusals = transcriptionRefusals()
+        let before = refusals
+        change(&refusals)
+        guard refusals != before, let url = try? transcriptionRefusalsURL(),
+            let data = try? JSONEncoder().encode(refusals)
+        else { return }
+        try? data.write(to: url, options: .atomic)
     }
 
     private static func spendManualRetry(for id: String) {

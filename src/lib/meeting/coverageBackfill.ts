@@ -13,10 +13,12 @@
 // replay screen's 重新轉錄 button does by hand.
 //
 // Hosted (Parley Cloud) only: a BYOK user's batch provider bills their own key,
-// and that is theirs to start (the re-transcribe button). The hosted batch
-// ceiling is six hours; a recording over 5 h 50 min is skipped with a log line
-// (cutting the gaps out of the file is not worth the second encoder for a case
-// that has not been seen).
+// and that is theirs to start (the re-transcribe button). Hosted transcription
+// takes at most 2.5 h in one upload (limits.ts HOSTED_MAX_UPLOAD_SECONDS); a
+// longer recording is not sent, and is marked on the recording instead
+// (HistoryEntry.transcriptionRefused) so the user sees why its transcript
+// stayed short. So is one the cloud refuses as too long (413 audio_too_long).
+// Neither is retried.
 //
 // The queue lives in localStorage so a backfill owed when Parley quits is run
 // on the next launch. Each recording gets a few tries, then is dropped: a
@@ -29,12 +31,13 @@ import { isTauri } from "../tauriEvents";
 import type { TranscriptSegment } from "../types";
 import { coverageReport, coveredMs, type CoverageReport } from "./coverage";
 import { batchHealthFor, batchHealthLogLine, withBatchHealth } from "./transcriptHealth";
+import { HOSTED_MAX_UPLOAD_SECONDS } from "../limits";
 
 /** iOS `TranscriptCoverage.BackfillPolicy.standard`. */
 export const BACKFILL_LONGEST_GAP_MS = 30_000;
 export const BACKFILL_GAP_FRACTION = 0.1;
-/** Hosted batch jobs stop at six hours; leave room for the measuring slack. */
-export const BACKFILL_MAX_DURATION_MS = (5 * 60 + 50) * 60_000;
+/** The longest recording hosted transcription takes in one upload (2.5 h). */
+export const BACKFILL_MAX_DURATION_MS = HOSTED_MAX_UPLOAD_SECONDS * 1000;
 /** Tries per recording before it is left to the re-transcribe button. */
 export const BACKFILL_MAX_ATTEMPTS = 3;
 
@@ -116,6 +119,12 @@ function hostedReady(): "ready" | "not-hosted" | "signed-out" {
 /** What one try did. */
 type Outcome = "done" | "retry" | "wait";
 
+/** What a try that threw comes to: a too-long refusal is final (the recording
+ *  is marked, never retried); anything else is worth another try. Pure. */
+export function failedTryOutcome(e: unknown): "refused-too-long" | "retry" {
+  return e instanceof Error && e.name === "HostedTooLongError" ? "refused-too-long" : "retry";
+}
+
 /** Resolve once the post-save speaker correction is no longer rewriting `id`
  *  (it folds labels onto the segments it read, so a backfill landing mid-way
  *  would be overwritten), or after `maxMs`. */
@@ -142,7 +151,8 @@ async function backfillOne(id: string, attempt: number): Promise<Outcome> {
   if (plan.kind === "none" || !audioPath) return "done";
   const { totalMs, gapMs, longestGapMs } = plan.report;
   if (plan.kind === "too-long") {
-    log.warn("backfill: recording is past the batch ceiling, skipped", { id, totalMs, gapMs });
+    log.warn("backfill: recording is past the hosted length limit, not sent", { id, totalMs, gapMs });
+    await markTooLong(id);
     return "done";
   }
   log.info("backfill: transcript covers too little of the recording, re-transcribing", {
@@ -201,6 +211,11 @@ async function replaceTranscript(
   }
 }
 
+async function markTooLong(id: string): Promise<void> {
+  const { markTranscriptionTooLong } = await import("../replay/retranscribe");
+  await markTranscriptionTooLong(id);
+}
+
 /** One try, with its failure counted against the recording's attempts. */
 async function tryBackfill(id: string): Promise<void> {
   let outcome: Outcome;
@@ -208,7 +223,14 @@ async function tryBackfill(id: string): Promise<void> {
     outcome = await backfillOne(id, (readQueue()[id]?.attempts ?? 0) + 1);
   } catch (e) {
     log.warn("backfill: failed", { id, error: String(e) });
-    outcome = "retry";
+    if (failedTryOutcome(e) === "refused-too-long") {
+      // The cloud measured it past the limit: the same audio is refused on
+      // every try, so it is shown on the recording and left alone.
+      await markTooLong(id);
+      outcome = "done";
+    } else {
+      outcome = "retry";
+    }
   }
   if (outcome === "done") dropFromQueue(id);
   else if (outcome === "retry" && !countAttempt(id)) log.warn("backfill: giving up on this recording", { id });

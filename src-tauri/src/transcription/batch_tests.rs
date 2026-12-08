@@ -49,6 +49,7 @@ struct Call<'a> {
     diarization: bool,
     vocabulary: &'a [&'a str],
     recording_id: Option<&'a str>,
+    audio_duration_ms: Option<u64>,
     log: &'a dyn ResponseLog,
 }
 
@@ -63,6 +64,7 @@ impl<'a> Call<'a> {
             diarization: true,
             vocabulary: &[],
             recording_id: None,
+            audio_duration_ms: None,
             log: &NoLog,
         }
     }
@@ -90,6 +92,7 @@ impl<'a> Call<'a> {
             diarization: self.diarization,
             vocabulary: &vocabulary,
             recording_id: self.recording_id,
+            audio_duration_ms: self.audio_duration_ms,
             log: self.log,
         })
         .await
@@ -794,6 +797,8 @@ async fn parley_cloud_posts_polls_fetches_and_deletes() {
     );
     // A new file is not a saved recording yet: no recording id.
     assert_eq!(create.header("x-parley-recording"), None);
+    // Its length was not known, so none is claimed.
+    assert_eq!(create.header("x-parley-audio-duration-ms"), None);
     assert_eq!(create.body, AUDIO);
     assert_eq!(
         server.requests_to("GET", "/stt/batch/j1/transcript")[0].query,
@@ -836,6 +841,45 @@ async fn parley_cloud_upload_names_the_recording_it_re_transcribes() {
 }
 
 #[tokio::test]
+async fn parley_cloud_upload_sends_its_length() {
+    // Exactly the limit is allowed, and the length travels as a header.
+    for ms in [4_000u64, 9_000_000] {
+        let server = cloud_server(
+            (200, r#"{"id":"j1"}"#),
+            vec![(200, r#"{"status":"completed","durationMs":4000}"#)],
+            (200, CLOUD_TRANSCRIPT),
+        )
+        .await;
+        Call {
+            audio_duration_ms: Some(ms),
+            ..Call::new("parley", format!("{}/stt/batch", server.base))
+        }
+        .run("cloud-token")
+        .await
+        .unwrap();
+        let create = &server.requests_to("POST", "/stt/batch")[0];
+        assert_eq!(
+            create.header("x-parley-audio-duration-ms"),
+            Some(ms.to_string().as_str())
+        );
+    }
+}
+
+#[tokio::test]
+async fn parley_cloud_refuses_a_recording_over_the_length_limit_without_uploading() {
+    let server = cloud_server((200, r#"{"id":"j1"}"#), vec![], (200, "{}")).await;
+    let err = Call {
+        audio_duration_ms: Some(9_000_001),
+        ..Call::new("parley", format!("{}/stt/batch", server.base))
+    }
+    .run("cloud-token")
+    .await
+    .unwrap_err();
+    assert_eq!(err, crate::transcription::parley::HOSTED_TOO_LONG);
+    assert!(server.trace().is_empty(), "{:?}", server.trace());
+}
+
+#[tokio::test]
 async fn parley_cloud_create_failures_name_the_next_step() {
     let cases: &[(u16, &str, &str)] = &[
         (401, "", "Sign in to Parley Cloud to transcribe recordings."),
@@ -852,6 +896,16 @@ async fn parley_cloud_create_failures_name_the_next_step() {
         (
             413,
             "",
+            "This recording is too large for hosted transcription — split it into shorter files and upload them separately.",
+        ),
+        (
+            413,
+            r#"{"error":"audio_too_long","maxSeconds":9000}"#,
+            "This recording is longer than 2.5 hours and can't be uploaded. Trim it or split it into shorter parts, then try again.",
+        ),
+        (
+            413,
+            r#"{"error":"too_large"}"#,
             "This recording is too large for hosted transcription — split it into shorter files and upload them separately.",
         ),
         (

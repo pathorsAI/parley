@@ -232,6 +232,38 @@ class RetranscribeStateTest {
     }
 
     @Test
+    fun `a recording refused as too long says so and offers no retry`() {
+        val refused = ready.observed(BackfillStatus.RefusedTooLong)
+
+        assertEquals(RetranscribeState.Phase.FAILED, refused.phase)
+        assertEquals(RetranscribeState.Status.FAILURE, refused.status)
+        assertEquals(RetranscribeFailure.TooLong, refused.failure)
+        assertEquals(RetranscribeBlock.TOO_LONG, refused.block)
+        assertFalse(refused.canRequest)
+        assertFalse(refused.canStartNow)
+        assertEquals("no dialog to retry from", refused, refused.confirming())
+    }
+
+    @Test
+    fun `a refusal read mid-request leaves the request's own phase alone`() {
+        val working = ready.confirming().working()
+
+        assertEquals(working, working.observed(BackfillStatus.RefusedTooLong))
+        // drainAndSettle then reports it as the outcome of this request.
+        val settled = working.failed(RetranscribeFailure.TooLong)
+        assertEquals(RetranscribeState.Status.FAILURE, settled.status)
+        assertEquals(RetranscribeBlock.TOO_LONG, settled.block)
+    }
+
+    @Test
+    fun `a queued request the background pass refused as too long stops waiting`() {
+        val refused = ready.queued().observed(BackfillStatus.RefusedTooLong)
+
+        assertFalse(refused.isWaiting)
+        assertEquals(RetranscribeFailure.TooLong, refused.failure)
+    }
+
+    @Test
     fun `every reason the action is unavailable has its own sentence`() {
         val copy = RetranscribeBlock.entries.map { retranscribeNoteRes(it) }
 
