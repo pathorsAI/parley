@@ -7,9 +7,10 @@ import { log } from "../../lib/log";
 
 /**
  * What the picked file's metadata says the import wizard should do, probed
- * BEFORE any heavy work: its duration decides whether hosted transcription
- * needs it split, and an uncompressible file over the upload limit is refused
- * here instead of after the upload starts. Also holds the split upload's
+ * BEFORE any heavy work: a file longer than hosted transcription accepts
+ * (2.5 h) or an uncompressible one over the upload limit is refused here
+ * instead of after the upload starts, and its duration decides whether hosted
+ * transcription needs it split. Also holds the split upload's
  * progress, which resets with each newly picked file.
  */
 export function useImportDecision(open: boolean, path: string | null) {

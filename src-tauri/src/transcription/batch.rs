@@ -115,6 +115,11 @@ pub struct BatchRequest<'a> {
     /// The history entry id of the recording being transcribed, when it is a
     /// saved one (a re-transcription); only the hosted adapter sends it.
     pub recording_id: Option<&'a str>,
+    /// The upload's length, read from its container when known. Only the
+    /// hosted adapter uses it: it refuses a recording past the cloud's length
+    /// limit before sending a byte, and sends the rest as
+    /// `X-Parley-Audio-Duration-Ms`.
+    pub audio_duration_ms: Option<u64>,
     pub log: &'a dyn ResponseLog,
 }
 

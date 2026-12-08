@@ -25,10 +25,20 @@ export const HOSTED_STT_MONTHLY_SECONDS = 40 * 60 * 60; // 40 hours
  *  lives in the backend's `llmCreditsLimit`; mirrored here for display fallback. */
 export const HOSTED_LLM_MONTHLY_CREDITS = 10;
 
+/** The longest recording hosted transcription accepts as one upload: 2.5 h.
+ *  Mirrors the server's `MAX_UPLOAD_AUDIO_SECONDS` — past it `POST /stt/batch`
+ *  answers 413 `audio_too_long` — so a picked file over it is refused in the
+ *  import wizard before anything is compressed or sent (replay/split.ts), and
+ *  the Rust batch adapter (transcription/parley.rs `HOSTED_MAX_UPLOAD_SECONDS`)
+ *  refuses one that gets past the wizard. */
+export const HOSTED_MAX_UPLOAD_SECONDS = 9000;
+
 /** The longest part an uploaded recording is sent to hosted transcription in.
  *  The server caps one upload at 6 hours (STT_MAX_SESSION_SECONDS); parts stay
  *  10 minutes under it so a container's slightly-off declared duration can't
- *  push a part over. Longer files are split into equal parts (replay/split.ts). */
+ *  push a part over. Longer files are split into equal parts (replay/split.ts).
+ *  Unreachable while {@link HOSTED_MAX_UPLOAD_SECONDS} is below it: a file that
+ *  long is refused before a split is offered. */
 export const HOSTED_MAX_PART_SECONDS = 5 * 3600 + 50 * 60;
 
 /** Parley Cloud's edge refuses a request body over this (replay.rs

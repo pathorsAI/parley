@@ -61,6 +61,30 @@ const CLIENT_HEADER: &str = "X-Parley-Client";
 /// on the wire: an older server ignores it.
 const RECORDING_HEADER: &str = "X-Parley-Recording";
 
+/// The header that carries a batch upload's audio length in whole
+/// milliseconds, so the cloud can refuse one over its limit (413
+/// `audio_too_long`) before transcribing it. Optional on the wire: sent only
+/// when the length is known.
+const AUDIO_DURATION_HEADER: &str = "X-Parley-Audio-Duration-Ms";
+
+/// The longest recording one hosted batch upload may be: 2.5 h. Mirrors the
+/// server's `MAX_UPLOAD_AUDIO_SECONDS` (and the import wizard's
+/// `HOSTED_MAX_UPLOAD_SECONDS` in src/lib/limits.ts); exactly the limit is
+/// allowed.
+pub(crate) const HOSTED_MAX_UPLOAD_SECONDS: u64 = 9000;
+
+/// Shown when a recording is longer than [`HOSTED_MAX_UPLOAD_SECONDS`], whether
+/// this adapter measured it or the cloud answered 413 `audio_too_long`. The
+/// frontend recognizes it by its opening words (`uploadFailureKey` in
+/// src/lib/replay/ingest.ts) and shows it translated.
+pub(crate) const HOSTED_TOO_LONG: &str = "This recording is longer than 2.5 hours and can't be uploaded. Trim it or split it into shorter parts, then try again.";
+
+/// Whether a recording of `duration_ms` is past [`HOSTED_MAX_UPLOAD_SECONDS`].
+/// An unknown length is let through: the cloud's 413 then explains it.
+fn exceeds_upload_length(duration_ms: Option<u64>) -> bool {
+    duration_ms.is_some_and(|ms| ms > HOSTED_MAX_UPLOAD_SECONDS * 1000)
+}
+
 /// `id` when it is safe to send as [`RECORDING_HEADER`]: 1–64 ASCII letters,
 /// digits or dashes (`^[A-Za-z0-9-]{1,64}$`). Anything else is not sent.
 pub(crate) fn recording_header(id: Option<&str>) -> Option<(&'static str, String)> {
@@ -717,6 +741,13 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
     let base = req
         .endpoint
         .ok_or_else(|| "hosted transcription requires the cloud batch URL".to_string())?;
+    if exceeds_upload_length(req.audio_duration_ms) {
+        log::warn!(
+            "replay: recording over the hosted length limit, not uploading durationMs={:?}",
+            req.audio_duration_ms
+        );
+        return Err(HOSTED_TOO_LONG.to_string());
+    }
     let (client, token) = (req.client, req.credential);
     let build = client_id();
     let upload_url = with_recording(
@@ -733,8 +764,9 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
     // short backoff before giving up to History. HTTP status responses return
     // immediately so callers and tests see the exact server error.
     log::info!(
-        "replay: uploading to parley cloud bytes={} diarization={} terms={} recording={}",
+        "replay: uploading to parley cloud bytes={} durationMs={:?} diarization={} terms={} recording={}",
         req.audio.len(),
+        req.audio_duration_ms,
         req.diarization,
         req.vocabulary.len(),
         req.recording_id.is_some()
@@ -749,6 +781,9 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
             .header(CLIENT_HEADER, &build);
         if let Some((name, value)) = &recording {
             post = post.header(*name, value);
+        }
+        if let Some(ms) = req.audio_duration_ms {
+            post = post.header(AUDIO_DURATION_HEADER, ms.to_string());
         }
         match post
             .header("Content-Type", "application/octet-stream")
@@ -901,6 +936,10 @@ fn parley_batch_error(status: reqwest::StatusCode, body: &str) -> String {
             "Too many transcriptions running at once — wait for a meeting or an earlier upload to finish, then try again."
                 .to_string()
         }
+        // Longer than the cloud takes in one upload (the length this adapter
+        // could not measure up front) — its own wording, distinct from the
+        // byte cap below.
+        413 if code == "audio_too_long" => HOSTED_TOO_LONG.to_string(),
         413 => {
             "This recording is too large for hosted transcription — split it into shorter files and upload them separately."
                 .to_string()
