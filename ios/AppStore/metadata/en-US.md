@@ -92,6 +92,10 @@ Account → Delete Account. The privacy policy has the full detail.
 
 Parley is Apache-2.0 licensed. Source: github.com/pathorsAI/parley
 
+## What's New — 1.45
+
+Recordings longer than 2.5 hours are now refused when you import them, with a clear message instead of a long wait for an upload that fails. Re-transcribing a recording that is too long now marks it with the reason and disables Re-transcribe, instead of reporting it as finished.
+
 ## What's New — 1.44
 
 Folders, the recording screen, Settings and 後續行動 are reworked. Long-press a folder to give it a colour: blue, teal, green, yellow, purple or rose. A coloured folder shows a dot beside its name, and 資料夾 has 查看全部, a page with every folder as icons or a list. While you record, Parley is a full-screen mode with its own 錄音中 bar, and its 教練 tab shows the desktop's live suggestions: what to open with, a line to say when the other side finishes, and directions during a lull. Settings is four grouped cards, with 連接 AI inside it. 後續行動 items are small cards with the time at the right. Unnamed speakers are now called 說話者 1, 說話者 2 everywhere.

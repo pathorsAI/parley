@@ -1,1 +1,1 @@
-Folders can now be colour-coded, with a page listing every folder. Recording is a full-screen mode with a live coach tab showing suggestions for the meeting. Settings is redesigned and Connect AI moved into it. Follow-up actions are small cards. Unnamed speakers are now called Speaker 1, Speaker 2.
+Recordings longer than 2.5 hours are now refused before upload, with a clear message. Re-transcribing a recording that is too long now shows the reason on the recording and disables re-transcribe.
