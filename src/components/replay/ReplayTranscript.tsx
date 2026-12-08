@@ -94,6 +94,9 @@ export function ReplayTranscript({
   // A transcript that synced with no timing shows an estimated clock (#576) —
   // say so, so a jump that lands a few lines off doesn't read as a bug.
   const timingEstimated = useStore((s) => !preview && !!s.replay?.timingEstimated);
+  // Hosted transcription refused to re-transcribe this recording (too long) —
+  // say why the transcript stays as it is (HistoryEntry.transcriptionRefused).
+  const refusedTooLong = useStore((s) => !preview && s.replayTranscriptionRefused === "too-long");
   // Replace is an edit to the user's own recording: not in the wizard preview,
   // not on someone else's read-only org recording.
   const canReplace = useStore((s) => !preview && !s.replayReadOnly);
@@ -376,6 +379,7 @@ export function ReplayTranscript({
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground">
         <span>{emptyLabel}</span>
+        {refusedTooLong && <span role="note">{t("replay.transcriptionRefused.tooLong")}</span>}
         {emptyAction}
       </div>
     );
@@ -544,6 +548,14 @@ export function ReplayTranscript({
               >
                 {t("replay.transcriptEditedRegen")}
               </button>
+            </div>
+          )}
+          {refusedTooLong && (
+            <div
+              role="note"
+              className="mb-1 border-b border-border pb-2 pl-2 pr-10 text-xs text-destructive"
+            >
+              {t("replay.transcriptionRefused.tooLong")}
             </div>
           )}
           {timingEstimated && (

@@ -87,6 +87,11 @@ export interface ReplaySlice {
    *  selection reset — one update. */
   applyTrimmedRecording: (trimmed: TrimmedRecording) => void;
 
+  /** Why hosted transcription refused to re-transcribe the loaded recording
+   *  (HistoryEntry.transcriptionRefused), shown on its transcript. Null for
+   *  every other recording. */
+  replayTranscriptionRefused: "too-long" | null;
+  setReplayTranscriptionRefused: (reason: "too-long" | null) => void;
   /** Replay id of the recording whose transcript text was edited (find &
    *  replace) in this session — its summary, action items and findings were
    *  generated from the old text. Drives the transcript's "outputs are stale"
@@ -110,10 +115,12 @@ export const createReplaySlice: SliceCreator<ReplaySlice> = (set) => ({
   replaySeekNonce: 0,
   replayTrim: null,
   transcriptEditedId: null,
+  replayTranscriptionRefused: null,
 
   setLoadedHistoryId: (loadedHistoryId) => set({ loadedHistoryId }),
   setReplayFolderId: (replayFolderId) => set({ replayFolderId }),
   setReplayOrgPlace: (replayOrgPlace) => set({ replayOrgPlace }),
+  setReplayTranscriptionRefused: (replayTranscriptionRefused) => set({ replayTranscriptionRefused }),
   renameReplay: (title) =>
     set((s) => (s.replay ? { replay: { ...s.replay, name: title } } : {})),
   attachReplayAudio: (id, audioPath, audioSrc) =>
@@ -138,6 +145,7 @@ export const createReplaySlice: SliceCreator<ReplaySlice> = (set) => ({
       replayPlayheadMs: 0,
       replayTrim: null,
       transcriptEditedId: null,
+      replayTranscriptionRefused: null,
       segments: session.segments,
       speakerNames: session.speakerNames,
       speakerAliases: {},
@@ -174,6 +182,7 @@ export const createReplaySlice: SliceCreator<ReplaySlice> = (set) => ({
       replaySeekNonce: state.replaySeekNonce + 1,
       replayTrim: null,
       transcriptEditedId: null,
+      replayTranscriptionRefused: entry.transcriptionRefused ?? null,
       ingestWizardOpen: false,
       ingestAudioPath: null,
       segments: entry.segments,
@@ -224,6 +233,7 @@ export const createReplaySlice: SliceCreator<ReplaySlice> = (set) => ({
       replayPlayheadMs: 0,
       replayTrim: null,
       transcriptEditedId: null,
+      replayTranscriptionRefused: null,
       ingestWizardOpen: false,
       ingestAudioPath: null,
       segments: [],

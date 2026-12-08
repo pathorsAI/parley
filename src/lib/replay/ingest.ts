@@ -210,10 +210,19 @@ export function uploadFailureKey(message: string): TranslationKey | null {
   return null;
 }
 
+/** Hosted transcription refused the recording as longer than it accepts
+ *  (2.5 h): the backend's own length check or the cloud's 413
+ *  `audio_too_long`. Final — the same audio is refused every time, so callers
+ *  show it and never retry it. The message is the import wording. */
+export class HostedTooLongError extends Error {
+  override name = "HostedTooLongError";
+}
+
 /** A non-local upload failure, translated when {@link uploadFailureKey} knows it. */
 function uploadError(settings: Settings, e: unknown): unknown {
   const message = e instanceof Error ? e.message : String(e);
   const key = uploadFailureKey(message);
+  if (key === "ingest.error.tooLong") return new HostedTooLongError(translate(settings.language, key));
   return key ? new Error(translate(settings.language, key)) : e;
 }
 

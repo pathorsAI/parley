@@ -18,7 +18,7 @@ import { translate } from "../../i18n/messages";
 import { speakerKey } from "../speakers/labels";
 import type { ReplaySession } from "./types";
 import type { HistoryEntry } from "../history/types";
-import { transcribeRecording, type IngestOptions } from "./ingest";
+import { HostedTooLongError, transcribeRecording, type IngestOptions } from "./ingest";
 import { batchHealthFor, batchHealthLogLine, withBatchHealth } from "../meeting/transcriptHealth";
 
 /** Why the current replay can't be re-transcribed, or null when it can. */
@@ -100,7 +100,32 @@ export function retranscribedEntry(
     brief: null,
     briefFailed: false,
     deliveryAssessment: null,
+    transcriptionRefused: null,
   };
+}
+
+/** The entry marked as refused by hosted transcription for being too long.
+ *  Pure + exported for testing. */
+export function tooLongRefusedEntry(meta: HistoryEntry): HistoryEntry {
+  return { ...meta, transcriptionRefused: "too-long" };
+}
+
+/**
+ * Record on saved recording `id` that hosted transcription refused it as too
+ * long, so the replay screen shows it on the transcript (now, when it is the
+ * open recording, and on every later open). Best-effort: a failed write only
+ * costs the notice, never the recording.
+ */
+export async function markTranscriptionTooLong(id: string): Promise<void> {
+  log.warn("transcription refused: recording is past the hosted length limit", { id });
+  if (useStore.getState().loadedHistoryId === id) useStore.getState().setReplayTranscriptionRefused("too-long");
+  try {
+    const { rewriteEntry, emitHistoryUpdated } = await import("../history/entryStore");
+    await rewriteEntry(id, tooLongRefusedEntry);
+    await emitHistoryUpdated(id).catch(() => {});
+  } catch (e) {
+    log.warn("transcription refused: could not mark the recording", { id, error: String(e) });
+  }
 }
 
 /** Thrown when the provider answered but nothing in the result was spoken. */
@@ -121,7 +146,15 @@ export async function retranscribeLoadedRecording(opts: Pick<IngestOptions, "onP
   const audioPath = state.replay!.audioPath;
 
   log.info("retranscribe: start", { id, provider: state.settings.transcriptionProvider });
-  const fresh = await transcribeRecording(state.settings, audioPath, { ...opts, fresh: true, recordingId: id });
+  let fresh: ReplaySession;
+  try {
+    fresh = await transcribeRecording(state.settings, audioPath, { ...opts, fresh: true, recordingId: id });
+  } catch (e) {
+    if (!(e instanceof HostedTooLongError)) throw e;
+    // Marked on the recording too, so the transcript says why it stays as is.
+    await markTranscriptionTooLong(id);
+    throw new HostedTooLongError(translate(lang, "replay.transcriptionRefused.tooLong"));
+  }
   if (!hasSpokenSegment(fresh.segments)) {
     log.warn("retranscribe: result has no speech; keeping the old transcript", {
       id,

@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   emitHistoryUpdated: vi.fn(async () => {}),
   pushToCloud: vi.fn(async () => {}),
   loadHistoryEntry: vi.fn(async () => {}),
+  HostedTooLongError: class HostedTooLongError extends Error {
+    override name = "HostedTooLongError";
+  },
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), convertFileSrc: (p: string) => `asset://${p}` }));
@@ -16,7 +19,10 @@ vi.mock("../log", () => ({
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   attachConsoleOnce: vi.fn(),
 }));
-vi.mock("./ingest", () => ({ transcribeRecording: mocks.transcribeRecording }));
+vi.mock("./ingest", () => ({
+  transcribeRecording: mocks.transcribeRecording,
+  HostedTooLongError: mocks.HostedTooLongError,
+}));
 vi.mock("../history/entryStore", () => ({
   rewriteEntry: mocks.rewriteEntry,
   emitHistoryUpdated: mocks.emitHistoryUpdated,
@@ -35,6 +41,7 @@ import {
   retranscribeBlock,
   retranscribedEntry,
   retranscribeLoadedRecording,
+  tooLongRefusedEntry,
 } from "./retranscribe";
 
 const seg = (id: string, speaker: number, text = "hello", source: TranscriptSegment["source"] = "them"): TranscriptSegment => ({
@@ -188,12 +195,26 @@ describe("retranscribedEntry", () => {
   it("adds no transcript health to an entry that had none", () => {
     expect(retranscribedEntry(entry(), freshSession([seg("n1", 1)]))).not.toHaveProperty("transcriptHealth");
   });
+
+  it("clears an earlier too-long refusal once a transcript lands", () => {
+    const next = retranscribedEntry(entry({ transcriptionRefused: "too-long" }), freshSession([seg("n1", 1)]));
+    expect(next.transcriptionRefused).toBeNull();
+  });
+});
+
+describe("tooLongRefusedEntry", () => {
+  it("marks the recording and keeps everything else", () => {
+    const before = entry();
+    const next = tooLongRefusedEntry(before);
+    expect(next.transcriptionRefused).toBe("too-long");
+    expect({ ...next, transcriptionRefused: undefined }).toEqual({ ...before, transcriptionRefused: undefined });
+  });
 });
 
 describe("retranscribeLoadedRecording", () => {
   beforeEach(() => {
     (globalThis as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-    for (const m of Object.values(mocks)) m.mockReset();
+    for (const m of Object.values(mocks)) if (vi.isMockFunction(m)) m.mockReset();
     mocks.emitHistoryUpdated.mockResolvedValue(undefined);
     mocks.pushToCloud.mockResolvedValue(undefined);
     mocks.loadHistoryEntry.mockResolvedValue(undefined);
@@ -203,6 +224,7 @@ describe("retranscribeLoadedRecording", () => {
       loadedHistoryId: "e1",
       replayReadOnly: false,
       meetingStatus: "stopped",
+      replayTranscriptionRefused: null,
       settings: { ...useStore.getState().settings, language: "en" },
     });
   });
@@ -231,6 +253,20 @@ describe("retranscribeLoadedRecording", () => {
     mocks.transcribeRecording.mockRejectedValue(new Error("provider down"));
     await expect(retranscribeLoadedRecording()).rejects.toThrow("provider down");
     expect(mocks.rewriteEntry).not.toHaveBeenCalled();
+    expect(mocks.pushToCloud).not.toHaveBeenCalled();
+  });
+
+  it("marks the recording and says it is too long when hosted transcription refuses it", async () => {
+    mocks.transcribeRecording.mockRejectedValue(new mocks.HostedTooLongError("upload wording"));
+    const err = await retranscribeLoadedRecording().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(mocks.HostedTooLongError);
+    expect((err as Error).message).toBe(translate("en", "replay.transcriptionRefused.tooLong"));
+    expect(useStore.getState().replayTranscriptionRefused).toBe("too-long");
+    expect(mocks.rewriteEntry).toHaveBeenCalledWith("e1", tooLongRefusedEntry);
+    const saved = await mocks.rewriteEntry.mock.results[0].value;
+    expect(saved.transcriptionRefused).toBe("too-long");
+    expect(saved.segments).toEqual(entry().segments);
+    expect(mocks.emitHistoryUpdated).toHaveBeenCalledWith("e1");
     expect(mocks.pushToCloud).not.toHaveBeenCalled();
   });
 

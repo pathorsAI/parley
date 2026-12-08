@@ -24,7 +24,7 @@ vi.mock("../log", () => ({
 
 import { useStore } from "../store";
 import type { Settings } from "../types";
-import { transcribeRecording } from "./ingest";
+import { HostedTooLongError, transcribeRecording } from "./ingest";
 import { translate } from "../../i18n/messages";
 
 const base = useStore.getState().settings;
@@ -181,5 +181,24 @@ describe("transcribeRecording failures", () => {
       throw "401 unauthorized";
     };
     expect(await failure(settingsFor({ transcriptionProvider: "soniox", sonioxApiKey: "k" }))).toBe("401 unauthorized");
+  });
+
+  it("turns a hosted too-long refusal into a HostedTooLongError with the upload wording", async () => {
+    useStore.setState({ cloudAuth: session });
+    transcribe = async () => {
+      throw "This recording is longer than 2.5 hours and can't be uploaded. Trim it or split it into shorter parts, then try again.";
+    };
+    const e = await failure(settingsFor({ transcriptionProvider: "parley", language: "zh-TW" }));
+    expect(e).toBeInstanceOf(HostedTooLongError);
+    expect((e as Error).message).toBe(translate("zh-TW", "ingest.error.tooLong"));
+  });
+
+  it("keeps any other hosted failure out of the too-long path", async () => {
+    useStore.setState({ cloudAuth: session });
+    transcribe = async () => {
+      throw "network down";
+    };
+    const e = await failure(settingsFor({ transcriptionProvider: "parley" }));
+    expect(e).not.toBeInstanceOf(HostedTooLongError);
   });
 });

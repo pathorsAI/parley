@@ -119,6 +119,12 @@ export interface HistoryEntry {
    *  Written by the live save, updated by a re-transcription; absent on
    *  uploads, imports and entries saved before it existed. */
   transcriptHealth?: TranscriptHealth;
+  /** Why hosted transcription refused to re-transcribe this recording, when it
+   *  did: "too-long" = past the 2.5 h hosted limit (the coverage backfill or the
+   *  re-transcribe button got the refusal). The replay screen says so on the
+   *  transcript, and the backfill does not try again. Cleared (null) by a
+   *  successful re-transcription; absent on every other entry. */
+  transcriptionRefused?: "too-long" | null;
 }
 
 /** Per-recording transcription diagnostics, kept in meta.json. */
