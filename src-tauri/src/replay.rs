@@ -51,6 +51,7 @@ struct Upload<'a> {
     diarization: bool,
     batch_url: Option<&'a str>,
     vocabulary: &'a [String],
+    recording_id: Option<&'a str>,
 }
 
 /// Transcribe an audio file via the selected provider's batch API and return
@@ -84,6 +85,9 @@ pub async fn transcribe_file(
     // re-reading it would hand them the same thing back. The new result still
     // overwrites the cache entry.
     fresh: Option<bool>,
+    // The saved recording's history entry id, for a re-transcription: the
+    // hosted lane sends it as `X-Parley-Recording`. Absent for a new file.
+    recording_id: Option<String>,
 ) -> Result<TranscriptionResult, String> {
     ensure_crypto_provider();
     let fresh = fresh.unwrap_or(false);
@@ -104,6 +108,7 @@ pub async fn transcribe_file(
         diarization,
         batch_url: batch_url.as_deref(),
         vocabulary: &vocabulary,
+        recording_id: recording_id.as_deref(),
     };
     // The start checks are the live ones, run where each one used to happen
     // on this path: the credential first, the on-device model after the
@@ -260,6 +265,7 @@ async fn run_adapter(
         language_hints: upload.language_hints,
         diarization: upload.diarization,
         vocabulary: upload.vocabulary,
+        recording_id: upload.recording_id,
         log: &DocumentsLog(app),
     })
     .await
@@ -635,6 +641,7 @@ mod tests {
             diarization: true,
             batch_url,
             vocabulary: &[],
+            recording_id: None,
         }
     }
 

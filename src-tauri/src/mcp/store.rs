@@ -117,6 +117,8 @@ pub(super) fn get_recording(history_dir: &std::path::Path, id: &str) -> anyhow::
         "meetingContext",
         "folderId",
         "analyzed",
+        // Diagnostics only (coverage, reconnects, lag; no transcript text).
+        "transcriptHealth",
     ] {
         if let Some(v) = meta.get(key) {
             if !v.is_null() {

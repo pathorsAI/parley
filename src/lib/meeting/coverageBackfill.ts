@@ -27,6 +27,8 @@ import { useStore, hasSpokenSegment } from "../store";
 import { cloudToken } from "../cloud/client";
 import { isTauri } from "../tauriEvents";
 import type { TranscriptSegment } from "../types";
+import { coverageReport, coveredMs, type CoverageReport } from "./coverage";
+import { batchHealthFor, batchHealthLogLine, withBatchHealth } from "./transcriptHealth";
 
 /** iOS `TranscriptCoverage.BackfillPolicy.standard`. */
 export const BACKFILL_LONGEST_GAP_MS = 30_000;
@@ -36,62 +38,7 @@ export const BACKFILL_MAX_DURATION_MS = (5 * 60 + 50) * 60_000;
 /** Tries per recording before it is left to the re-transcribe button. */
 export const BACKFILL_MAX_ATTEMPTS = 3;
 
-export interface Span {
-  startMs: number;
-  endMs: number;
-}
-
-export interface CoverageReport {
-  totalMs: number;
-  covered: Span[];
-  gaps: Span[];
-  gapMs: number;
-  longestGapMs: number;
-}
-
-const spanMs = (s: Span) => s.endMs - s.startMs;
-
-/** Overlapping or touching spans folded into one, in order. */
-function mergeSpans(spans: Span[]): Span[] {
-  const sorted = spans.filter((s) => spanMs(s) > 0).sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
-  const merged: Span[] = [];
-  for (const span of sorted) {
-    const last = merged[merged.length - 1];
-    if (last && span.startMs <= last.endMs) last.endMs = Math.max(last.endMs, span.endMs);
-    else merged.push({ ...span });
-  }
-  return merged;
-}
-
-/** What of [0, totalMs) the merged `covered` spans leave out. */
-function complement(covered: Span[], totalMs: number): Span[] {
-  const gaps: Span[] = [];
-  let cursor = 0;
-  for (const span of covered) {
-    if (span.startMs > cursor) gaps.push({ startMs: cursor, endMs: span.startMs });
-    cursor = Math.max(cursor, span.endMs);
-  }
-  if (cursor < totalMs) gaps.push({ startMs: cursor, endMs: totalMs });
-  return gaps;
-}
-
-/**
- * How much of a `totalMs` recording its final segments cover (iOS
- * `TranscriptCoverage.report`): tentative lines and the live tail don't count,
- * and segments are clipped to the recording.
- */
-export function coverageReport(segments: readonly TranscriptSegment[], totalMs: number): CoverageReport {
-  const total = Math.max(0, totalMs);
-  const spans = segments
-    .filter((s) => s.isFinal && !s.id.endsWith("-tail"))
-    .map((s) => ({ startMs: Math.min(Math.max(0, s.startMs), total), endMs: Math.min(s.endMs, total) }))
-    .filter((s) => s.endMs > s.startMs);
-  const covered = mergeSpans(spans);
-  const gaps = total > 0 ? complement(covered, total) : [];
-  const gapMs = gaps.reduce((n, g) => n + spanMs(g), 0);
-  const longestGapMs = gaps.reduce((n, g) => Math.max(n, spanMs(g)), 0);
-  return { totalMs: total, covered, gaps, gapMs, longestGapMs };
-}
+export { coverageReport, coveredMs, type CoverageReport, type Span } from "./coverage";
 
 /** iOS `Report.needsBackfill(policy: .standard)`. */
 export function needsBackfill(report: CoverageReport): boolean {
@@ -111,12 +58,6 @@ export function planBackfill(entry: { segments: readonly TranscriptSegment[]; du
   if (!needsBackfill(report)) return { kind: "none" };
   if (report.totalMs > BACKFILL_MAX_DURATION_MS) return { kind: "too-long", report };
   return { kind: "whole", report };
-}
-
-/** Covered milliseconds of a transcript over a `totalMs` recording. */
-export function coveredMs(segments: readonly TranscriptSegment[], totalMs: number): number {
-  const r = coverageReport(segments, totalMs);
-  return r.totalMs - r.gapMs;
 }
 
 // ── Queue ───────────────────────────────────────────────────────────────────
@@ -185,8 +126,8 @@ async function afterSpeakerCorrection(id: string, maxMs = 15 * 60_000): Promise<
   }
 }
 
-/** Backfill one recording now. */
-async function backfillOne(id: string): Promise<Outcome> {
+/** Backfill one recording now; `attempt` is this try's number (1-based). */
+async function backfillOne(id: string, attempt: number): Promise<Outcome> {
   const gate = hostedReady();
   if (gate === "signed-out") return "wait";
   if (gate === "not-hosted") {
@@ -211,23 +152,46 @@ async function backfillOne(id: string): Promise<Outcome> {
     longestGapMs,
   });
   const { transcribeRecording } = await import("../replay/ingest");
-  const fresh = await transcribeRecording(useStore.getState().settings, audioPath, { fresh: true });
+  const fresh = await transcribeRecording(useStore.getState().settings, audioPath, { fresh: true, recordingId: id });
   const total = Math.max(totalMs, fresh.durationMs || 0);
   if (!hasSpokenSegment(fresh.segments) || coveredMs(fresh.segments, total) <= coveredMs(segments, total)) {
     log.info("backfill: batch transcript is no better, keeping the live one", { id });
+    await afterSpeakerCorrection(id);
+    await recordKeptLive(id, batchHealthFor(fresh.segments, total, false, { attempts: attempt }));
     return "done";
   }
   await afterSpeakerCorrection(id);
-  await replaceTranscript(id, fresh);
+  await replaceTranscript(id, fresh, attempt);
   return "done";
 }
 
+/** Record on the entry's transcript health that a batch run happened and the
+ *  live transcript was kept. Best-effort: only a diagnostic is lost. */
+async function recordKeptLive(id: string, batch: ReturnType<typeof batchHealthFor>): Promise<void> {
+  log.info(batchHealthLogLine(id, batch));
+  try {
+    const { rewriteEntry } = await import("../history/entryStore");
+    await rewriteEntry(id, (m) => {
+      const transcriptHealth = withBatchHealth(m.transcriptHealth, batch);
+      // An entry without a record (saved before it existed) is not rewritten.
+      return transcriptHealth ? { ...m, transcriptHealth } : null;
+    });
+  } catch (e) {
+    log.warn("backfill: recording transcript health failed", { id, error: String(e) });
+  }
+}
+
 /** Swap the batch transcript in, the way the re-transcribe button does. */
-async function replaceTranscript(id: string, fresh: import("../replay/types").ReplaySession): Promise<void> {
+async function replaceTranscript(
+  id: string,
+  fresh: import("../replay/types").ReplaySession,
+  attempt: number,
+): Promise<void> {
   const { retranscribedEntry } = await import("../replay/retranscribe");
   const { rewriteEntry, emitHistoryUpdated } = await import("../history/entryStore");
   const { pushToCloud } = await import("../history/cloudPush");
-  const saved = await rewriteEntry(id, (m) => retranscribedEntry(m, fresh));
+  const saved = await rewriteEntry(id, (m) => retranscribedEntry(m, fresh, { attempts: attempt }));
+  if (saved.transcriptHealth?.batch) log.info(batchHealthLogLine(id, saved.transcriptHealth.batch));
   log.info("backfill: transcript replaced", { id, segments: saved.segments.length, durationMs: saved.durationMs });
   await emitHistoryUpdated(id).catch(() => {});
   pushToCloud(id).catch((e) => log.warn("backfill: cloud push failed", { id, error: String(e) }));
@@ -241,7 +205,7 @@ async function replaceTranscript(id: string, fresh: import("../replay/types").Re
 async function tryBackfill(id: string): Promise<void> {
   let outcome: Outcome;
   try {
-    outcome = await backfillOne(id);
+    outcome = await backfillOne(id, (readQueue()[id]?.attempts ?? 0) + 1);
   } catch (e) {
     log.warn("backfill: failed", { id, error: String(e) });
     outcome = "retry";

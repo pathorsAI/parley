@@ -158,6 +158,11 @@ pub struct TranscribeConfig {
     /// nothing during a handshake and then the whole hold buffer in one burst
     /// (hundreds of level events in a second — a thrashing titlebar meter).
     pub level_events: bool,
+    /// The recording this session transcribes (a meeting's id, which is also
+    /// its history entry's id), for Parley Cloud to tie the session to it.
+    /// Only the hosted adapter sends it, and only a valid id (see
+    /// `parley::recording_header`); `None` outside meetings.
+    pub recording_id: Option<String>,
 }
 
 impl TranscribeConfig {
@@ -944,6 +949,7 @@ mod tests {
             leg: 3,
             time_offset_ms: 42,
             level_events: true,
+            recording_id: None,
         };
         assert_eq!(
             config.timeline(),

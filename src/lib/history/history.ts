@@ -52,6 +52,7 @@ import { loadHistoryEntry } from "./open";
 import { PendingSaves } from "../meeting/pendingSaves";
 import { contextWithNotes } from "./meetingNotes";
 import { closeRecordedDraft } from "../meeting/usedDrafts";
+import { liveHealthLogLine, liveTranscriptHealth, takeLiveHealth } from "../meeting/transcriptHealth";
 
 // Storage access, opening, external writes and the folder repair live in their
 // own modules; these keep their old import path.
@@ -531,7 +532,14 @@ export async function saveLiveToHistory(
     ...(analysis.segments.some((seg) => seg.source === "mix") && snap.micActivity.length > 0
       ? { micActivity: snap.micActivity.map(([a, b]): [number, number] => [a, b]) }
       : {}),
+    transcriptHealth: liveTranscriptHealth({
+      provider: s.settings.transcriptionProvider,
+      durationMs,
+      segments: analysis.segments,
+      collector: takeLiveHealth(snap.id),
+    }),
   };
+  log.info(liveHealthLogLine(entry.id, entry.transcriptHealth!));
   try {
     await persist(entry, audioTempPath, /* compress */ false);
   } catch (e) {
@@ -1341,9 +1349,17 @@ async function saveRecovered(
     folderId: snap.save.folderId,
     ...snap.analysis,
     recovered: true,
+    // Its transcript died with the page: all of it reads as one gap.
+    transcriptHealth: liveTranscriptHealth({
+      provider: useStore.getState().settings.transcriptionProvider,
+      durationMs: r.durationMs,
+      segments: snap.analysis.segments,
+      collector: takeLiveHealth(r.meetingId),
+    }),
   };
   await persist(entry, r.path, /* compress */ false);
   log.warn("history: recovered an unfinished meeting", { id: r.meetingId, durationMs: r.durationMs });
+  log.info(liveHealthLogLine(entry.id, entry.transcriptHealth!));
   // No transcript at all: the coverage check reads it as one whole-file gap.
   queueBackfill(entry.id);
   return true;

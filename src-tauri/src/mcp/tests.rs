@@ -163,6 +163,14 @@ fn write_fixtures(state: &McpContext) {
             "deliveryAssessment": { "pace": "ok" },
             "findings": [ { "id": "x1", "atMs": 61000, "title": "Price push", "detail": "They pushed on price", "severity": "warn" } ],
             "actionItems": [ { "text": "Send the price sheet" } ],
+            "transcriptHealth": {
+                "v": 1, "provider": "parley", "source": "batch",
+                "live": { "durationMs": 120000,
+                          "coverage": { "gapMs": 54000, "longestGapMs": 50000, "gaps": [[1000, 51000], [63000, 67000]] },
+                          "reconnects": { "me": 1, "them": 2 }, "dropReasons": { "send failed": 3 },
+                          "lag": { "samples": 2, "p50Ms": 900, "p95Ms": 2100, "maxMs": 2100 } },
+                "batch": { "at": 1756000300000u64, "replaced": true, "gapMs": 2000, "longestGapMs": 1500, "attempts": 1 }
+            },
             "segments": [
                 { "id": "s1", "source": "me", "speaker": 0, "text": "Hello there", "isFinal": true, "startMs": 0, "endMs": 1000 },
                 { "id": "s2", "source": "them", "speaker": 1, "text": "The price is too high", "isFinal": true, "startMs": 61000, "endMs": 63000 },

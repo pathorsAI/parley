@@ -141,6 +141,10 @@ export type TranscriptionLinkPayload =
        *  backend redials anyway, slowly, for as long as the meeting records
        *  (#728). Absent from older backends and for a plain drop. */
       reason?: TranscriptionRefusal | null;
+      /** Why the leg dropped, as a short normalized key ("send failed",
+       *  "connect timed out", "HTTP 429", …) for the recording's transcript
+       *  health. Absent from older backends. */
+      cause?: string | null;
     }
   /** A leg's handshake completed — including the meeting's very first one
    *  (leg 0), which the store ignores because nothing was reconnecting. */

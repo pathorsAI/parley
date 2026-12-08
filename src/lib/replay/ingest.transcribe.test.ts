@@ -106,10 +106,11 @@ describe("transcribeRecording payload", () => {
         diarization: true,
         batchUrl: null,
         fresh: false,
+        recordingId: null,
       }),
     ]);
     expect(Object.keys(fileCalls()[0] as object).sort()).toEqual(
-      ["apiKey", "batchUrl", "diarization", "fresh", "languageHints", "model", "path", "provider", "vocabulary"],
+      ["apiKey", "batchUrl", "diarization", "fresh", "languageHints", "model", "path", "provider", "recordingId", "vocabulary"],
     );
   });
 

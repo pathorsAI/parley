@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { useLiveStore, useStore } from "./store";
+import { useLiveStore, useStore, isMeetingActive, meetingElapsedMs } from "./store";
 import { normalizeTranscriptText } from "./textNormalize";
 import { log } from "./log";
 import { translate } from "../i18n/messages";
@@ -7,6 +7,7 @@ import type { Source } from "./types";
 import { isLocalFailureCode, showLocalFailureToast } from "./transcription/localAlerts";
 import { failureMessageKey } from "./transcription/errors";
 import { stopBackendMeeting } from "./meeting/controls";
+import { noteFinalSegment, noteReconnecting } from "./meeting/transcriptHealth";
 import {
   AUDIO_PROSODY_EVENT,
   MEETING_ERROR_EVENT,
@@ -43,11 +44,26 @@ export async function listenForTranscript(): Promise<UnlistenFn> {
           startMs: p.start_ms,
           endMs: p.end_ms,
         });
+        if (p.is_final) sampleFinalLag(p.id, p.end_ms);
       })
       .catch((error) => {
         log.warn("transcript: conversion failed", { segmentId: p.id, error: String(error) });
       });
   });
+}
+
+/**
+ * Sample a final segment's lag for the recording's transcript health — the
+ * recorded time elapsed when it reached the transcript (after normalization,
+ * so what the user sees) minus where in the audio it ends. Only while
+ * recording: a line finalizing during a pause or after stop has a frozen
+ * clock to compare with. The live tail never counts.
+ */
+function sampleFinalLag(segmentId: string, endMs: number): void {
+  if (segmentId.endsWith("-tail")) return;
+  const s = useLiveStore.getState();
+  if (s.meetingStatus !== "recording" || !s.liveMeetingId) return;
+  noteFinalSegment(s.liveMeetingId, s.settings.transcriptionProvider, segmentId, endMs, meetingElapsedMs(s));
 }
 
 /**
@@ -121,7 +137,16 @@ export async function listenForTranscriptionLink(): Promise<UnlistenFn> {
     const p = event.payload;
     const store = useLiveStore.getState();
     if (p.state === "reconnecting") {
-      log.info("meeting: transcription reconnecting", { source: p.source, attempt: p.attempt, reason: p.reason });
+      log.info("meeting: transcription reconnecting", {
+        source: p.source,
+        attempt: p.attempt,
+        reason: p.reason,
+        cause: p.cause,
+      });
+      if (isMeetingActive(store.meetingStatus) && store.liveMeetingId) {
+        const newEpisode = !store.transcriptionReconnectingSources.includes(p.source);
+        noteReconnecting(store.liveMeetingId, store.settings.transcriptionProvider, p.source, newEpisode, p.cause);
+      }
       store.reportTranscriptionLink(p.source, "reconnecting", p.reason ?? null);
       return;
     }

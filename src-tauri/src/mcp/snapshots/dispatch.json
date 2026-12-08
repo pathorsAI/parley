@@ -1544,7 +1544,49 @@
         "them-1": "Alice"
       },
       "title": "Pricing call",
-      "transcript": "[0:00] [You] Hello there\n[1:01] [Alice] The price is too high"
+      "transcript": "[0:00] [You] Hello there\n[1:01] [Alice] The price is too high",
+      "transcriptHealth": {
+        "batch": {
+          "at": 1756000300000,
+          "attempts": 1,
+          "gapMs": 2000,
+          "longestGapMs": 1500,
+          "replaced": true
+        },
+        "live": {
+          "coverage": {
+            "gapMs": 54000,
+            "gaps": [
+              [
+                1000,
+                51000
+              ],
+              [
+                63000,
+                67000
+              ]
+            ],
+            "longestGapMs": 50000
+          },
+          "dropReasons": {
+            "send failed": 3
+          },
+          "durationMs": 120000,
+          "lag": {
+            "maxMs": 2100,
+            "p50Ms": 900,
+            "p95Ms": 2100,
+            "samples": 2
+          },
+          "reconnects": {
+            "me": 1,
+            "them": 2
+          }
+        },
+        "provider": "parley",
+        "source": "batch",
+        "v": 1
+      }
     },
     "tool": "get_recording"
   },

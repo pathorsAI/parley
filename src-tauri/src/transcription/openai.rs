@@ -361,6 +361,7 @@ mod tests {
             leg: 0,
             time_offset_ms: 0,
             level_events: true,
+            recording_id: None,
         };
         assert_eq!(
             setup_frame(&config, "gpt-4o-transcribe"),

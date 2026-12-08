@@ -112,6 +112,9 @@ pub struct BatchRequest<'a> {
     pub language_hints: &'a [String],
     pub diarization: bool,
     pub vocabulary: &'a [String],
+    /// The history entry id of the recording being transcribed, when it is a
+    /// saved one (a re-transcription); only the hosted adapter sends it.
+    pub recording_id: Option<&'a str>,
     pub log: &'a dyn ResponseLog,
 }
 

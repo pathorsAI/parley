@@ -19,6 +19,7 @@ import { speakerKey } from "../speakers/labels";
 import type { ReplaySession } from "./types";
 import type { HistoryEntry } from "../history/types";
 import { transcribeRecording, type IngestOptions } from "./ingest";
+import { batchHealthFor, batchHealthLogLine, withBatchHealth } from "../meeting/transcriptHealth";
 
 /** Why the current replay can't be re-transcribed, or null when it can. */
 export type RetranscribeBlock = "not-desktop" | "no-session" | "read-only" | "no-audio" | "recording";
@@ -72,14 +73,26 @@ export function carriedSpeakerNames(
  * no longer exist. What the user set by hand — title, folder, meeting context and
  * negotiation setup, meeting kind — stays. Pure + exported for testing.
  */
-export function retranscribedEntry(meta: HistoryEntry, fresh: ReplaySession): HistoryEntry {
+export function retranscribedEntry(
+  meta: HistoryEntry,
+  fresh: ReplaySession,
+  batch: { at?: number; attempts?: number } = {},
+): HistoryEntry {
+  const durationMs = Math.max(meta.durationMs || 0, fresh.durationMs || 0);
+  // The live session's health stays as it was measured; the batch run that
+  // replaced its transcript is recorded beside it.
+  const transcriptHealth = withBatchHealth(
+    meta.transcriptHealth,
+    batchHealthFor(fresh.segments, durationMs, true, batch),
+  );
   return {
     ...meta,
+    ...(transcriptHealth ? { transcriptHealth } : {}),
     segments: fresh.segments,
     speakerNames: carriedSpeakerNames(meta.speakerNames ?? {}, meta.segments ?? [], fresh.segments),
     // The provider measured the file; a recovered recording may have been saved
     // with a duration that stopped short of it.
-    durationMs: Math.max(meta.durationMs || 0, fresh.durationMs || 0),
+    durationMs,
     speechRateHz: fresh.speechRateHz ?? meta.speechRateHz ?? null,
     findings: [],
     actionItems: [],
@@ -108,7 +121,7 @@ export async function retranscribeLoadedRecording(opts: Pick<IngestOptions, "onP
   const audioPath = state.replay!.audioPath;
 
   log.info("retranscribe: start", { id, provider: state.settings.transcriptionProvider });
-  const fresh = await transcribeRecording(state.settings, audioPath, { ...opts, fresh: true });
+  const fresh = await transcribeRecording(state.settings, audioPath, { ...opts, fresh: true, recordingId: id });
   if (!hasSpokenSegment(fresh.segments)) {
     log.warn("retranscribe: result has no speech; keeping the old transcript", {
       id,
@@ -124,6 +137,7 @@ export async function retranscribeLoadedRecording(opts: Pick<IngestOptions, "onP
   const { loadHistoryEntry } = await import("../history/open");
 
   const saved = await rewriteEntry(id, (meta) => retranscribedEntry(meta, fresh));
+  if (saved.transcriptHealth?.batch) log.info(batchHealthLogLine(id, saved.transcriptHealth.batch));
   log.info("retranscribe: saved", {
     id,
     segments: saved.segments.length,

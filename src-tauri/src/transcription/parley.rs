@@ -54,6 +54,38 @@ const KEEPALIVE_EVERY: Duration = Duration::from_secs(2);
 /// `<platform>/<version>`, e.g. `macos/0.34.5`.
 const CLIENT_HEADER: &str = "X-Parley-Client";
 
+/// The header that names the recording a request belongs to — the meeting's
+/// id on a live relay connect, the history entry's id on a batch upload (the
+/// same id: a meeting's entry is saved under its meeting id) — so the cloud
+/// can tie its `stt_session` rows and batch jobs to the recording. Optional
+/// on the wire: an older server ignores it.
+const RECORDING_HEADER: &str = "X-Parley-Recording";
+
+/// `id` when it is safe to send as [`RECORDING_HEADER`]: 1–64 ASCII letters,
+/// digits or dashes (`^[A-Za-z0-9-]{1,64}$`). Anything else is not sent.
+pub(crate) fn recording_header(id: Option<&str>) -> Option<(&'static str, String)> {
+    let id = id?;
+    let valid = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    valid.then(|| (RECORDING_HEADER, id.to_string()))
+}
+
+/// `url` with `recording=<id>` appended when `id` passes [`recording_header`]
+/// — the query twin of the header, as `?client=` is of `X-Parley-Client`,
+/// for a handshake whose headers a proxy may drop. Left alone otherwise, or
+/// when the URL already names one.
+fn with_recording(url: &str, id: Option<&str>) -> String {
+    let Some((_, id)) = recording_header(id) else {
+        return url.to_string();
+    };
+    if url.contains("?recording=") || url.contains("&recording=") {
+        return url.to_string();
+    }
+    let sep = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{sep}recording={id}")
+}
+
 /// This build's `X-Parley-Client` value. `std::env::consts::OS` is exactly
 /// the contract's platform names (`macos`, `windows`, `linux`), and the crate
 /// version is the app version (the release script bumps both together).
@@ -687,9 +719,12 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
         .ok_or_else(|| "hosted transcription requires the cloud batch URL".to_string())?;
     let (client, token) = (req.client, req.credential);
     let build = client_id();
-    let upload_url = with_client(
-        &cloud_upload_url(base, req.language_hints, req.diarization, req.vocabulary),
-        &build,
+    let upload_url = with_recording(
+        &with_client(
+            &cloud_upload_url(base, req.language_hints, req.diarization, req.vocabulary),
+            &build,
+        ),
+        req.recording_id,
     );
 
     // 1. Upload the raw (already compressed) bytes; the response is the job id.
@@ -698,18 +733,24 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
     // short backoff before giving up to History. HTTP status responses return
     // immediately so callers and tests see the exact server error.
     log::info!(
-        "replay: uploading to parley cloud bytes={} diarization={} terms={}",
+        "replay: uploading to parley cloud bytes={} diarization={} terms={} recording={}",
         req.audio.len(),
         req.diarization,
-        req.vocabulary.len()
+        req.vocabulary.len(),
+        req.recording_id.is_some()
     );
     const UPLOAD_BACKOFFS_MS: [u64; 2] = [1500, 3000];
     let mut attempt = 0usize;
+    let recording = recording_header(req.recording_id);
     let create_resp = loop {
-        match client
+        let mut post = client
             .post(&upload_url)
             .bearer_auth(token)
-            .header(CLIENT_HEADER, &build)
+            .header(CLIENT_HEADER, &build);
+        if let Some((name, value)) = &recording {
+            post = post.header(*name, value);
+        }
+        match post
             .header("Content-Type", "application/octet-stream")
             .body(req.audio.clone())
             .send()
@@ -888,14 +929,16 @@ pub async fn run_session(
         .ok_or_else(|| anyhow!("hosted transcription requires the cloud endpoint"))?;
     let connecting = std::time::Instant::now();
     let build = client_id();
-    let ws = connect_with_headers(
+    let mut headers = vec![
+        ("Authorization", format!("Bearer {}", config.api_key)),
+        (CLIENT_HEADER, build.clone()),
+    ];
+    headers.extend(recording_header(config.recording_id.as_deref()));
+    let url = with_recording(
         &with_client(&stream_url(endpoint), &build),
-        &[
-            ("Authorization", format!("Bearer {}", config.api_key)),
-            (CLIENT_HEADER, build.clone()),
-        ],
-    )
-    .await?;
+        config.recording_id.as_deref(),
+    );
+    let ws = connect_with_headers(&url, &headers).await?;
     let (mut write, mut read) = ws.split();
 
     write
@@ -967,6 +1010,7 @@ mod tests {
             leg: 0,
             time_offset_ms: 0,
             level_events: true,
+            recording_id: None,
         }
     }
 
@@ -1041,6 +1085,44 @@ mod tests {
         let after_end =
             tokio::time::timeout(Duration::from_millis(650), stalled(l, ended)).await;
         assert!(after_end.is_err(), "no stall is reported once `end` went out");
+    }
+
+    #[test]
+    fn only_a_well_formed_recording_id_is_sent() {
+        assert_eq!(
+            recording_header(Some("8d1c0b7e-5a4f-4e2b-9c3d-7f6e5d4c3b2a")),
+            Some((
+                "X-Parley-Recording",
+                "8d1c0b7e-5a4f-4e2b-9c3d-7f6e5d4c3b2a".to_string()
+            ))
+        );
+        assert_eq!(
+            recording_header(Some(&"a".repeat(64))).map(|h| h.1.len()),
+            Some(64)
+        );
+        assert_eq!(recording_header(Some(&"a".repeat(65))), None);
+        assert_eq!(recording_header(Some("")), None);
+        assert_eq!(recording_header(Some("id with space")), None);
+        assert_eq!(recording_header(Some("id\r\nX-Evil: 1")), None);
+        assert_eq!(recording_header(None), None);
+    }
+
+    #[test]
+    fn the_recording_id_rides_the_query_too_when_valid() {
+        assert_eq!(
+            with_recording("wss://c/stt/v2/stream?client=macos%2F1", Some("abc-1")),
+            "wss://c/stt/v2/stream?client=macos%2F1&recording=abc-1"
+        );
+        assert_eq!(
+            with_recording("https://c/stt/batch", Some("abc-1")),
+            "https://c/stt/batch?recording=abc-1"
+        );
+        assert_eq!(
+            with_recording("https://c/x?recording=z", Some("abc-1")),
+            "https://c/x?recording=z"
+        );
+        assert_eq!(with_recording("https://c/x", Some("a b")), "https://c/x");
+        assert_eq!(with_recording("https://c/x", None), "https://c/x");
     }
 
     #[test]
