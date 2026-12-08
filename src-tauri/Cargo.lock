@@ -3440,7 +3440,7 @@ dependencies = [
 
 [[package]]
 name = "parley"
-version = "0.37.13"
+version = "0.37.14"
 dependencies = [
  "anyhow",
  "audiopus",
