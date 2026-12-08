@@ -273,6 +273,23 @@
         }
       }
     },
+    "This recording is longer than 2.5 hours and can't be transcribed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recording is longer than 2.5 hours and can't be transcribed."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "錄音超過 2.5 小時，無法轉錄。"
+          }
+        }
+      }
+    },
     "This recording is longer than 2.5 hours and can't be uploaded. Trim it or split it into shorter parts, then try again.": {
       "extractionState": "manual",
       "localizations": {

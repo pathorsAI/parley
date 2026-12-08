@@ -658,7 +658,8 @@ struct RecordingDetailView: View {
     /// install. Asking again is exactly the right thing to be able to do.
     private var canReTranscribe: Bool {
         guard meta != nil, retriesRemaining > 0 else { return false }
-        return backfill != .running
+        // Refused as too long: the same audio is refused on every try.
+        return backfill != .running && backfill != .refusedTooLong
     }
 
     /// Why the item above is disabled, when it is. nil when it is not: a menu
@@ -666,6 +667,9 @@ struct RecordingDetailView: View {
     private var reTranscribeNote: String? {
         if backfill == .running {
             return String(localized: "Already re-transcribing this recording.")
+        }
+        if backfill == .refusedTooLong {
+            return BatchTranscriptionError.tooLongToTranscribeMessage
         }
         if retriesRemaining <= 0 {
             return String(
@@ -740,6 +744,12 @@ struct RecordingDetailView: View {
         backfill = .running
         let result = await app.syncPendingBackfills(manual: true)
         refreshReTranscribeState()
+        if backfill == .refusedTooLong {
+            // Refused as too long: the status panel says so, in place of the
+            // upload wording the error itself carries. Not a landing.
+            awaitingReTranscribe = false
+            return
+        }
         if backfill == .none {
             // Gone from the queue is the one unambiguous "it worked": the new
             // transcript is on the server, and `load()` is what puts it on the
@@ -1777,6 +1787,16 @@ struct RecordingDetailView: View {
                 .foregroundStyle(Color(.secondaryLabel))
                 .fixedSize(horizontal: false, vertical: true)
             }
+        case .refusedTooLong:
+            // Hosted transcription refused this recording as too long — on
+            // this screen or in a background pass. Final, so no button.
+            statusPanel {
+                Text(verbatim: BatchTranscriptionError.tooLongToTranscribeMessage)
+                    .font(.parley.footnote)
+                    .foregroundStyle(Theme.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
         case .none:
             // Nothing is queued, so there is nothing to report but a refusal —
             // a download that failed, or a budget that is spent — and that has

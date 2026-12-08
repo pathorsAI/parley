@@ -198,6 +198,39 @@ public enum BatchTranscriptionError: Error, Equatable, LocalizedError {
                 "This recording is longer than 2.5 hours and can't be uploaded. Trim it or split it into shorter parts, then try again.",
             bundle: .module)
     }
+
+    /// What a saved recording says once hosted transcription has refused to
+    /// re-transcribe it as too long — its own transcript stays as it is.
+    public static var tooLongToTranscribeMessage: String {
+        String(
+            localized: "This recording is longer than 2.5 hours and can't be transcribed.",
+            bundle: .module)
+    }
+
+    /// Whether `error` is hosted transcription refusing a recording as longer
+    /// than it takes: this client's own check (`.tooLong`) or the cloud's 413
+    /// `audio_too_long`. The plain 413 byte cap is not this.
+    public static func isTooLongRefusal(_ error: Error) -> Bool {
+        if let batch = error as? BatchTranscriptionError, batch == .tooLong { return true }
+        return (error as? CloudError)?.isAudioTooLong == true
+    }
+}
+
+/// The saved recordings hosted transcription has refused for good as too long,
+/// so a recording's screen can say why it was never re-transcribed: the queue
+/// forgets the request the moment it is refused. Persisted by the app beside
+/// its re-transcription ledger.
+public struct TranscriptionRefusals: Codable, Equatable, Sendable {
+    public private(set) var tooLong: Set<String> = []
+
+    public init() {}
+
+    public func isRefusedTooLong(_ id: String) -> Bool { tooLong.contains(id) }
+
+    public mutating func markTooLong(_ id: String) { tooLong.insert(id) }
+
+    /// The recording got a transcript after all, or is gone.
+    public mutating func forget(_ id: String) { tooLong.remove(id) }
 }
 
 extension CloudError {

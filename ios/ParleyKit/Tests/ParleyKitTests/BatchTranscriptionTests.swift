@@ -442,6 +442,39 @@ final class BatchTranscriptionTests: XCTestCase {
             CloudError(status: 413, message: "").batchTranscriptionMessage)
     }
 
+    func testOnlyTheLengthRefusalsCountAsTooLong() {
+        XCTAssertTrue(BatchTranscriptionError.isTooLongRefusal(BatchTranscriptionError.tooLong))
+        XCTAssertTrue(
+            BatchTranscriptionError.isTooLongRefusal(
+                CloudError(status: 413, message: #"{"error":"audio_too_long","maxSeconds":9000}"#)))
+        XCTAssertFalse(
+            BatchTranscriptionError.isTooLongRefusal(
+                CloudError(status: 413, message: #"{"error":"too_large"}"#)))
+        XCTAssertFalse(BatchTranscriptionError.isTooLongRefusal(BatchTranscriptionError.timedOut))
+        XCTAssertFalse(BatchTranscriptionError.isTooLongRefusal(URLError(.notConnectedToInternet)))
+    }
+
+    func testARefusedRecordingSaysItCannotBeTranscribedNotUploaded() {
+        let message = BatchTranscriptionError.tooLongToTranscribeMessage
+        XCTAssertEqual(message, "This recording is longer than 2.5 hours and can't be transcribed.")
+        XCTAssertNotEqual(message, BatchTranscriptionError.tooLongMessage)
+    }
+
+    func testTranscriptionRefusalsRoundTripAndForget() throws {
+        var refusals = TranscriptionRefusals()
+        refusals.markTooLong("rec-1")
+        refusals.markTooLong("rec-1")
+        XCTAssertTrue(refusals.isRefusedTooLong("rec-1"))
+        XCTAssertFalse(refusals.isRefusedTooLong("rec-2"))
+
+        let decoded = try JSONDecoder().decode(
+            TranscriptionRefusals.self, from: JSONEncoder().encode(refusals))
+        XCTAssertEqual(decoded, refusals)
+
+        refusals.forget("rec-1")
+        XCTAssertEqual(refusals, TranscriptionRefusals())
+    }
+
     func testStartingAJobSendsTheAudioLengthHeaderWhenKnown() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [BatchStubProtocol.self]
