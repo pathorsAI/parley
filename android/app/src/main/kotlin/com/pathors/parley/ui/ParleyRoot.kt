@@ -38,12 +38,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.pathors.parley.AppContainer
 import com.pathors.parley.R
+import com.pathors.parley.kit.ImportDecision
 import com.pathors.parley.meeting.EndedMeetings
 import com.pathors.parley.meeting.MeetingChoices
 import com.pathors.parley.meeting.MeetingDraft
 import com.pathors.parley.meeting.MeetingService
 import com.pathors.parley.meeting.MeetingState
-import com.pathors.parley.meeting.importSplitFor
+import com.pathors.parley.meeting.importDecisionFor
 import com.pathors.parley.quickrecord.QuickRecord
 import com.pathors.parley.quickrecord.QuickRecordInbox
 import com.pathors.parley.screenshot.DemoMode
@@ -276,6 +277,7 @@ private fun ParleyNavHost(container: AppContainer) {
     }
 
     var pendingSplit by remember { mutableStateOf<PendingSplitImport?>(null) }
+    var refusedTooLong by remember { mutableStateOf(false) }
 
     // The Storage Access Framework: no storage permission, any provider (Files,
     // Drive, a recorder app), and the grant lives as long as we need the Uri.
@@ -291,15 +293,18 @@ private fun ParleyNavHost(container: AppContainer) {
             }
             val title = displayNameOf(context, uri)
             // Read the length off the container before anything is decoded: a
-            // file past one hosted session is only imported in parts once the
+            // file past what hosted transcription accepts is refused here, and
+            // one past a hosted session is only imported in parts once the
             // user has agreed to it.
             scope.launch {
-                val plan = importSplitFor(context, uri)
-                if (plan == null) {
-                    container.startImport(uri, title)
-                    navController.navigate(Route.IMPORT)
-                } else {
-                    pendingSplit = PendingSplitImport(uri, title, plan)
+                when (val decision = importDecisionFor(context, uri)) {
+                    ImportDecision.Whole -> {
+                        container.startImport(uri, title)
+                        navController.navigate(Route.IMPORT)
+                    }
+                    is ImportDecision.Split ->
+                        pendingSplit = PendingSplitImport(uri, title, decision.plan)
+                    ImportDecision.TooLong -> refusedTooLong = true
                 }
             }
         }
@@ -315,6 +320,10 @@ private fun ParleyNavHost(container: AppContainer) {
             },
             onDismiss = { pendingSplit = null },
         )
+    }
+
+    if (refusedTooLong) {
+        ImportTooLongDialog(onDismiss = { refusedTooLong = false })
     }
 
     NavHost(navController = navController, startDestination = Route.HOME) {

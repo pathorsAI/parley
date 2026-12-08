@@ -88,4 +88,21 @@ class ImportSplitTest {
             ImportSplit.partTitle("Board meeting", 1, 2, PartTitleStyle.ASCII),
         )
     }
+
+    @Test
+    fun `a file past two and a half hours is refused instead of split`() {
+        assertEquals(ImportDecision.TooLong, ImportSplit.decide(9_000_001L))
+        assertEquals(ImportDecision.TooLong, ImportSplit.decide(13 * hour))
+    }
+
+    @Test
+    fun `exactly two and a half hours imports whole`() {
+        assertEquals(ImportDecision.Whole, ImportSplit.decide(9_000_000L))
+        assertEquals(ImportDecision.Whole, ImportSplit.decide(hour))
+    }
+
+    @Test
+    fun `an unknown length imports whole`() {
+        assertEquals(ImportDecision.Whole, ImportSplit.decide(-1))
+    }
 }

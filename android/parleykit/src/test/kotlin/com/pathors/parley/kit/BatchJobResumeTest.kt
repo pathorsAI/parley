@@ -205,6 +205,7 @@ private class ScriptedService(
         diarization: Boolean,
         languageHints: List<String>,
         terms: List<String>,
+        audioDurationMs: Long?,
     ): String {
         uploads++
         return "job-$uploads"

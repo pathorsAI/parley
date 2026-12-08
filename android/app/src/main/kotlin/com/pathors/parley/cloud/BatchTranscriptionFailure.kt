@@ -35,6 +35,12 @@ enum class BatchTranscriptionFailure {
     /** 413 — the file is past what hosted transcription will take. */
     TOO_LARGE,
 
+    /**
+     * The audio is longer than hosted transcription accepts (2.5 h): refused
+     * here before uploading, or by the cloud's 413 `audio_too_long`.
+     */
+    TOO_LONG,
+
     /** 502 — the cloud is up but its transcription backend is not. */
     UPSTREAM_UNREACHABLE,
 
@@ -81,6 +87,7 @@ data class BatchTranscriptionProblem(
         BatchTranscriptionFailure.QUOTA_EXHAUSTED -> R.string.batch_error_quota
         BatchTranscriptionFailure.TOO_MANY_IN_FLIGHT -> R.string.batch_error_too_many
         BatchTranscriptionFailure.TOO_LARGE -> R.string.batch_error_too_large
+        BatchTranscriptionFailure.TOO_LONG -> R.string.batch_error_too_long
         BatchTranscriptionFailure.UPSTREAM_UNREACHABLE -> R.string.batch_error_upstream
         BatchTranscriptionFailure.OFFLINE -> R.string.batch_error_offline
         BatchTranscriptionFailure.JOB_FAILED -> R.string.batch_error_job_failed
@@ -116,11 +123,19 @@ fun Throwable.asBatchTranscriptionProblem(): BatchTranscriptionProblem = when (t
     is BatchTranscriptionException.TimedOut ->
         BatchTranscriptionProblem(BatchTranscriptionFailure.TIMED_OUT)
 
+    is BatchTranscriptionException.TooLong ->
+        BatchTranscriptionProblem(BatchTranscriptionFailure.TOO_LONG)
+
     is CloudException -> when (status) {
         401 -> BatchTranscriptionProblem(BatchTranscriptionFailure.SIGNED_OUT, status)
         402 -> BatchTranscriptionProblem(BatchTranscriptionFailure.QUOTA_EXHAUSTED, status)
         429 -> BatchTranscriptionProblem(BatchTranscriptionFailure.TOO_MANY_IN_FLIGHT, status)
-        413 -> BatchTranscriptionProblem(BatchTranscriptionFailure.TOO_LARGE, status)
+        // 413 is two refusals: `audio_too_long` (past 2.5 h) and the byte cap.
+        413 -> if (isAudioTooLong) {
+            BatchTranscriptionProblem(BatchTranscriptionFailure.TOO_LONG, status)
+        } else {
+            BatchTranscriptionProblem(BatchTranscriptionFailure.TOO_LARGE, status)
+        }
         502 -> BatchTranscriptionProblem(BatchTranscriptionFailure.UPSTREAM_UNREACHABLE, status)
         // Status 0 is this client's marker for "never reached HTTP".
         0 -> BatchTranscriptionProblem(BatchTranscriptionFailure.OFFLINE)

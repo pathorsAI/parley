@@ -50,6 +50,40 @@ class CloudClientBatchTest {
         assertEquals("Bearer session-token", request.getHeader("Authorization"))
         assertEquals("application/octet-stream", request.getHeader("Content-Type"))
         assertEquals(64L, request.bodySize)
+        // No length was given, so none is claimed.
+        assertNull(request.getHeader("X-Parley-Audio-Duration-Ms"))
+    }
+
+    @Test
+    fun `a known audio length travels as a header`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"job-9"}"""))
+        val audio = temporary.newFile("long.ogg").apply { writeBytes(ByteArray(8)) }
+
+        client().startBatchJob(
+            audio,
+            diarization = true,
+            languageHints = emptyList(),
+            audioDurationMs = 9_000_000L,
+        )
+
+        assertEquals("9000000", server.takeRequest().getHeader("X-Parley-Audio-Duration-Ms"))
+    }
+
+    @Test
+    fun `a 413 audio_too_long reads as too long, not too large`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(413)
+                .setBody("""{"error":"audio_too_long","maxSeconds":9000}"""),
+        )
+        val audio = temporary.newFile("long.ogg").apply { writeBytes(ByteArray(8)) }
+
+        val thrown = runCatching {
+            client().startBatchJob(audio, diarization = true, languageHints = emptyList())
+        }.exceptionOrNull()
+
+        assertTrue("$thrown", thrown is CloudException)
+        assertTrue((thrown as CloudException).isAudioTooLong)
+        assertEquals(BatchTranscriptionFailure.TOO_LONG, thrown.asBatchTranscriptionProblem().failure)
     }
 
     @Test

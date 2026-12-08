@@ -128,6 +128,13 @@ class CloudException(
     val isInvalidParts: Boolean get() = status == 400 && code == INVALID_PARTS
 
     /**
+     * A batch upload longer than hosted transcription accepts (413
+     * `audio_too_long`; see `HostedUploadLimit`). The plain 413 `too_large` is
+     * the byte cap, a different refusal.
+     */
+    val isAudioTooLong: Boolean get() = status == 413 && code == AUDIO_TOO_LONG
+
+    /**
      * [CloudClient.deleteAccount] was refused because the account still owns at
      * least one shared organization.
      *
@@ -159,6 +166,9 @@ class CloudException(
 
         /** The worker's `{ error }` value behind [isInvalidParts]. */
         const val INVALID_PARTS = "invalid_parts"
+
+        /** The worker's `{ error }` value behind [isAudioTooLong]. */
+        const val AUDIO_TOO_LONG = "audio_too_long"
     }
 }
 
@@ -761,13 +771,16 @@ class CloudClient(
      * `diarization`, `languages` (comma-separated) and `terms` (repeated).
      *
      * `languages` is omitted entirely when empty so the cloud auto-detects,
-     * rather than being handed an empty list to interpret.
+     * rather than being handed an empty list to interpret. The audio's length,
+     * when known, travels as `X-Parley-Audio-Duration-Ms` (whole ms); past the
+     * cloud's limit the answer is 413 `audio_too_long` ([CloudException.isAudioTooLong]).
      */
     override suspend fun startBatchJob(
         audio: File,
         diarization: Boolean,
         languageHints: List<String>,
         terms: List<String>,
+        audioDurationMs: Long?,
     ): String {
         val url = url("stt", "batch").newBuilder()
             .addQueryParameter("diarization", if (diarization) "1" else "0")
@@ -783,6 +796,7 @@ class CloudClient(
             }
             .build()
         val request = Request.Builder().url(url).post(audio.asRequestBody(OCTET_STREAM))
+            .apply { audioDurationMs?.let { header(AUDIO_DURATION_HEADER, it.toString()) } }
         val text = execute(request, client = batchUploadHttp) { response -> bodyText(response) }
         return CloudJson.decodeFromString(BatchJobCreated.serializer(), text).id
     }
@@ -1071,6 +1085,9 @@ class CloudClient(
         private const val STUDY_READ_TIMEOUT_SECONDS = 260L
 
         private const val RETRY_AFTER = "Retry-After"
+
+        /** A batch upload's audio length in whole milliseconds; see [startBatchJob]. */
+        private const val AUDIO_DURATION_HEADER = "X-Parley-Audio-Duration-Ms"
 
         /** See [liveSuggest]. */
         private const val LIVE_SUGGEST_TIMEOUT_SECONDS = 6L

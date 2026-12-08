@@ -180,13 +180,17 @@ interface BatchTranscriptionService {
 
     /**
      * Create a job. [languageHints] travel as `languages`, [terms] as hint
-     * terms the recognizer should favor (names, jargon).
+     * terms the recognizer should favor (names, jargon), and [audioDurationMs]
+     * — the audio's length, when known — as `X-Parley-Audio-Duration-Ms`, so
+     * the cloud can refuse a recording past [HostedUploadLimit] before
+     * transcribing it.
      */
     suspend fun startBatchJob(
         audio: File,
         diarization: Boolean,
         languageHints: List<String>,
         terms: List<String> = emptyList(),
+        audioDurationMs: Long? = null,
     ): String
 
     suspend fun batchJobStatus(id: String): BatchJobStatus
@@ -206,6 +210,25 @@ interface BatchTranscriptionService {
      * that answers this is forgotten and the audio uploaded fresh.
      */
     fun isJobNotFound(error: Throwable): Boolean = false
+}
+
+// ── limits ───────────────────────────────────────────────────────────────────
+
+/**
+ * The longest recording hosted transcription accepts as one upload: 2.5 h.
+ * Mirrors the server's `MAX_UPLOAD_AUDIO_SECONDS` — past it `POST /stt/batch`
+ * answers 413 `audio_too_long` — and the desktop's `HOSTED_MAX_UPLOAD_SECONDS`.
+ * An import past it is refused when the file is picked ([ImportSplit.decide]);
+ * a batch upload past it is refused before a byte is sent
+ * ([BatchTranscriber.transcribe]). Exactly the limit is allowed.
+ */
+object HostedUploadLimit {
+    const val MAX_UPLOAD_SECONDS: Long = 9_000
+
+    const val MAX_UPLOAD_MS: Long = MAX_UPLOAD_SECONDS * 1000
+
+    /** Whether [durationMs] is past the limit. Unknown (null or negative) is not. */
+    fun exceeds(durationMs: Long?): Boolean = durationMs != null && durationMs > MAX_UPLOAD_MS
 }
 
 // ── errors ───────────────────────────────────────────────────────────────────
@@ -228,6 +251,13 @@ sealed class BatchTranscriptionException(message: String) : Exception(message) {
     /** The poll cap was exhausted with the job still unsettled. */
     class TimedOut(val polls: Int) :
         BatchTranscriptionException("batch transcription did not settle after $polls polls")
+
+    /**
+     * The audio is longer than [HostedUploadLimit] allows, so it was never
+     * uploaded. Final: the same audio is too long on every later try.
+     */
+    class TooLong(val durationMs: Long) :
+        BatchTranscriptionException("audio of $durationMs ms is past the hosted upload limit")
 
     companion object {
         /** What a job that errored without saying why is recorded as. */
@@ -334,19 +364,35 @@ class BatchTranscriber(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
 
-    /** Upload (or resume) → poll → fetch → group → best-effort delete. */
+    /**
+     * Upload (or resume) → poll → fetch → group → best-effort delete.
+     *
+     * [audioDurationMs] is the audio's length when the caller knows it: past
+     * [HostedUploadLimit] the call throws [BatchTranscriptionException.TooLong]
+     * before touching the network, otherwise it travels with the upload.
+     */
     suspend fun transcribe(
         audio: File,
         diarization: Boolean = true,
         languageHints: List<String> = emptyList(),
         terms: List<String> = emptyList(),
         resumeKey: String? = null,
+        audioDurationMs: Long? = null,
     ): BatchTranscriptionResult {
+        if (audioDurationMs != null && HostedUploadLimit.exceeds(audioDurationMs)) {
+            throw BatchTranscriptionException.TooLong(audioDurationMs)
+        }
         if (resumeKey != null) {
             resume(resumeKey, audio)?.let { return it }
         }
         val audioBytes = withContext(Dispatchers.IO) { audio.length() }
-        val jobId = service.startBatchJob(audio, diarization, languageHints, terms)
+        val jobId = service.startBatchJob(
+            audio,
+            diarization,
+            languageHints,
+            terms,
+            audioDurationMs?.takeIf { it >= 0 },
+        )
         if (resumeKey != null) {
             withContext(Dispatchers.IO) {
                 jobs.write(resumeKey, PersistedBatchJob(jobId, audioBytes, now()))

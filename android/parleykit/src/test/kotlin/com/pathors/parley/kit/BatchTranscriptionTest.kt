@@ -282,6 +282,32 @@ class BatchTranscriptionTest {
     }
 
     @Test
+    fun `audio past two and a half hours is refused before anything is uploaded`() = runBlocking {
+        val fake = FakeBatchService(statuses = listOf(BatchJobStatus(status = "completed")))
+        val transcriber = BatchTranscriber(fake, pollIntervalMs = 1, maxPolls = 10)
+
+        val refused = runCatching {
+            transcriber.transcribe(audio(2), audioDurationMs = HostedUploadLimit.MAX_UPLOAD_MS + 1)
+        }.exceptionOrNull()
+
+        assertTrue(refused is BatchTranscriptionException.TooLong)
+        assertTrue("nothing was uploaded", fake.starts.isEmpty())
+        assertEquals(0, fake.pollCount)
+    }
+
+    @Test
+    fun `exactly two and a half hours is allowed and its length travels with the upload`() = runBlocking {
+        assertEquals(9_000L, HostedUploadLimit.MAX_UPLOAD_SECONDS)
+        val fake = FakeBatchService(statuses = listOf(BatchJobStatus(status = "completed")))
+        val transcriber = BatchTranscriber(fake, pollIntervalMs = 1, maxPolls = 10)
+
+        transcriber.transcribe(audio(2), audioDurationMs = 9_000_000L)
+        transcriber.transcribe(audio(2))
+
+        assertEquals(listOf(9_000_000L, null), fake.starts.map { it.audioDurationMs })
+    }
+
+    @Test
     fun `an unknown status keeps polling`() = runBlocking {
         // The cloud may grow a state we have never heard of; that has to read as
         // "still working", not as a failure.
@@ -456,6 +482,7 @@ private class FakeBatchService(
         val byteCount: Long,
         val diarization: Boolean,
         val languageHints: List<String>,
+        val audioDurationMs: Long? = null,
     )
 
     val starts = mutableListOf<StartRecord>()
@@ -476,8 +503,9 @@ private class FakeBatchService(
         diarization: Boolean,
         languageHints: List<String>,
         terms: List<String>,
+        audioDurationMs: Long?,
     ): String {
-        starts += StartRecord(audio.length(), diarization, languageHints)
+        starts += StartRecord(audio.length(), diarization, languageHints, audioDurationMs)
         return jobId
     }
 

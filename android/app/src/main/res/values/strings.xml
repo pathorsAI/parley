@@ -272,6 +272,7 @@
     <string name="batch_error_quota">Your monthly hosted transcription quota is used up — upgrade your plan or wait for it to reset.</string>
     <string name="batch_error_too_many">Too many transcriptions running at once — wait for a meeting or an earlier upload to finish, then try again.</string>
     <string name="batch_error_too_large">This recording is too large for hosted transcription — split it into shorter files and upload them separately.</string>
+    <string name="batch_error_too_long">This recording is longer than 2.5 hours and can\'t be uploaded. Trim it or split it into shorter parts, then try again.</string>
     <string name="batch_error_upstream">Parley Cloud couldn\'t reach the transcription service — try again in a few minutes.</string>
     <string name="batch_error_offline">Can\'t reach the cloud right now. The re-transcription runs by itself once the network is back.</string>
     <string name="batch_error_job_failed">Transcription failed: %1$s</string>

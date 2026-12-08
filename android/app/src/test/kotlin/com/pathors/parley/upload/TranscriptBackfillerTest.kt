@@ -12,6 +12,7 @@ import com.pathors.parley.kit.BatchTranscriber
 import com.pathors.parley.kit.PersistedBatchJob
 import com.pathors.parley.kit.FileBatchJobStore
 import com.pathors.parley.kit.BatchTranscriptResponse
+import com.pathors.parley.kit.BatchTranscriptionException
 import com.pathors.parley.kit.BatchTranscriptionService
 import com.pathors.parley.playback.LocalAudioStore
 import java.io.File
@@ -611,8 +612,14 @@ class TranscriptBackfillerTest {
     }
 
     @Test
-    fun `only a 413 counts as a final refusal`() {
+    fun `only a 413 or audio known to be too long counts as a final refusal`() {
         assertTrue(TranscriptBackfiller.isFinalRefusal(CloudException(413, "too large")))
+        assertTrue(
+            TranscriptBackfiller.isFinalRefusal(
+                CloudException(413, "too long", code = CloudException.AUDIO_TOO_LONG),
+            ),
+        )
+        assertTrue(TranscriptBackfiller.isFinalRefusal(BatchTranscriptionException.TooLong(9_000_001)))
         for (status in listOf(0, 400, 401, 402, 404, 429, 500, 502)) {
             assertFalse("$status", TranscriptBackfiller.isFinalRefusal(CloudException(status, "x")))
         }
@@ -760,6 +767,7 @@ class TranscriptBackfillerTest {
                 diarization: Boolean,
                 languageHints: List<String>,
                 terms: List<String>,
+                audioDurationMs: Long?,
             ): String {
                 if (!enqueued) {
                     enqueued = true
@@ -807,6 +815,7 @@ private class FakeBatch(
         diarization: Boolean,
         languageHints: List<String>,
         terms: List<String>,
+        audioDurationMs: Long?,
     ): String {
         if (failStart) throw IOException("no route to host")
         if (audio.nameWithoutExtension in refuseAsTooLarge) {
@@ -837,6 +846,7 @@ private class RunningProbe : BatchTranscriptionService {
         diarization: Boolean,
         languageHints: List<String>,
         terms: List<String>,
+        audioDurationMs: Long?,
     ): String {
         seen = backfiller.status("rec-renamed")
         throw IOException("stop here")

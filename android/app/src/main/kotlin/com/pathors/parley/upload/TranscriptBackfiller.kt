@@ -10,6 +10,7 @@ import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.cloud.toDtos
 import com.pathors.parley.kit.BatchJobStore
 import com.pathors.parley.kit.BatchTranscriber
+import com.pathors.parley.kit.BatchTranscriptionException
 import com.pathors.parley.kit.FileBatchJobStore
 import com.pathors.parley.kit.ManualRetryBudget
 import com.pathors.parley.kit.TranscriptCoverage
@@ -406,6 +407,9 @@ class TranscriptBackfiller(
             languageHints = emptyList(),
             terms = recognitionTerms(),
             resumeKey = id,
+            // Past the hosted length limit this throws before uploading, and
+            // [isFinalRefusal] retires the request.
+            audioDurationMs = request.pending.durationMs.toLong().takeIf { it > 0 },
         )
 
         // The transcription has completed and been billed, so a hand-triggered
@@ -514,13 +518,16 @@ class TranscriptBackfiller(
          * that retrying it can never succeed and it must not stay at the head
          * of the oldest-first queue.
          *
-         * Only 413 today: the request body is past the batch route's limit, and
-         * the same bytes will be past it on every later pass. Every other
-         * failure stops the pass and keeps the request, because a network, a
-         * quota or a session coming back is what clears it.
+         * A 413 (the request body past the batch route's byte limit, or the
+         * audio past its 2.5 h length limit), or a recording this client
+         * already knows is too long to send: the same audio will be refused on
+         * every later pass. Every other failure stops the pass and keeps the
+         * request, because a network, a quota or a session coming back is what
+         * clears it.
          */
         fun isFinalRefusal(failure: Throwable): Boolean =
-            (failure as? CloudException)?.status == 413
+            failure is BatchTranscriptionException.TooLong ||
+                (failure as? CloudException)?.status == 413
         private const val DEFAULT_MAX_PASSES = 3
 
         /** Where the batch jobs a run has uploaded are remembered — see [BatchTranscriber]. */

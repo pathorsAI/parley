@@ -267,6 +267,7 @@
     <string name="batch_error_quota">這個月的雲端轉錄額度已經用完，請升級方案或等額度重置。</string>
     <string name="batch_error_too_many">同時進行的轉錄太多了，請等會議或前一個上傳跑完再試一次。</string>
     <string name="batch_error_too_large">這段錄音超過雲端轉錄的大小上限，請切成幾段較短的檔案分別上傳。</string>
+    <string name="batch_error_too_long">錄音超過 2.5 小時，無法上傳。請剪短或分段後再上傳。</string>
     <string name="batch_error_upstream">Parley Cloud 目前連不上轉錄服務，請過幾分鐘再試一次。</string>
     <string name="batch_error_offline">目前連不上雲端。網路恢復後會自動重新轉錄。</string>
     <string name="batch_error_job_failed">轉錄失敗：%1$s</string>
