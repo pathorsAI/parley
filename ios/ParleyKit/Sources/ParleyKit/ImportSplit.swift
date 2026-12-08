@@ -8,6 +8,9 @@ import Foundation
 /// and a request body at 100 MB (≈9 h of the 24 kbps Opus the phone encodes).
 /// A part is held to 5 h 50 m so container overhead and the decoder's rounding
 /// never push one over the 6 h line.
+///
+/// While `HostedUploadLimit` (2.5 h) is below a part's length, the importer
+/// refuses a file before it is long enough to split, so a split is not offered.
 public enum ImportSplit {
     /// The longest a single part may run, in seconds.
     public static let hostedMaxPartSeconds: Double = 5 * 3600 + 50 * 60

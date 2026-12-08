@@ -1512,6 +1512,14 @@ final class MeetingUploader {
             DiagnosticsJournal.record("backfill_refused_http_\(error.status)", "re-transcription dropped")
             finishBackfill(id: id)
             return .discarded(error)
+        } catch let error as BatchTranscriptionError where error == .tooLong {
+            // Longer than hosted transcription accepts: never uploaded, and
+            // the same audio is too long on every later pass. Retired the way
+            // a 413 is, so it does not hold the queue head.
+            AppLog.sync.error("backfill \(id, privacy: .public) refused for good: too_long")
+            DiagnosticsJournal.record("backfill_refused_too_long", "re-transcription dropped")
+            finishBackfill(id: id)
+            return .discarded(error)
         } catch {
             let code = FeedbackErrorCode.of(error)
             AppLog.sync.error("backfill \(id, privacy: .public) stopped: \(code, privacy: .public)")
@@ -1558,11 +1566,17 @@ final class MeetingUploader {
         // against the recording, so a pass that iOS suspends mid-poll is picked
         // up by the next foreground's pass instead of uploading the hour again.
         let terms = LexiconStore.recognitionTerms()
+        // Past the hosted length limit this throws `.tooLong` before uploading,
+        // and the pass retires the request (see `attemptBackfill`).
+        let pendingMs = request.pending.durationMs
+        let audioDurationMs: Int64? =
+            pendingMs.isFinite && pendingMs > 0 ? Int64(pendingMs) : nil
         let transcript = try await BackgroundGrace.run("backfill-transcription") {
             try await BatchTranscriber(service: cloud)
                 .transcribe(
                     audio: audio, diarization: true, languages: [], terms: terms,
-                    resume: BatchResume(store: batchJobStore, key: id))
+                    resume: BatchResume(store: batchJobStore, key: id),
+                    audioDurationMs: audioDurationMs)
         }
 
         // The transcription has completed and been billed, so a hand-triggered

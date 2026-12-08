@@ -597,8 +597,13 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
     /// The options ride in the query under Parley's own names (`diarization`,
     /// `languages`, `terms`). `languages` is omitted entirely when empty so the
     /// cloud auto-detects, rather than being handed an empty list to interpret.
+    ///
+    /// The audio's length, when known, travels as `X-Parley-Audio-Duration-Ms`
+    /// (whole ms); past the cloud's limit the answer is 413 `audio_too_long`
+    /// (`CloudError.isAudioTooLong`).
     public func startBatchJob(
-        audio: Data, diarization: Bool, languages: [String], terms: [String]
+        audio: Data, diarization: Bool, languages: [String], terms: [String],
+        audioDurationMs: Int64? = nil
     ) async throws -> String {
         var query = [URLQueryItem(name: "diarization", value: diarization ? "1" : "0")]
         if !languages.isEmpty {
@@ -606,12 +611,17 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
                 URLQueryItem(name: "languages", value: languages.joined(separator: ",")))
         }
         query += Self.batchTermsQuery(terms)
+        var headers: [String: String] = [:]
+        if let audioDurationMs { headers[Self.audioDurationHeader] = String(audioDurationMs) }
         let data = try await request(
             "stt/batch", method: "POST", body: audio, contentType: "application/octet-stream",
-            query: query, timeout: Self.batchUploadTimeout)
+            query: query, timeout: Self.batchUploadTimeout, headers: headers)
         struct Created: Decodable { let id: String }
         return try JSONDecoder().decode(Created.self, from: data).id
     }
+
+    /// A batch upload's audio length in whole milliseconds; see `startBatchJob`.
+    static let audioDurationHeader = "X-Parley-Audio-Duration-Ms"
 
     /// One repeated `terms` item per term, cleaned and capped like the
     /// streaming hints. The server also splits on commas, so a term that

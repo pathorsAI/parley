@@ -121,9 +121,12 @@ public struct BatchJobStatus: Decodable, Sendable {
 /// this package has no URL-protocol stubbing and does not want any.
 public protocol BatchTranscriptionService: Sendable {
     /// `terms` biases recognition toward the user's own words, the batch
-    /// counterpart of the streaming `hints.terms`.
+    /// counterpart of the streaming `hints.terms`. `audioDurationMs`, when
+    /// known, travels as `X-Parley-Audio-Duration-Ms` so the cloud can refuse
+    /// a recording past `HostedUploadLimit` before transcribing it.
     func startBatchJob(
-        audio: Data, diarization: Bool, languages: [String], terms: [String]
+        audio: Data, diarization: Bool, languages: [String], terms: [String],
+        audioDurationMs: Int64?
     ) async throws -> String
     func batchJobStatus(id: String) async throws -> BatchJobStatus
     func batchTranscript(id: String) async throws -> BatchTranscriptResponse
@@ -131,6 +134,31 @@ public protocol BatchTranscriptionService: Sendable {
     /// transcript is already in hand, so a failed cleanup must not fail the
     /// transcription.
     func deleteBatchJob(id: String) async
+}
+
+// MARK: limits
+
+/// The longest recording hosted transcription accepts as one upload: 2.5 h.
+/// Mirrors the server's `MAX_UPLOAD_AUDIO_SECONDS` — past it `POST /stt/batch`
+/// answers 413 `audio_too_long` — and the desktop's `HOSTED_MAX_UPLOAD_SECONDS`.
+/// An import past it is refused when the file is picked; a batch upload past
+/// it is refused before a byte is sent (`BatchTranscriber.transcribe`).
+/// Exactly the limit is allowed.
+public enum HostedUploadLimit {
+    public static let maxUploadSeconds: Double = 9000
+
+    /// Whether `seconds` is past the limit. Unknown (nil, not finite) is not:
+    /// the server is the judge then.
+    public static func exceeds(seconds: Double?) -> Bool {
+        guard let seconds, seconds.isFinite else { return false }
+        return seconds > maxUploadSeconds
+    }
+
+    /// `exceeds(seconds:)` for a length in whole milliseconds.
+    public static func exceeds(durationMs: Int64?) -> Bool {
+        guard let durationMs else { return false }
+        return durationMs > Int64(maxUploadSeconds) * 1000
+    }
 }
 
 // MARK: errors
@@ -143,6 +171,9 @@ public enum BatchTranscriptionError: Error, Equatable, LocalizedError {
     case jobFailed(String)
     /// The poll cap was exhausted with the job still unsettled.
     case timedOut
+    /// The audio is longer than `HostedUploadLimit` allows, so it was never
+    /// uploaded. Final: the same audio is too long on every later try.
+    case tooLong
 
     public var errorDescription: String? { message }
 
@@ -154,7 +185,18 @@ public enum BatchTranscriptionError: Error, Equatable, LocalizedError {
                 format: String(localized: "Transcription failed: %@", bundle: .module), reason)
         case .timedOut:
             return String(localized: "Transcription timed out.", bundle: .module)
+        case .tooLong:
+            return Self.tooLongMessage
         }
+    }
+
+    /// What a recording past `HostedUploadLimit` is told, whether this client
+    /// measured it or the cloud answered 413 `audio_too_long`.
+    public static var tooLongMessage: String {
+        String(
+            localized:
+                "This recording is longer than 2.5 hours and can't be uploaded. Trim it or split it into shorter parts, then try again.",
+            bundle: .module)
     }
 }
 
@@ -184,6 +226,9 @@ extension CloudError {
                 localized:
                     "Too many transcriptions running at once — wait for a meeting or an earlier upload to finish, then try again.",
                 bundle: .module)
+        // 413 is two refusals: `audio_too_long` (past 2.5 h) and the byte cap.
+        case 413 where isAudioTooLong:
+            return BatchTranscriptionError.tooLongMessage
         case 413:
             return String(
                 localized:
@@ -212,6 +257,13 @@ extension CloudError {
     /// `message` is the raw response body. The cloud answers errors with
     /// `{"error": "some_code"}`; anything else (an HTML error page, an empty
     /// body) yields "" and the caller falls back to the bare status.
+    /// The cloud's `{ "error" }` for a batch upload past `HostedUploadLimit`.
+    static let audioTooLongCode = "audio_too_long"
+
+    /// A 413 `audio_too_long`: the audio is longer than hosted transcription
+    /// accepts, as opposed to the plain 413 byte cap.
+    public var isAudioTooLong: Bool { status == 413 && code == Self.audioTooLongCode }
+
     private var errorCodeFromBody: String {
         guard let data = message.data(using: .utf8),
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -334,15 +386,23 @@ public struct BatchTranscriber: Sendable {
     }
 
     /// Upload (or resume) → poll → fetch → group → best-effort delete.
+    ///
+    /// `audioDurationMs` is the audio's length when the caller knows it: past
+    /// `HostedUploadLimit` this throws `BatchTranscriptionError.tooLong` before
+    /// touching the network; otherwise it travels with the upload.
     public func transcribe(
         audio: Data, diarization: Bool = true, languages: [String] = [], terms: [String] = [],
-        resume: BatchResume? = nil
+        resume: BatchResume? = nil, audioDurationMs: Int64? = nil
     ) async throws -> BatchTranscriptionResult {
+        if HostedUploadLimit.exceeds(durationMs: audioDurationMs) {
+            throw BatchTranscriptionError.tooLong
+        }
         if let resume, let result = try await resumed(audio: audio, resume: resume) {
             return result
         }
         let jobId = try await service.startBatchJob(
-            audio: audio, diarization: diarization, languages: languages, terms: terms)
+            audio: audio, diarization: diarization, languages: languages, terms: terms,
+            audioDurationMs: audioDurationMs.flatMap { $0 >= 0 ? $0 : nil })
         if let resume {
             resume.store.save(
                 BatchJobRecord(jobId: jobId, audioBytes: audio.count, createdAt: now()),
