@@ -255,6 +255,7 @@
     <string name="retranscribe_start_now">立刻開始</string>
     <string name="retranscribe_start_now_label">立刻開始重新轉錄</string>
     <string name="retranscribe_did_not_finish">這次重新轉錄沒有完成。</string>
+    <string name="retranscribe_too_long">錄音超過 2.5 小時，無法轉錄。</string>
     <string name="retranscribe_budget_spent">這段錄音重新轉錄的次數已達上限。</string>
     <string name="retranscribe_remaining">還可以重新轉錄 %1$d 次</string>
     <string name="retranscribe_confirm_title">要重新轉錄這段錄音嗎？</string>

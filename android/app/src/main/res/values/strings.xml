@@ -260,6 +260,7 @@
     <string name="retranscribe_start_now">Start now</string>
     <string name="retranscribe_start_now_label">Start re-transcribing now</string>
     <string name="retranscribe_did_not_finish">Re-transcribing didn\'t finish this time.</string>
+    <string name="retranscribe_too_long">This recording is longer than 2.5 hours and can\'t be transcribed.</string>
     <string name="retranscribe_budget_spent">This recording has been re-transcribed as many times as allowed.</string>
     <string name="retranscribe_remaining">%1$d re-transcriptions left</string>
     <string name="retranscribe_confirm_title">Transcribe this recording again?</string>

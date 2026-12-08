@@ -148,6 +148,9 @@ enum class RetranscribeBlock {
 
     /** Nothing to send: no audio on this phone and none in the cloud either. */
     NO_AUDIO,
+
+    /** Hosted transcription refused it as longer than 2.5 h; asking again cannot help. */
+    TOO_LONG,
 }
 
 /** What the last attempt ran into. */
@@ -171,6 +174,13 @@ sealed interface RetranscribeFailure {
      * reason worth reading — iOS "Re-transcribing didn't finish this time."
      */
     data object DidNotFinish : RetranscribeFailure
+
+    /**
+     * Hosted transcription refused the recording as longer than it takes
+     * (2.5 h) — this phone's own check or the cloud's 413 `audio_too_long`,
+     * from a run asked for here or one the background queue made. Final.
+     */
+    data object TooLong : RetranscribeFailure
 }
 
 /**
@@ -263,6 +273,7 @@ data class RetranscribeState(
     val block: RetranscribeBlock?
         get() = when {
             isRunning -> RetranscribeBlock.IN_FLIGHT
+            failure == RetranscribeFailure.TooLong -> RetranscribeBlock.TOO_LONG
             retriesRemaining <= 0 -> RetranscribeBlock.BUDGET_SPENT
             !audioObtainable -> RetranscribeBlock.NO_AUDIO
             else -> null
@@ -340,6 +351,18 @@ data class RetranscribeState(
             lastAttemptAtMs = null,
             phase = if (phase == Phase.QUEUED) Phase.IDLE else phase,
         )
+        // Refused for good: shown as the band's failure, and the action closes.
+        // A request this screen is making still owns its phase.
+        BackfillStatus.RefusedTooLong -> if (phase == Phase.WORKING) {
+            this
+        } else {
+            copy(
+                runningNow = false,
+                lastAttemptAtMs = null,
+                phase = Phase.FAILED,
+                failure = RetranscribeFailure.TooLong,
+            )
+        }
     }
 
     private fun promotedToQueued(): Phase =
@@ -1581,6 +1604,11 @@ class RecordingDetailViewModel(
             e
         }
         val status = backfillStatus(default = BackfillStatus.Queued(null))
+        if (status == BackfillStatus.RefusedTooLong) {
+            // Retired by the pass as too long: say so, not "done".
+            _retranscribe.update { it.failed(RetranscribeFailure.TooLong) }
+            return
+        }
         if (status != BackfillStatus.None) {
             // A cancellation is not a reason worth reading: it means the app
             // went away mid-pass, which the foreground drain takes care of.

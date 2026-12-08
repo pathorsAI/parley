@@ -109,6 +109,7 @@ class TranscriptBackfillerTest {
         store: LocalAudioStore? = null,
         keep: Boolean = false,
         terms: List<String> = emptyList(),
+        refusals: TranscriptionRefusals? = null,
     ) = TranscriptBackfiller(
         cloud = cloud(),
         queue = queue,
@@ -117,7 +118,10 @@ class TranscriptBackfillerTest {
         localAudio = store,
         keepsAudioOnPhone = { keep },
         recognitionTerms = { terms },
+        refusals = refusals,
     )
+
+    private fun refusals(name: String) = TranscriptionRefusals(File(temporary.newFolder(name), "r.json"))
 
     private fun queue(name: String) = PendingBackfillQueue(temporary.newFolder(name))
 
@@ -612,6 +616,61 @@ class TranscriptBackfillerTest {
     }
 
     @Test
+    fun `a recording past 2_5 h is never uploaded, and its screen is told why`() = runBlocking {
+        val queue = queue("long-local")
+        val refusals = refusals("long-local-r")
+        queue.enqueueMoving(
+            BackfillRequest(pending = pending(LONG_ID).copy(durationMs = 9_000_001.0)),
+            audio("long.ogg"),
+        )
+        queue.enqueueMoving(BackfillRequest(pending = pending("rec-ok")), audio("ok2.ogg"))
+
+        val service = FakeBatch(fullTranscript())
+        val backfiller = backfiller(queue, ledger("long-local-l"), service, refusals = refusals)
+        val result = backfiller.drain()
+
+        assertNull("too long does not stop the pass", result.failure)
+        assertEquals(1, result.repaired)
+        assertEquals(1, result.discarded)
+        assertEquals(1, service.starts)
+        assertFalse(queue.has(LONG_ID))
+        assertEquals(BackfillStatus.RefusedTooLong, backfiller.status(LONG_ID))
+        assertEquals(BackfillStatus.None, backfiller.status("rec-ok"))
+    }
+
+    @Test
+    fun `the cloud's audio_too_long is remembered the same way, a 413 too large is not`() = runBlocking {
+        val queue = queue("long-cloud")
+        val refusals = refusals("long-cloud-r")
+        queue.enqueueMoving(BackfillRequest(pending = pending(LONG_ID)), audio("long2.ogg"))
+        queue.enqueueMoving(BackfillRequest(pending = pending(BIG_ID)), audio("big2.ogg"))
+
+        val service = FakeBatch(fullTranscript(), refuseAsTooLarge = setOf(BIG_ID), refuseAsTooLong = setOf(LONG_ID))
+        val backfiller = backfiller(queue, ledger("long-cloud-l"), service, refusals = refusals)
+        val result = backfiller.drain()
+
+        assertNull(result.failure)
+        assertEquals(2, result.discarded)
+        assertEquals(BackfillStatus.RefusedTooLong, backfiller.status(LONG_ID))
+        assertEquals(BackfillStatus.None, backfiller.status(BIG_ID))
+
+        // Deleting the recording takes the refusal with it.
+        backfiller.forget(LONG_ID)
+        assertEquals(BackfillStatus.None, backfiller.status(LONG_ID))
+        assertTrue(refusals.read().isEmpty())
+    }
+
+    @Test
+    fun `only the length refusals count as too long`() {
+        assertTrue(TranscriptBackfiller.isTooLong(BatchTranscriptionException.TooLong(9_000_001)))
+        assertTrue(
+            TranscriptBackfiller.isTooLong(CloudException(413, "too long", code = CloudException.AUDIO_TOO_LONG)),
+        )
+        assertFalse(TranscriptBackfiller.isTooLong(CloudException(413, "too large", code = "payload_too_large")))
+        assertFalse(TranscriptBackfiller.isTooLong(IOException("offline")))
+    }
+
+    @Test
     fun `only a 413 or audio known to be too long counts as a final refusal`() {
         assertTrue(TranscriptBackfiller.isFinalRefusal(CloudException(413, "too large")))
         assertTrue(
@@ -808,7 +867,12 @@ private class FakeBatch(
     private val failStart: Boolean = false,
     /** Recording ids whose upload the cloud answers 413. */
     private val refuseAsTooLarge: Set<String> = emptySet(),
+    /** Recording ids whose upload the cloud answers 413 `audio_too_long`. */
+    private val refuseAsTooLong: Set<String> = emptySet(),
 ) : BatchTranscriptionService {
+
+    /** How many uploads reached the cloud. */
+    var starts = 0
 
     override suspend fun startBatchJob(
         audio: File,
@@ -818,6 +882,10 @@ private class FakeBatch(
         audioDurationMs: Long?,
     ): String {
         if (failStart) throw IOException("no route to host")
+        starts++
+        if (audio.nameWithoutExtension in refuseAsTooLong) {
+            throw CloudException(413, "audio too long", code = CloudException.AUDIO_TOO_LONG)
+        }
         if (audio.nameWithoutExtension in refuseAsTooLarge) {
             throw CloudException(413, "payload too large", code = "payload_too_large")
         }
@@ -861,3 +929,4 @@ private class RunningProbe : BatchTranscriptionService {
 }
 
 private const val BIG_ID = "rec-big"
+private const val LONG_ID = "rec-long"
