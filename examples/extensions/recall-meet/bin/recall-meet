@@ -1,0 +1,5 @@
+#!/bin/sh
+# Desktop host launcher referenced by manifest.json (hosts.desktop.command).
+# Requires Node >= 22.18 (runs TypeScript directly via type stripping).
+here="$(cd "$(dirname "$0")/.." && pwd)"
+exec node "$here/src/desktop/main.ts" "$@"

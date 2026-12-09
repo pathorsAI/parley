@@ -1,0 +1,66 @@
+// Verification of Recall.ai webhooks (Svix scheme) on WebCrypto, so it runs in
+// Node and in edge runtimes.
+//
+// Headers `webhook-id`, `webhook-timestamp`, `webhook-signature` (accounts made
+// before 2025-12-15: `svix-*`). The signature list is space-separated
+// `v1,<base64>`; the key is the base64 part of the `whsec_...` secret; the signed
+// content is `${id}.${timestamp}.${rawBody}`.
+
+const enc = new TextEncoder();
+
+async function hmacSha256(key: Uint8Array<ArrayBuffer>, message: string): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(message)));
+}
+
+function toBase64(b: Uint8Array): string {
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s);
+}
+
+function fromBase64(s: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Constant-time compare of two strings. */
+export function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export const DEFAULT_TOLERANCE_S = 300;
+
+export type VerifyResult = { ok: true } | { ok: false; reason: string };
+
+export interface HeaderGetter {
+  get(name: string): string | null;
+}
+
+export async function signRecall(secret: string, id: string, timestamp: number, rawBody: string): Promise<string> {
+  const key = fromBase64(secret.replace(/^whsec_/, ""));
+  return `v1,${toBase64(await hmacSha256(key, `${id}.${timestamp}.${rawBody}`))}`;
+}
+
+export async function verifyRecallWebhook(
+  secret: string,
+  headers: HeaderGetter,
+  rawBody: string,
+  nowS = Math.floor(Date.now() / 1000),
+  toleranceS = DEFAULT_TOLERANCE_S,
+): Promise<VerifyResult> {
+  const id = headers.get("webhook-id") ?? headers.get("svix-id");
+  const ts = headers.get("webhook-timestamp") ?? headers.get("svix-timestamp");
+  const sigs = headers.get("webhook-signature") ?? headers.get("svix-signature");
+  if (!id || !ts || !sigs) return { ok: false, reason: "missing webhook headers" };
+  const t = Number(ts);
+  if (!Number.isFinite(t) || Math.abs(nowS - t) > toleranceS) return { ok: false, reason: "timestamp outside tolerance" };
+  const expected = await signRecall(secret, id, t, rawBody);
+  const ok = sigs.split(" ").some((s) => safeEqual(s.trim(), expected));
+  return ok ? { ok: true } : { ok: false, reason: "signature mismatch" };
+}

@@ -1,0 +1,44 @@
+{
+  "id": "recall-meet",
+  "version": "0.1.0",
+  "name": {
+    "zh-TW": "Google Meet 錄音機器人",
+    "en": "Google Meet bot"
+  },
+  "publisher": "Pathors",
+  "scopes": [
+    "recordings:import",
+    "live:source",
+    "drafts:read",
+    "events:subscribe"
+  ],
+  "events": [
+    "meeting.started",
+    "meeting.stopped",
+    "draft.upcoming",
+    "action.invoked",
+    "recording.analyzed"
+  ],
+  "actions": [
+    {
+      "id": "send-bot",
+      "on": "draft",
+      "label": {
+        "zh-TW": "派 bot 進這場會",
+        "en": "Send a bot"
+      },
+      "requires": [
+        "meetingUrl"
+      ]
+    }
+  ],
+  "hosts": {
+    "desktop": {
+      "command": "bin/recall-meet",
+      "platforms": [
+        "macos",
+        "windows"
+      ]
+    }
+  }
+}
