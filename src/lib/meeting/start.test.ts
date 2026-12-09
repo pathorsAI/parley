@@ -95,6 +95,7 @@ describe("beginMeeting", () => {
         apiKey: "sk",
         diarization: true,
         inputDevice: "Mic A",
+        meetingApp: null,
         relayUrl: undefined,
         model: null,
         vocabulary: ["Parley"],

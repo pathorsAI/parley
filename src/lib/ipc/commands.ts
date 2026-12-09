@@ -149,6 +149,9 @@ export const startMeeting = (args: {
   /** Transcribe mic ("me") and system audio ("them") as two sessions so the
    *  transcript knows which words came from this mic. Backend default: true. */
   separateTracks?: boolean;
+  /** The app the call runs in, when known (a detected meeting). Only passed
+   *  on to extensions in their `meeting.started` event. */
+  meetingApp?: string | null;
 }) => invoke<void>("start_meeting", args);
 /** `keepMs` cuts the saved recording to its first `keepMs` (the silence
  *  guard's trailing-silence trim); omitted, the whole recording is kept. */
@@ -442,3 +445,109 @@ export const clearShowOnNextLaunch = () => invoke<void>("clear_show_on_next_laun
  *  the app ids the user muted. Safe to call repeatedly. */
 export const setMeetingDetection = (args: { enabled: boolean; mutedApps: string[] }) =>
   invoke<void>("set_meeting_detection", args);
+
+// ── Desktop extensions (extensions.rs) ──────────────────────────────────────
+
+/** Text in both app languages (a manifest's names and labels). */
+export interface LocalizedText {
+  "zh-TW": string;
+  en: string;
+}
+
+/** Where a manifest-declared action button appears. */
+export type ExtensionActionPlace = "draft" | "recording" | "live";
+
+/** A button an extension declares (manifest `actions[]`). */
+export interface ExtensionAction {
+  id: string;
+  on: ExtensionActionPlace;
+  label: LocalizedText;
+  /** Scopes the action needs beyond the extension's own (informational). */
+  requires?: string[];
+}
+
+/** An extension's manifest as Parley validated it (manifest.rs `Manifest`). */
+export interface ExtensionManifest {
+  id: string;
+  name: LocalizedText;
+  publisher?: string | null;
+  version?: string | null;
+  description?: LocalizedText | null;
+  scopes: string[];
+  events: string[];
+  actions: ExtensionAction[];
+  hosts: { desktop?: { command: string; args?: string[]; platforms: string[] } | null; cloud?: unknown };
+}
+
+/** signed: installed from a package signed by a key Parley trusts; folder:
+ *  run in place from a local folder (developer mode). */
+export type ExtensionOrigin = "signed" | "folder";
+
+export type ExtensionRunState = "starting" | "running" | "restarting" | "crashed" | "stopped";
+
+/** `ui.status`: the line an extension shows under its name. */
+export interface ExtensionStatusLine {
+  text: string | Partial<LocalizedText> | null;
+  state: "ok" | "busy" | "error";
+}
+
+/** One installed extension (extensions.rs `ExtensionView`). */
+export interface ExtensionInfo {
+  id: string;
+  name: LocalizedText;
+  publisher: string | null;
+  version: string | null;
+  description: LocalizedText | null;
+  origin: ExtensionOrigin;
+  enabled: boolean;
+  /** The scopes the user granted at install. */
+  scopes: string[];
+  events: string[];
+  actions: ExtensionAction[];
+  /** Its live-source label: `ext:<id>`. */
+  source: string;
+  root: string;
+  logPath: string;
+  state: ExtensionRunState;
+  status: ExtensionStatusLine | null;
+  lastError: string | null;
+}
+
+export interface ExtensionsList {
+  developerMode: boolean;
+  extensions: ExtensionInfo[];
+}
+
+/** A package or folder read for the install sheet (registry.rs `Inspected`). */
+export interface ExtensionInspected {
+  manifest: ExtensionManifest;
+  origin: ExtensionOrigin;
+  /** An extension with this id is installed: installing upgrades it. */
+  replaces: boolean;
+}
+
+/** Events the app reports to extensions (the meeting lifecycle is reported by
+ *  the backend itself). */
+export type ExtensionAppEvent = "recording.saved" | "recording.analyzed" | "draft.upcoming";
+
+export const extensionsList = () => invoke<ExtensionsList>("extensions_list");
+export const extensionsSetDeveloperMode = (args: { enabled: boolean }) =>
+  invoke<ExtensionsList>("extensions_set_developer_mode", args);
+/** Read a package (signature checked) or, in developer mode, a folder. Installs nothing. */
+export const extensionInspect = (args: { path: string }) => invoke<ExtensionInspected>("extension_inspect", args);
+/** Install after the user agreed to the permissions; re-verifies the package. */
+export const extensionInstall = (args: { path: string }) => invoke<ExtensionsList>("extension_install", args);
+export const extensionSetEnabled = (args: { id: string; enabled: boolean }) =>
+  invoke<ExtensionsList>("extension_set_enabled", args);
+export const extensionUninstall = (args: { id: string }) => invoke<ExtensionsList>("extension_uninstall", args);
+export const extensionDispatchEvent = (args: { kind: ExtensionAppEvent; data: unknown }) =>
+  invoke<void>("extension_dispatch_event", args);
+/** A manifest-declared button was pressed. `context.on` must match the action's place. */
+export const extensionInvokeAction = (args: {
+  extensionId: string;
+  actionId: string;
+  context: { on: ExtensionActionPlace; draft?: unknown; recordingId?: string; meetingId?: string };
+}) => invoke<void>("extension_invoke_action", args);
+/** Answer an `extension://import` request. */
+export const extensionReply = (args: { requestId: string; ok: boolean; data?: unknown; error?: string }) =>
+  invoke<void>("extension_reply", args);

@@ -6,7 +6,7 @@
 // "Me 1", "Me 2". Far-side voices are "Remote 1", "Remote 2". A diarized mixed
 // recording has no side, so its voices are "Speaker 1", "Speaker 2".
 
-import type { TranscriptSegment } from "../types";
+import { isExtensionSource, type TranscriptSegment } from "../types";
 
 type SpeakerRef = Pick<TranscriptSegment, "source" | "speaker">;
 
@@ -46,7 +46,9 @@ export function labelContextOf(
 
 export function labelPart(s: SpeakerRef, ctx: LabelContext = {}): LabelPart {
   const n = s.speaker > 0 ? s.speaker : 1;
-  if (s.source === "mix") return { kind: "speaker", number: n };
+  // A diarized mix and an extension's source (a meeting bot) have no side:
+  // their voices are "Speaker N" until named (an extension usually names them).
+  if (s.source === "mix" || isExtensionSource(s.source)) return { kind: "speaker", number: n };
   if (s.source === "me") {
     // Without context, a second mic voice still shows up numbered.
     const several = (ctx.micSpeakers ?? 0) > 1 || s.speaker > 1;

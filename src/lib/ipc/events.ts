@@ -73,6 +73,14 @@ export const LOCAL_STT_SLOW_EVENT = "local-stt://slow";
 export const MEETING_DETECTED_EVENT = "meeting://detected";
 /** An app announced by {@link MEETING_DETECTED_EVENT} released the mic. */
 export const MEETING_DETECT_ENDED_EVENT = "meeting://ended";
+/** The installed extensions, their run state or a status line changed: re-read `extensions_list`. */
+export const EXTENSIONS_CHANGED_EVENT = "extensions://changed";
+/** An extension asked to import a recording; answer with `extension_reply`. */
+export const EXTENSION_IMPORT_EVENT = "extension://import";
+/** An extension's live source joined or left the recording meeting. */
+export const EXTENSION_LIVE_EVENT = "extension://live";
+/** An extension's audio stream could not be transcribed (the meeting goes on). */
+export const EXTENSION_LIVE_ERROR_EVENT = "extension://live-error";
 
 // ── Their payloads (as serialized: snake_case unless the Rust side renames) ─
 
@@ -89,6 +97,8 @@ export interface TranscriptSegmentPayload {
   end_ms: number;
   /** The backend session that produced it; null for a meeting's segments. */
   session: number | null;
+  /** An extension source's (`ext:<id>`) name for `speaker`, when it knows one. */
+  speaker_name?: string | null;
 }
 
 export interface AudioLevelPayload {
@@ -199,6 +209,40 @@ export interface PttPayload {
   down: boolean;
 }
 
+export interface ExtensionImportPayload {
+  requestId: string;
+  extensionId: string;
+  extensionName: { "zh-TW": string; en: string };
+  /** The cloud `POST /v1/recordings` body (validated: segments present). */
+  body: ExtensionImportBody;
+}
+
+/** The import body, shared with the cloud API. */
+export interface ExtensionImportBody {
+  externalId?: string | null;
+  title?: string | null;
+  startedAt?: string | null;
+  durationMs?: number | null;
+  platform?: string | null;
+  meetingUrl?: string | null;
+  draftId?: string | null;
+  folderId?: string | null;
+  participants?: { name?: string; email?: string }[] | null;
+  segments: { startMs: number; endMs: number; speaker?: string | null; text: string }[];
+}
+
+export interface ExtensionLivePayload {
+  state: "attached" | "detached";
+  meetingId: string;
+  extensionId: string;
+  streamId: string;
+  /** `ext:<id>`: the transcript source its segments carry. */
+  source: string;
+  kind: "transcript" | "audio";
+  /** What the extension calls the source ("Meet bot"). */
+  label: string;
+}
+
 export interface SystemWakePayload {
   /** How long the machine was asleep (ms), as the heartbeat measured it. */
   sleptMs: number;
@@ -237,6 +281,10 @@ export interface BackendEventPayloads {
   [LOCAL_STT_SLOW_EVENT]: LocalSttSlowPayload;
   [MEETING_DETECTED_EVENT]: MicAppPayload;
   [MEETING_DETECT_ENDED_EVENT]: MicAppPayload;
+  [EXTENSIONS_CHANGED_EVENT]: null;
+  [EXTENSION_IMPORT_EVENT]: ExtensionImportPayload;
+  [EXTENSION_LIVE_EVENT]: ExtensionLivePayload;
+  [EXTENSION_LIVE_ERROR_EVENT]: MeetingErrorPayload;
 }
 
 export type BackendEvent = keyof BackendEventPayloads;
