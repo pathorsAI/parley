@@ -26,6 +26,46 @@ const MAX_QUICK_FAILURES: u32 = 5;
 /// The longest wait between restarts.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
+/// How long reading the login shell's PATH may take before Parley gives up on it.
+const SHELL_PATH_TIMEOUT: Duration = Duration::from_secs(3);
+/// Marks where the PATH starts in the shell's output, past any banner it prints.
+const PATH_MARKER: &str = "__PARLEY_PATH__=";
+
+/// The PATH an extension is started with. An app opened from Finder or the
+/// Dock inherits launchd's bare PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), so a
+/// script extension (`#!/usr/bin/env node`) would not find an interpreter the
+/// user installed with Homebrew or nvm. Read the user's login-shell PATH once
+/// and use it; fall back to the app's own PATH when that fails.
+async fn extension_path() -> Option<String> {
+    static PATH: tokio::sync::OnceCell<Option<String>> = tokio::sync::OnceCell::const_new();
+    PATH.get_or_init(login_shell_path).await.clone()
+}
+
+#[cfg(unix)]
+async fn login_shell_path() -> Option<String> {
+    let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty())?;
+    let mut cmd = tokio::process::Command::new(shell);
+    cmd.args(["-ilc", &format!("printf '%s%s' '{PATH_MARKER}' \"$PATH\"")])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let out = tokio::time::timeout(SHELL_PATH_TIMEOUT, cmd.output()).await.ok()?.ok()?;
+    parse_shell_path(&String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(not(unix))]
+async fn login_shell_path() -> Option<String> {
+    None
+}
+
+/// The PATH from the shell's output: what follows the marker on its line.
+fn parse_shell_path(output: &str) -> Option<String> {
+    let rest = &output[output.rfind(PATH_MARKER)? + PATH_MARKER.len()..];
+    let path = rest.lines().next().unwrap_or("").trim();
+    (!path.is_empty()).then(|| path.to_string())
+}
+
 /// The wait before restart number `attempt` (1-based): 1 s, 2 s, 4 s … 60 s.
 pub fn backoff(attempt: u32) -> Duration {
     let secs = 1u64 << attempt.saturating_sub(1).min(6);
@@ -135,6 +175,9 @@ async fn run_once(hub: &Arc<Hub>, launch: &Launch, stop: &Arc<Notify>) -> Exit {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    if let Some(path) = extension_path().await {
+        cmd.env("PATH", path);
+    }
     #[cfg(windows)]
     {
         // No console window flashing up for a background process.
@@ -340,6 +383,24 @@ fn chrono_like_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_login_shell_path_is_read_past_any_banner() {
+        let out = "Welcome!\n__PARLEY_PATH__=/opt/homebrew/bin:/usr/bin";
+        assert_eq!(parse_shell_path(out).as_deref(), Some("/opt/homebrew/bin:/usr/bin"));
+        assert_eq!(parse_shell_path("no marker here"), None);
+        assert_eq!(parse_shell_path("__PARLEY_PATH__="), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_login_shell_path_is_read_from_the_users_shell() {
+        if std::env::var("SHELL").map(|s| s.is_empty()).unwrap_or(true) {
+            return;
+        }
+        let path = login_shell_path().await.expect("a PATH from the login shell");
+        assert!(path.contains("/usr/bin"), "{path}");
+    }
 
     #[test]
     fn backoff_doubles_up_to_a_minute() {

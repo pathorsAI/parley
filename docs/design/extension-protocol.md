@@ -169,7 +169,7 @@ Parley starts `<root>/<hosts.desktop.command>` with `hosts.desktop.args`:
 | stdin | Messages from Parley. |
 | stdout | Messages to Parley. **Nothing else may be written here.** |
 | stderr | Free text; each line goes to `logs/<id>.log`. |
-| Environment | Parley's own environment, plus the variables below. On macOS an app opened from the Dock has a minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`), so a `#!/usr/bin/env node` script may not find an interpreter installed elsewhere; ship an executable or use an absolute interpreter path. |
+| Environment | Parley's own environment, plus the variables below. On macOS and Linux, `PATH` is the user's login-shell `PATH` (read once, with a short timeout), because an app opened from the Dock only has `/usr/bin:/bin:/usr/sbin:/sbin`; that lets a `#!/usr/bin/env node` script find an interpreter installed with Homebrew or nvm. If the shell can't be read, the app's own `PATH` is passed through. A packaged extension should still ship an executable rather than rely on an interpreter being installed. |
 | Windows | Started without a console window. `command` should be a `.exe`. |
 
 | Variable | Value |
