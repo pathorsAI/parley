@@ -27,8 +27,10 @@ const MAX_QUICK_FAILURES: u32 = 5;
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
 /// How long reading the login shell's PATH may take before Parley gives up on it.
+#[cfg(unix)]
 const SHELL_PATH_TIMEOUT: Duration = Duration::from_secs(3);
 /// Marks where the PATH starts in the shell's output, past any banner it prints.
+#[cfg(unix)]
 const PATH_MARKER: &str = "__PARLEY_PATH__=";
 
 /// The PATH an extension is started with. An app opened from Finder or the
@@ -60,6 +62,7 @@ async fn login_shell_path() -> Option<String> {
 }
 
 /// The PATH from the shell's output: what follows the marker on its line.
+#[cfg(unix)]
 fn parse_shell_path(output: &str) -> Option<String> {
     let rest = &output[output.rfind(PATH_MARKER)? + PATH_MARKER.len()..];
     let path = rest.lines().next().unwrap_or("").trim();
@@ -384,6 +387,7 @@ fn chrono_like_now() -> String {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn the_login_shell_path_is_read_past_any_banner() {
         let out = "Welcome!\n__PARLEY_PATH__=/opt/homebrew/bin:/usr/bin";
