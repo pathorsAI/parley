@@ -188,6 +188,31 @@ impl Hub {
         }
     }
 
+    /// A development folder's manifest as it is on disk now (an author editing
+    /// it): kept in the registry when it stays within the grant, otherwise the
+    /// extension is blocked and `None` comes back.
+    fn current_folder_manifest(&self, id: &str, entry: &registry::Installed) -> Option<Manifest> {
+        match registry::read_folder(&entry.root) {
+            Ok(m) if m.id == entry.manifest.id && registry::within_grant(entry, &m) => {
+                if m != entry.manifest {
+                    if let Some(e) = self.registry.lock().unwrap().get_mut(id) {
+                        e.manifest = m.clone();
+                    }
+                    let _ = self.save();
+                }
+                Some(m)
+            }
+            Ok(_) => {
+                self.mark_blocked(id, "its manifest changed and asks for new permissions; reinstall it");
+                None
+            }
+            Err(e) => {
+                self.mark_blocked(id, &e);
+                None
+            }
+        }
+    }
+
     /// Start `id` when it is enabled and allowed to run: a development folder
     /// needs developer mode, and must not ask for more than was granted.
     fn start_if_allowed(self: &Arc<Self>, id: &str) {
@@ -203,32 +228,11 @@ impl Hub {
         }
         let manifest = match entry.origin {
             Origin::Signed => entry.manifest.clone(),
-            Origin::Folder => {
-                if !dev_mode {
-                    return;
-                }
-                match registry::read_folder(&entry.root) {
-                    Ok(m) if m.id == entry.manifest.id && registry::within_grant(&entry, &m) => {
-                        // Events and buttons follow the folder's manifest as
-                        // it is now (an author editing it), within the grant.
-                        if m != entry.manifest {
-                            if let Some(e) = self.registry.lock().unwrap().get_mut(id) {
-                                e.manifest = m.clone();
-                            }
-                            let _ = self.save();
-                        }
-                        m
-                    }
-                    Ok(_) => {
-                        self.mark_blocked(id, "its manifest changed and asks for new permissions; reinstall it");
-                        return;
-                    }
-                    Err(e) => {
-                        self.mark_blocked(id, &e);
-                        return;
-                    }
-                }
-            }
+            Origin::Folder if !dev_mode => return,
+            Origin::Folder => match self.current_folder_manifest(id, &entry) {
+                Some(m) => m,
+                None => return,
+            },
         };
         registry::ensure_executable(&entry.root, &manifest);
         let stop = Arc::new(Notify::new());

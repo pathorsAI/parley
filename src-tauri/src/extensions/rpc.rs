@@ -188,24 +188,7 @@ pub fn validate_import(body: &Value) -> Result<(), RpcError> {
         .filter(|s| !s.is_empty())
         .ok_or_else(|| RpcError::params("segments (a non-empty array) is required"))?;
     for (i, seg) in segments.iter().enumerate() {
-        let start = seg.get("startMs").and_then(Value::as_u64);
-        let end = seg.get("endMs").and_then(Value::as_u64);
-        match (start, end) {
-            (Some(s), Some(e)) if e >= s => {}
-            _ => {
-                return Err(RpcError::params(format!(
-                    "segments[{i}]: startMs and endMs must be non-negative integers with endMs >= startMs"
-                )))
-            }
-        }
-        if !seg.get("text").is_some_and(Value::is_string) {
-            return Err(RpcError::params(format!("segments[{i}].text must be a string")));
-        }
-        if seg.get("speaker").is_some_and(|s| !s.is_string() && !s.is_null()) {
-            return Err(RpcError::params(format!(
-                "segments[{i}].speaker must be a string"
-            )));
-        }
+        validate_segment(i, seg)?;
     }
     for key in ["externalId", "title", "startedAt", "platform", "meetingUrl", "draftId", "folderId"] {
         if body.get(key).is_some_and(|v| !v.is_string() && !v.is_null()) {
@@ -219,6 +202,24 @@ pub fn validate_import(body: &Value) -> Result<(), RpcError> {
         if !looks_like_rfc3339(at) {
             return Err(RpcError::params("startedAt must be an RFC 3339 timestamp"));
         }
+    }
+    Ok(())
+}
+
+/// One transcript segment of an import body.
+fn validate_segment(i: usize, seg: &Value) -> Result<(), RpcError> {
+    let start = seg.get("startMs").and_then(Value::as_u64);
+    let end = seg.get("endMs").and_then(Value::as_u64);
+    if !matches!((start, end), (Some(s), Some(e)) if e >= s) {
+        return Err(RpcError::params(format!(
+            "segments[{i}]: startMs and endMs must be non-negative integers with endMs >= startMs"
+        )));
+    }
+    if !seg.get("text").is_some_and(Value::is_string) {
+        return Err(RpcError::params(format!("segments[{i}].text must be a string")));
+    }
+    if seg.get("speaker").is_some_and(|s| !s.is_string() && !s.is_null()) {
+        return Err(RpcError::params(format!("segments[{i}].speaker must be a string")));
     }
     Ok(())
 }

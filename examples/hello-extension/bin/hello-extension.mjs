@@ -290,20 +290,17 @@ function onEvent({ type, data }) {
 }
 
 function onRequest(msg) {
-  switch (msg.method) {
-    case "initialize": {
-      const { parley, extension } = msg.params ?? {};
-      log(
-        `initialize: Parley ${parley?.version} on ${parley?.platform}, ` +
-          `scopes ${extension?.grantedScopes?.join(",")}`,
-      );
-      reply(msg.id, { name: EXTENSION_ID, version: "0.1.0" });
-      setStatus("Idle", "待命中");
-      break;
-    }
-    default:
-      replyError(msg.id, -32601, `method not found: ${msg.method}`);
+  if (msg.method !== "initialize") {
+    replyError(msg.id, -32601, `method not found: ${msg.method}`);
+    return;
   }
+  const { parley, extension } = msg.params ?? {};
+  log(
+    `initialize: Parley ${parley?.version} on ${parley?.platform}, ` +
+      `scopes ${extension?.grantedScopes?.join(",")}`,
+  );
+  reply(msg.id, { name: EXTENSION_ID, version: "0.1.0" });
+  setStatus("Idle", "待命中");
 }
 
 function onNotification(msg) {

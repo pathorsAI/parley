@@ -34,6 +34,20 @@ pub const EVENTS: &[&str] = &[
 /// Where a manifest-declared action button appears.
 pub const ACTION_PLACES: &[&str] = &["draft", "recording", "live"];
 
+/// One action on its own: id length, where it appears, its label.
+fn validate_action(action: &Action) -> Result<(), String> {
+    if action.id.is_empty() || action.id.len() > 64 {
+        return Err("every action needs an id of at most 64 characters".into());
+    }
+    if !ACTION_PLACES.contains(&action.on.as_str()) {
+        return Err(format!(
+            "action \"{}\": \"on\" must be one of draft, recording, live",
+            action.id
+        ));
+    }
+    check_text(&format!("action \"{}\" label", action.id), &action.label, 40)
+}
+
 /// Platform names used in `hosts.desktop.platforms`.
 pub fn current_platform() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -159,15 +173,17 @@ impl Manifest {
         if let Some(d) = &self.description {
             check_text("description", d, 400)?;
         }
-        for scope in &self.scopes {
-            if !SCOPES.contains(&scope.as_str()) {
-                return Err(format!("unknown scope \"{scope}\""));
-            }
+        self.validate_scopes_and_events()?;
+        self.validate_actions()?;
+        self.validate_desktop_host()
+    }
+
+    fn validate_scopes_and_events(&self) -> Result<(), String> {
+        if let Some(scope) = self.scopes.iter().find(|s| !SCOPES.contains(&s.as_str())) {
+            return Err(format!("unknown scope \"{scope}\""));
         }
-        for event in &self.events {
-            if !EVENTS.contains(&event.as_str()) {
-                return Err(format!("unknown event \"{event}\""));
-            }
+        if let Some(event) = self.events.iter().find(|e| !EVENTS.contains(&e.as_str())) {
+            return Err(format!("unknown event \"{event}\""));
         }
         if !self.events.is_empty() && !self.has_scope("events:subscribe") {
             return Err("declaring events requires the \"events:subscribe\" scope".into());
@@ -175,26 +191,25 @@ impl Manifest {
         if self.subscribes("draft.upcoming") && !self.has_scope("drafts:read") {
             return Err("the \"draft.upcoming\" event requires the \"drafts:read\" scope".into());
         }
+        Ok(())
+    }
+
+    fn validate_actions(&self) -> Result<(), String> {
         let mut seen = Vec::new();
         for action in &self.actions {
-            if action.id.is_empty() || action.id.len() > 64 {
-                return Err("every action needs an id of at most 64 characters".into());
-            }
+            validate_action(action)?;
             if seen.contains(&action.id.as_str()) {
                 return Err(format!("action id \"{}\" is declared twice", action.id));
             }
             seen.push(action.id.as_str());
-            if !ACTION_PLACES.contains(&action.on.as_str()) {
-                return Err(format!(
-                    "action \"{}\": \"on\" must be one of draft, recording, live",
-                    action.id
-                ));
-            }
-            check_text(&format!("action \"{}\" label", action.id), &action.label, 40)?;
         }
         if !self.actions.is_empty() && !self.subscribes("action.invoked") {
             return Err("declaring actions requires the \"action.invoked\" event".into());
         }
+        Ok(())
+    }
+
+    fn validate_desktop_host(&self) -> Result<(), String> {
         let desktop = self
             .hosts
             .desktop
@@ -205,20 +220,15 @@ impl Manifest {
                 "hosts.desktop.command must be a path inside the extension's folder".into(),
             );
         }
-        for platform in &desktop.platforms {
-            if !["macos", "windows", "linux"].contains(&platform.as_str()) {
-                return Err(format!("unknown platform \"{platform}\""));
-            }
-        }
-        if !desktop
+        if let Some(platform) = desktop
             .platforms
             .iter()
-            .any(|p| p == current_platform())
+            .find(|p| !["macos", "windows", "linux"].contains(&p.as_str()))
         {
-            return Err(format!(
-                "this extension does not run on {}",
-                current_platform()
-            ));
+            return Err(format!("unknown platform \"{platform}\""));
+        }
+        if !desktop.platforms.iter().any(|p| p == current_platform()) {
+            return Err(format!("this extension does not run on {}", current_platform()));
         }
         Ok(())
     }

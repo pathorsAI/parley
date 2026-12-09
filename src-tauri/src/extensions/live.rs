@@ -462,11 +462,19 @@ pub fn pcm_from_bytes(carry: &mut Option<u8>, bytes: &[u8]) -> Vec<i16> {
     if data.len() % 2 == 1 {
         *carry = data.pop();
     }
-    data.chunks_exact(2)
-        .map(|c| i16::from_le_bytes([c[0], c[1]]))
+    data.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| i16::from_le_bytes(*c))
         .collect()
 }
 
+/// What the handshake learned: stream id, extension id, source label, attach
+/// number and when the stream was attached.
+type ClaimedStream = Option<(String, String, String, u32, u64)>;
+
+// The handshake callback's error type is tungstenite's own `ErrorResponse`.
+#[allow(clippy::result_large_err)]
 async fn serve_audio(
     tcp: tokio::net::TcpStream,
     hub: LiveHub,
@@ -478,7 +486,7 @@ async fn serve_audio(
     use tokio_tungstenite::tungstenite::http::StatusCode;
     use tokio_tungstenite::tungstenite::Message;
 
-    let claimed: Arc<Mutex<Option<(String, String, String, u32, u64)>>> = Arc::default();
+    let claimed: Arc<Mutex<ClaimedStream>> = Arc::default();
     let slot = claimed.clone();
     let hub_cb = hub.clone();
     let callback = move |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {

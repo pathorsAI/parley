@@ -81,7 +81,7 @@ export function importBodyToSave(
   }
   segments.sort((a, b) => a.startMs - b.startMs);
   const lastEnd = segments.reduce((m, s) => Math.max(m, s.endMs), 0);
-  const startedAt = body.startedAt ? Date.parse(body.startedAt) : NaN;
+  const startedAt = body.startedAt ? Date.parse(body.startedAt) : Number.NaN;
   return {
     title: body.title?.trim() || fallbackTitle,
     segments,
@@ -149,9 +149,11 @@ async function knownFolder(folderId: string): Promise<string | null> {
  */
 export async function listenForExtensions(): Promise<UnlistenFn> {
   const store = useExtensions.getState();
-  void store.refresh();
+  store.refresh().catch(() => {});
   const unlisteners = await Promise.all([
-    listenIfTauri(EXTENSIONS_CHANGED_EVENT, () => void useExtensions.getState().refresh()),
+    listenIfTauri(EXTENSIONS_CHANGED_EVENT, () => {
+      useExtensions.getState().refresh().catch(() => {});
+    }),
     listenIfTauri(EXTENSION_IMPORT_EVENT, (event) => {
       const { requestId, extensionId, body } = event.payload;
       const run = importQueue.then(() => saveImport(extensionId, body));
@@ -230,13 +232,24 @@ export interface DraftForExtension {
 }
 
 /** Video-call links Parley recognizes in a draft's notes (an invite pasted
- *  into the context), for extensions that join the call. */
-const MEETING_LINK =
-  /https:\/\/(?:meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}|(?:[\w-]+\.)?zoom\.us\/(?:j|my|w)\/[^\s<>"')]+|teams\.microsoft\.com\/l\/meetup-join\/[^\s<>"')]+|teams\.live\.com\/meet\/[^\s<>"')]+|[\w-]+\.webex\.com\/[^\s<>"')]+)/i;
+ *  into the context), for extensions that join the call. One simple pattern per
+ *  provider, so each stays readable and none can backtrack badly. */
+const MEETING_LINKS: readonly RegExp[] = [
+  /https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}/i,
+  /https:\/\/(?:[\w-]+\.)?zoom\.us\/(?:j|my|w)\/[^\s<>"')]+/i,
+  /https:\/\/teams\.microsoft\.com\/l\/meetup-join\/[^\s<>"')]+/i,
+  /https:\/\/teams\.live\.com\/meet\/[^\s<>"')]+/i,
+  /https:\/\/[\w-]+\.webex\.com\/[^\s<>"')]+/i,
+];
 
 /** The first video-call link in `text`, if any. Pure + exported for testing. */
 export function meetingUrlIn(text: string): string | null {
-  return MEETING_LINK.exec(text)?.[0] ?? null;
+  let first: RegExpExecArray | null = null;
+  for (const pattern of MEETING_LINKS) {
+    const match = pattern.exec(text);
+    if (match && (first === null || match.index < first.index)) first = match;
+  }
+  return first?.[0] ?? null;
 }
 
 /** A saved draft as extensions see it. */
@@ -244,8 +257,8 @@ export function draftForExtension(draft: Pick<MeetingDraft, "id" | "title" | "me
   return {
     id: draft.id,
     title: draft.title,
-    startsAt: draft.meetingAt != null ? new Date(draft.meetingAt).toISOString() : null,
-    endsAt: draft.meetingEndAt != null ? new Date(draft.meetingEndAt).toISOString() : null,
+    startsAt: draft.meetingAt == null ? null : new Date(draft.meetingAt).toISOString(),
+    endsAt: draft.meetingEndAt == null ? null : new Date(draft.meetingEndAt).toISOString(),
     meetingUrl: meetingUrlIn(draft.meetingContext),
   };
 }

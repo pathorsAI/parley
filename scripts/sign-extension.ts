@@ -72,17 +72,17 @@ function parseArgs(argv: string[]) {
 
 type Localized = { "zh-TW"?: unknown; en?: unknown };
 
-const SCOPES = ["recordings:import", "live:source", "drafts:read", "events:subscribe"];
-const EVENTS = [
+const SCOPES = new Set(["recordings:import", "live:source", "drafts:read", "events:subscribe"]);
+const EVENTS = new Set([
   "meeting.started",
   "meeting.stopped",
   "recording.saved",
   "recording.analyzed",
   "draft.upcoming",
   "action.invoked",
-];
-const ACTION_PLACES = ["draft", "recording", "live"];
-const PLATFORMS = ["macos", "windows", "linux"];
+]);
+const ACTION_PLACES = new Set(["draft", "recording", "live"]);
+const PLATFORMS = new Set(["macos", "windows", "linux"]);
 
 function checkText(what: string, text: unknown, max: number) {
   if (!text || typeof text !== "object") fail(`manifest: ${what} must be { "zh-TW", "en" }`);
@@ -100,32 +100,36 @@ function safeRelativePath(path: string) {
   return path.split(/[\\/]/).every((part) => part !== "..");
 }
 
-/** The same rules as Manifest::validate, except "runs on this computer". */
-function validateManifest(folder: string): { id: string; version?: string; command: string } {
+function readManifest(folder: string): any {
   const path = join(folder, "manifest.json");
   if (!existsSync(path)) fail(`${folder} has no manifest.json at its root`);
-  let m: any;
   try {
-    m = JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
     fail(`manifest.json is not valid JSON: ${(e as Error).message}`);
   }
+}
+
+function checkIdentity(m: any) {
   if (typeof m.id !== "string" || !/^[a-z0-9][a-z0-9-]{1,62}$/.test(m.id)) {
     fail(`manifest: id "${m.id}" must be 2–63 lowercase letters, digits or '-'`);
   }
   checkText("name", m.name, 80);
   if (m.description != null) checkText("description", m.description, 400);
-  const scopes: unknown[] = m.scopes ?? [];
-  const events: unknown[] = m.events ?? [];
-  const actions: any[] = m.actions ?? [];
-  for (const s of scopes) if (!SCOPES.includes(s as string)) fail(`manifest: unknown scope "${s}"`);
-  for (const e of events) if (!EVENTS.includes(e as string)) fail(`manifest: unknown event "${e}"`);
+}
+
+function checkScopesAndEvents(scopes: unknown[], events: unknown[]) {
+  for (const s of scopes) if (!SCOPES.has(s as string)) fail(`manifest: unknown scope "${s}"`);
+  for (const e of events) if (!EVENTS.has(e as string)) fail(`manifest: unknown event "${e}"`);
   if (events.length > 0 && !scopes.includes("events:subscribe")) {
     fail('manifest: declaring events requires the "events:subscribe" scope');
   }
   if (events.includes("draft.upcoming") && !scopes.includes("drafts:read")) {
     fail('manifest: the "draft.upcoming" event requires the "drafts:read" scope');
   }
+}
+
+function checkActions(actions: any[], events: unknown[]) {
   const seen = new Set<string>();
   for (const a of actions) {
     if (typeof a.id !== "string" || a.id.length === 0 || a.id.length > 64) {
@@ -133,12 +137,16 @@ function validateManifest(folder: string): { id: string; version?: string; comma
     }
     if (seen.has(a.id)) fail(`manifest: action id "${a.id}" is declared twice`);
     seen.add(a.id);
-    if (!ACTION_PLACES.includes(a.on)) fail(`manifest: action "${a.id}": "on" must be one of draft, recording, live`);
+    if (!ACTION_PLACES.has(a.on)) fail(`manifest: action "${a.id}": "on" must be one of draft, recording, live`);
     checkText(`action "${a.id}" label`, a.label, 40);
   }
   if (actions.length > 0 && !events.includes("action.invoked")) {
     fail('manifest: declaring actions requires the "action.invoked" event');
   }
+}
+
+/** Checks hosts.desktop and returns its command path. */
+function checkDesktopHost(folder: string, m: any): string {
   const desktop = m.hosts?.desktop;
   if (!desktop) fail("manifest: this extension has no desktop host (hosts.desktop)");
   if (typeof desktop.command !== "string" || !safeRelativePath(desktop.command)) {
@@ -146,13 +154,25 @@ function validateManifest(folder: string): { id: string; version?: string; comma
   }
   const platforms: unknown[] = desktop.platforms ?? [];
   if (platforms.length === 0) fail("manifest: hosts.desktop.platforms must list at least one platform");
-  for (const p of platforms) if (!PLATFORMS.includes(p as string)) fail(`manifest: unknown platform "${p}"`);
+  for (const p of platforms) if (!PLATFORMS.has(p as string)) fail(`manifest: unknown platform "${p}"`);
   const command = join(folder, desktop.command);
   if (!existsSync(command) || !statSync(command).isFile()) fail(`manifest: the command ${desktop.command} is missing`);
   if ((platforms.includes("macos") || platforms.includes("linux")) && (statSync(command).mode & 0o111) === 0) {
     console.warn(`sign-extension: warning: ${desktop.command} is not executable; packaging it as 0755`);
   }
-  return { id: m.id, version: typeof m.version === "string" ? m.version : undefined, command: desktop.command };
+  return desktop.command;
+}
+
+/** The same rules as Manifest::validate, except "runs on this computer". */
+function validateManifest(folder: string): { id: string; version?: string; command: string } {
+  const m = readManifest(folder);
+  checkIdentity(m);
+  const scopes: unknown[] = m.scopes ?? [];
+  const events: unknown[] = m.events ?? [];
+  checkScopesAndEvents(scopes, events);
+  checkActions(m.actions ?? [], events);
+  const command = checkDesktopHost(folder, m);
+  return { id: m.id, version: typeof m.version === "string" ? m.version : undefined, command };
 }
 
 // ------------------------------------------------------------------ files
@@ -199,7 +219,7 @@ const CRC_TABLE = (() => {
 
 function crc32(data: Buffer): number {
   let c = 0xffffffff;
-  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  for (const byte of data) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
@@ -315,7 +335,7 @@ function loadKey(keyFile: string | undefined): KeyObject {
 function rawPublicKey(privateKey: KeyObject): { b64: string; key: KeyObject } {
   const key = createPublicKey(privateKey);
   const spki = key.export({ type: "spki", format: "der" }) as Buffer;
-  return { b64: spki.subarray(spki.length - 32).toString("base64"), key };
+  return { b64: spki.subarray(-32).toString("base64"), key };
 }
 
 function trustedKeys(): string[] | null {
@@ -323,7 +343,17 @@ function trustedKeys(): string[] | null {
   const source = readFileSync(SIGNING_RS, "utf8");
   const block = source.match(/TRUSTED_KEYS[^=]*=\s*&\[([\s\S]*?)\];/);
   if (!block) return null;
-  return [...block[1].matchAll(/^\s*"([A-Za-z0-9+/=]+)"/gm)].map((m) => m[1]);
+  // Line by line rather than one multi-line regex, so a large block cannot
+  // make the match backtrack: each line is a quoted key or something else.
+  const keys: string[] = [];
+  for (const line of block[1].split("\n")) {
+    const text = line.trim();
+    if (!text.startsWith('"')) continue;
+    const close = text.indexOf('"', 1);
+    const candidate = close > 1 ? text.slice(1, close) : "";
+    if (/^[A-Za-z0-9+/=]+$/.test(candidate)) keys.push(candidate);
+  }
+  return keys;
 }
 
 // ------------------------------------------------------------------ main
@@ -331,7 +361,8 @@ function trustedKeys(): string[] | null {
 const args = parseArgs(process.argv.slice(2));
 if (!existsSync(args.folder) || !statSync(args.folder).isDirectory()) fail(`${args.folder} is not a folder`);
 const manifest = validateManifest(args.folder);
-const out = resolve(args.out ?? `${manifest.id}${manifest.version ? `-${manifest.version}` : ""}.parleyext`);
+const versionSuffix = manifest.version ? `-${manifest.version}` : "";
+const out = resolve(args.out ?? `${manifest.id}${versionSuffix}.parleyext`);
 if (!out.endsWith(".parleyext")) console.warn("sign-extension: warning: packages are conventionally named *.parleyext");
 const sigPath = `${out}.sig`;
 const key = loadKey(args.keyFile);

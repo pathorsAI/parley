@@ -32,10 +32,12 @@ export function ExtensionsCategory() {
   const [error, setError] = useState<{ message: string; detail: string } | null>(null);
 
   useEffect(() => {
-    void useExtensions.getState().refresh();
-    const off = listenIfTauri(EXTENSIONS_CHANGED_EVENT, () => void useExtensions.getState().refresh());
+    useExtensions.getState().refresh().catch(() => {});
+    const off = listenIfTauri(EXTENSIONS_CHANGED_EVENT, () => {
+      useExtensions.getState().refresh().catch(() => {});
+    });
     return () => {
-      void off.then((un) => un());
+      off.then((un) => un()).catch(() => {});
     };
   }, []);
 
