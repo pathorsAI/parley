@@ -1,0 +1,19 @@
+{
+  "event": "transcript.data",
+  "data": {
+    "data": {
+      "words": [
+        { "text": "Can", "start_timestamp": { "relative": 61.2, "absolute": "2026-12-09T06:01:06.200Z" }, "end_timestamp": { "relative": 61.5, "absolute": "2026-12-09T06:01:06.500Z" } },
+        { "text": "you", "start_timestamp": { "relative": 61.6, "absolute": "2026-12-09T06:01:06.600Z" }, "end_timestamp": { "relative": 61.8, "absolute": "2026-12-09T06:01:06.800Z" } },
+        { "text": "hear", "start_timestamp": { "relative": 61.9, "absolute": "2026-12-09T06:01:06.900Z" }, "end_timestamp": { "relative": 62.2, "absolute": "2026-12-09T06:01:07.200Z" } },
+        { "text": "me?", "start_timestamp": { "relative": 62.3, "absolute": "2026-12-09T06:01:07.300Z" }, "end_timestamp": { "relative": 64.9, "absolute": "2026-12-09T06:01:09.900Z" } }
+      ],
+      "language_code": "en",
+      "participant": { "id": 101, "name": "Alex Chen", "is_host": false, "platform": "desktop", "extra_data": {} }
+    },
+    "realtime_endpoint": { "id": "re_1", "metadata": {} },
+    "transcript": { "id": "tr_1", "metadata": {} },
+    "recording": { "id": "rec_1", "metadata": {} },
+    "bot": { "id": "bot_8f2c", "metadata": { "source": "parley-recall-meet" } }
+  }
+}

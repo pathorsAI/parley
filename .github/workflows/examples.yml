@@ -1,0 +1,47 @@
+name: Extension examples
+
+# The example extensions under examples/extensions/ are standalone Node
+# projects (no Bun, no Tauri). They are not part of the app build, so the main
+# CI gate does not cover them; this job typechecks and tests each one so a
+# change to the extension contract cannot silently break the reference code.
+
+on:
+  push:
+    branches: [main]
+    paths: ["examples/extensions/**", ".github/workflows/examples.yml"]
+  pull_request:
+    paths: ["examples/extensions/**", ".github/workflows/examples.yml"]
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  recall-meet:
+    name: recall-meet (typecheck + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/extensions/recall-meet
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          # Runs TypeScript directly via Node's type stripping (>= 22.18).
+          node-version: "24"
+
+      - name: Install dev dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test

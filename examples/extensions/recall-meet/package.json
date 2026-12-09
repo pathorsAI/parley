@@ -1,0 +1,19 @@
+{
+  "name": "parley-extension-recall-meet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Example Parley desktop extension: a Recall.ai bot for Google Meet, streamed into Parley over stdio JSON-RPC.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node src/desktop/main.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

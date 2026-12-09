@@ -1,0 +1,37 @@
+[
+  {
+    "participant": { "id": 100, "name": "Sam Lee", "is_host": true, "platform": "desktop", "extra_data": {}, "email": "sam@example.com" },
+    "language_code": "en-US",
+    "words": [
+      { "text": "Morning", "start_timestamp": { "relative": 0.5, "absolute": "2026-12-09T06:00:00.500Z" }, "end_timestamp": { "relative": 0.9, "absolute": "2026-12-09T06:00:00.900Z" } },
+      { "text": "everyone,", "start_timestamp": { "relative": 1.0, "absolute": "2026-12-09T06:00:01.000Z" }, "end_timestamp": { "relative": 1.4, "absolute": "2026-12-09T06:00:01.400Z" } },
+      { "text": "let's", "start_timestamp": { "relative": 1.5, "absolute": "2026-12-09T06:00:01.500Z" }, "end_timestamp": { "relative": 1.7, "absolute": "2026-12-09T06:00:01.700Z" } },
+      { "text": "start.", "start_timestamp": { "relative": 1.8, "absolute": "2026-12-09T06:00:01.800Z" }, "end_timestamp": { "relative": 2.2, "absolute": "2026-12-09T06:00:02.200Z" } }
+    ]
+  },
+  {
+    "participant": { "id": 101, "name": "Alex Chen", "is_host": false, "platform": "desktop", "extra_data": {} },
+    "language_code": "en-US",
+    "words": [
+      { "text": "Sounds", "start_timestamp": { "relative": 3.0, "absolute": null }, "end_timestamp": { "relative": 3.3, "absolute": null } },
+      { "text": "good", "start_timestamp": { "relative": 3.4, "absolute": null }, "end_timestamp": { "relative": 3.6, "absolute": null } }
+    ]
+  },
+  {
+    "participant": { "id": 100, "name": "Sam Lee", "is_host": true, "platform": "desktop", "extra_data": {} },
+    "language_code": "zh-TW",
+    "words": [
+      { "text": "我們", "start_timestamp": { "relative": 10.0 }, "end_timestamp": { "relative": 10.3 } },
+      { "text": "先看", "start_timestamp": { "relative": 10.3 }, "end_timestamp": { "relative": 10.6 } },
+      { "text": "數字。", "start_timestamp": { "relative": 10.6 }, "end_timestamp": { "relative": 11.0 } },
+      { "text": "然後", "start_timestamp": { "relative": 15.0 }, "end_timestamp": { "relative": 15.4 } },
+      { "text": "討論", "start_timestamp": { "relative": 15.4 }, "end_timestamp": null }
+    ]
+  },
+  {
+    "participant": { "id": 102, "name": null, "is_host": null, "platform": null, "extra_data": null },
+    "words": [
+      { "text": "Hi", "start_timestamp": { "relative": 4.0 }, "end_timestamp": { "relative": 4.2 } }
+    ]
+  }
+]

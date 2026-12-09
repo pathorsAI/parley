@@ -1,0 +1,47 @@
+{
+  "id": "recall-meet",
+  "name": {
+    "zh-TW": "Google Meet 錄音機器人",
+    "en": "Google Meet bot"
+  },
+  "publisher": "Pathors",
+  "version": "0.1.0",
+  "description": {
+    "zh-TW": "派 Recall.ai 的 bot 進 Google Meet，把逐字稿即時串進正在錄的會議，或在會後匯入。",
+    "en": "Sends a Recall.ai bot into Google Meet and streams its transcript into the meeting you are recording, or imports it afterwards."
+  },
+  "scopes": [
+    "events:subscribe",
+    "drafts:read",
+    "live:source",
+    "recordings:import"
+  ],
+  "events": [
+    "meeting.started",
+    "meeting.stopped",
+    "draft.upcoming",
+    "action.invoked"
+  ],
+  "actions": [
+    {
+      "id": "send-bot",
+      "on": "draft",
+      "label": {
+        "zh-TW": "派 bot 進這場會",
+        "en": "Send a bot"
+      },
+      "requires": [
+        "meetingUrl"
+      ]
+    }
+  ],
+  "hosts": {
+    "desktop": {
+      "command": "bin/recall-meet",
+      "platforms": [
+        "macos",
+        "linux"
+      ]
+    }
+  }
+}
