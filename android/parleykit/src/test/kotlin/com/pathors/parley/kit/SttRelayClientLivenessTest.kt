@@ -124,34 +124,10 @@ internal class LatePongRelay(
         val input = DataInputStream(accepted.getInputStream().buffered())
         val output = accepted.getOutputStream()
 
-        var key = ""
-        while (true) {
-            val line = readLine(input)
-            if (line.isEmpty()) break
-            if (line.startsWith("Sec-WebSocket-Key:", ignoreCase = true)) key = line.substringAfter(':').trim()
-        }
-        val accept =
-            Base64.getEncoder().encodeToString(
-                MessageDigest.getInstance("SHA-1").digest((key + WEBSOCKET_GUID).toByteArray())
-            )
-        output.write(
-            ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n" +
-                "Connection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n").toByteArray()
-        )
-        output.flush()
+        upgrade(input, output)
 
         while (true) {
-            val opcode = input.readUnsignedByte() and 0x0F
-            val second = input.readUnsignedByte()
-            val length =
-                when (val short = second and 0x7F) {
-                    126 -> input.readUnsignedShort().toLong()
-                    127 -> input.readLong()
-                    else -> short.toLong()
-                }
-            val mask = ByteArray(4).also(input::readFully)
-            val payload = ByteArray(length.toInt()).also(input::readFully)
-            for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+            val (opcode, payload) = readFrame(input)
 
             when (opcode) {
                 OP_TEXT ->
@@ -170,6 +146,42 @@ internal class LatePongRelay(
                 Thread.sleep(payload.size * 1000L / readBytesPerSecond)
             }
         }
+    }
+
+    /** Reads the HTTP upgrade request and answers it with the 101. */
+    private fun upgrade(input: DataInputStream, output: OutputStream) {
+        var key = ""
+        while (true) {
+            val line = readLine(input)
+            if (line.isEmpty()) break
+            if (line.startsWith("Sec-WebSocket-Key:", ignoreCase = true)) key = line.substringAfter(':').trim()
+        }
+        // SHA-1 is not a choice here: RFC 6455 §4.2.2 defines Sec-WebSocket-Accept
+        // as the SHA-1 of the key plus a fixed GUID, and OkHttp rejects the
+        // upgrade without it. It is a handshake echo, not a security control.
+        val digest = MessageDigest.getInstance("SHA-1") // NOSONAR kotlin:S4790 — mandated by RFC 6455
+        val accept = Base64.getEncoder().encodeToString(digest.digest((key + WEBSOCKET_GUID).toByteArray()))
+        output.write(
+            ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n" +
+                "Connection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n").toByteArray()
+        )
+        output.flush()
+    }
+
+    /** Reads one client frame and returns its opcode and unmasked payload. */
+    private fun readFrame(input: DataInputStream): Pair<Int, ByteArray> {
+        val opcode = input.readUnsignedByte() and 0x0F
+        val second = input.readUnsignedByte()
+        val length =
+            when (val short = second and 0x7F) {
+                126 -> input.readUnsignedShort().toLong()
+                127 -> input.readLong()
+                else -> short.toLong()
+            }
+        val mask = ByteArray(4).also(input::readFully)
+        val payload = ByteArray(length.toInt()).also(input::readFully)
+        for (i in payload.indices) payload[i] = (payload[i].toInt() xor mask[i % 4].toInt()).toByte()
+        return opcode to payload
     }
 
     private fun send(output: OutputStream, opcode: Int, payload: ByteArray) {
