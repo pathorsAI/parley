@@ -12,6 +12,7 @@
 //   RECALL_AUTO_JOIN            "1" to send a bot for every upcoming draft (draft.upcoming) with a Meet link
 
 import { RecallClient } from "../core/recall.ts";
+import { trimTrailingSlashes } from "../core/strings.ts";
 import { DesktopHost } from "./host.ts";
 import { startRealtimeReceiver } from "./realtime.ts";
 import { RpcPeer } from "./rpc.ts";
@@ -27,13 +28,11 @@ async function main(): Promise<void> {
   let realtimeWebhookUrl: string | undefined;
   let closeReceiver = async () => {};
   let onRealtime: (ev: Parameters<DesktopHost["handleRealtime"]>[0]) => Promise<void> = async () => {};
-  const publicUrl = env.RECALL_REALTIME_PUBLIC_URL?.replace(/\/+$/, "");
+  const publicUrl = env.RECALL_REALTIME_PUBLIC_URL ? trimTrailingSlashes(env.RECALL_REALTIME_PUBLIC_URL) : undefined;
   if (env.RECALL_API_KEY && publicUrl) {
     if (!publicUrl.startsWith("https://")) {
       log("RECALL_REALTIME_PUBLIC_URL must be https; live transcript disabled");
-    } else if (!env.RECALL_WEBHOOK_SECRET) {
-      log("RECALL_WEBHOOK_SECRET is required for live mode; live transcript disabled");
-    } else {
+    } else if (env.RECALL_WEBHOOK_SECRET) {
       const port = Number(env.RECALL_REALTIME_PORT ?? 8787);
       try {
         const receiver = await startRealtimeReceiver({
@@ -48,6 +47,8 @@ async function main(): Promise<void> {
       } catch (e) {
         log(`${(e as Error).message}; live transcript disabled`);
       }
+    } else {
+      log("RECALL_WEBHOOK_SECRET is required for live mode; live transcript disabled");
     }
   }
 
@@ -94,7 +95,9 @@ async function main(): Promise<void> {
   onRealtime = (ev) => host.handleRealtime(ev);
 }
 
-main().catch((e) => {
+try {
+  await main();
+} catch (e) {
   log(`fatal: ${(e as Error).message}`);
   process.exit(1);
-});
+}

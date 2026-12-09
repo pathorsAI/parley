@@ -1,6 +1,8 @@
 // Google Meet URL detection. Recall supports Zoom/Teams/Webex too, but this
 // reference extension is scoped to Meet.
 
+import { trimSlashes } from "./strings.ts";
+
 const MEET_CODE = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
 
 /** Returns the canonical `https://meet.google.com/abc-defg-hij` or null. */
@@ -13,7 +15,7 @@ export function normalizeMeetUrl(raw: string | null | undefined): string | null 
     return null;
   }
   if (url.hostname !== "meet.google.com") return null;
-  const code = url.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
+  const code = trimSlashes(url.pathname).toLowerCase();
   if (!MEET_CODE.test(code)) return null;
   return `https://meet.google.com/${code}`;
 }

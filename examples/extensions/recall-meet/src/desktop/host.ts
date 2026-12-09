@@ -86,7 +86,7 @@ export class DesktopHost {
 
   /** Resolves when all background watchers finish (tests). */
   async idle(): Promise<void> {
-    while (this.watchers.size) await Promise.all([...this.watchers]);
+    while (this.watchers.size) await Promise.all(this.watchers);
   }
 
   sessionFor(botId: string): Readonly<BotSession> | undefined {
@@ -101,8 +101,8 @@ export class DesktopHost {
     }
     if (event.type === "recording.analyzed") {
       // Log ids only: event data can contain meeting content.
-      const d = event.data as { recordingId?: unknown; meetingId?: unknown };
-      this.o.log(`recording analyzed: ${String(d.recordingId ?? d.meetingId ?? "?")}`);
+      const { recordingId } = event.data as { recordingId?: unknown };
+      this.o.log(`recording analyzed: ${typeof recordingId === "string" ? recordingId : "?"}`);
       return;
     }
     const decision = decide(event, { autoJoin: this.o.autoJoin, now: this.o.now() });

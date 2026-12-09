@@ -39,7 +39,8 @@ export interface LineOutput {
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_LINE_CHARS = 8 * 1024 * 1024;
 
-type RequestHandler = (params: unknown) => unknown | Promise<unknown>;
+/** Returns the result (or a promise of it). */
+type RequestHandler = (params: unknown) => unknown;
 type NotificationHandler = (method: string, params: unknown) => void | Promise<void>;
 
 export class RpcPeer {
@@ -49,7 +50,7 @@ export class RpcPeer {
   private readonly pending = new Map<number | string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private readonly handlers = new Map<string, RequestHandler>();
   private notificationHandler: NotificationHandler = () => {};
-  private closeHandlers: (() => void)[] = [];
+  private readonly closeHandlers: (() => void)[] = [];
 
   constructor(input: LineInput, output: LineOutput) {
     this.out = output;
@@ -133,44 +134,50 @@ export class RpcPeer {
       return;
     }
 
-    // Response to one of our requests.
     if (msg.method === undefined && msg.id !== undefined && msg.id !== null) {
-      const p = this.pending.get(msg.id);
-      if (!p) return;
-      this.pending.delete(msg.id);
-      if (msg.error) p.reject(new RpcError(msg.error.code, msg.error.message, msg.error.data));
-      else p.resolve(msg.result);
-      return;
-    }
-
-    if (typeof msg.method !== "string") {
+      this.handleResponse(msg);
+    } else if (typeof msg.method !== "string") {
       this.send({ jsonrpc: "2.0", id: msg.id ?? null, error: { code: RpcErrors.InvalidRequest, message: "Invalid Request" } });
-      return;
+    } else if (msg.id === undefined) {
+      await this.handleNotification(msg.method, msg.params);
+    } else {
+      await this.handleRequest(msg.id, msg.method, msg.params);
     }
+  }
 
-    // Notification: no reply, errors only logged.
-    if (msg.id === undefined) {
-      try {
-        await this.notificationHandler(msg.method, msg.params);
-      } catch (e) {
-        process.stderr.write(`[recall-meet] notification ${msg.method} failed: ${(e as Error).message}\n`);
-      }
-      return;
+  /** A response to one of our requests. */
+  private handleResponse(msg: RpcMessage): void {
+    const id = msg.id as number | string;
+    const p = this.pending.get(id);
+    if (!p) return;
+    this.pending.delete(id);
+    if (msg.error) p.reject(new RpcError(msg.error.code, msg.error.message, msg.error.data));
+    else p.resolve(msg.result);
+  }
+
+  /** Notification: no reply, errors only logged. */
+  private async handleNotification(method: string, params: unknown): Promise<void> {
+    try {
+      await this.notificationHandler(method, params);
+    } catch (e) {
+      process.stderr.write(`[recall-meet] notification ${method} failed: ${(e as Error).message}\n`);
     }
+  }
 
-    const handler = this.handlers.get(msg.method);
+  private async handleRequest(id: number | string | null, method: string, params: unknown): Promise<void> {
+    const handler = this.handlers.get(method);
     if (!handler) {
-      this.send({ jsonrpc: "2.0", id: msg.id, error: { code: RpcErrors.MethodNotFound, message: `Method not found: ${msg.method}` } });
+      this.send({ jsonrpc: "2.0", id, error: { code: RpcErrors.MethodNotFound, message: `Method not found: ${method}` } });
       return;
     }
     try {
-      const result = await handler(msg.params);
-      this.send({ jsonrpc: "2.0", id: msg.id, result: result ?? null });
+      const result = await handler(params);
+      this.send({ jsonrpc: "2.0", id, result: result ?? null });
     } catch (e) {
       const err = e instanceof RpcError ? e : new RpcError(RpcErrors.InternalError, (e as Error).message);
       this.send({
         jsonrpc: "2.0",
-        id: msg.id,
+        id,
         error: { code: err.code, message: err.message, ...(err.data === undefined ? {} : { data: err.data }) },
       });
     }

@@ -1,5 +1,6 @@
 // Minimal Recall.ai client (https://docs.recall.ai). It only needs `fetch`.
 
+import { trimTrailingSlashes } from "./strings.ts";
 export type RecallRegion = "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1";
 
 export interface RecallTimestamp {
@@ -99,7 +100,8 @@ export type FetchLike = typeof fetch;
 
 export interface RecallClientOptions {
   apiKey: string;
-  region?: RecallRegion | string;
+  /** A `RecallRegion`, or another region name Recall adds later. */
+  region?: string;
   /** Override the base URL (tests, proxies). */
   baseUrl?: string;
   fetch?: FetchLike;
@@ -113,7 +115,7 @@ export class RecallClient {
   constructor(opts: RecallClientOptions) {
     if (!opts.apiKey) throw new Error("Recall API key is required");
     this.apiKey = opts.apiKey;
-    this.baseUrl = (opts.baseUrl ?? `https://${opts.region ?? "us-west-2"}.recall.ai`).replace(/\/+$/, "");
+    this.baseUrl = trimTrailingSlashes(opts.baseUrl ?? `https://${opts.region ?? "us-west-2"}.recall.ai`);
     this.fetchImpl = opts.fetch ?? fetch;
   }
 
@@ -164,7 +166,7 @@ export class RecallClient {
   async downloadAudio(url: string): Promise<Response> {
     const res = await this.fetchMedia(url);
     if (!res.ok) throw new RecallError(res.status, "", `audio download failed: ${res.status}`);
-    const len = Number(res.headers.get("content-length") ?? NaN);
+    const len = Number(res.headers.get("content-length") ?? Number.NaN);
     if (len > MAX_AUDIO_BYTES) throw new Error("audio download too large");
     return new Response(res.body ? capStream(res.body, MAX_AUDIO_BYTES) : null, { headers: res.headers });
   }
@@ -243,7 +245,7 @@ export function buildCreateBotBody(opts: CreateBotOptions): Record<string, unkno
 
 /** Latest status code of a bot ("joining_call", "in_call_recording", "call_ended", "done", "fatal", ...). */
 export function latestStatus(bot: RecallBot): string | null {
-  const last = bot.status_changes[bot.status_changes.length - 1];
+  const last = bot.status_changes.at(-1);
   return last?.code ?? null;
 }
 
@@ -278,9 +280,10 @@ export function assertSafeMediaUrl(raw: string): void {
 }
 
 function isPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  let h = hostname.toLowerCase();
+  if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1);
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "") return true;
-  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])];
     return (
@@ -297,7 +300,7 @@ function isPrivateHost(hostname: string): boolean {
 
 /** Read a body as text, failing once it exceeds `max` bytes. */
 export async function readTextCapped(res: Response, max: number): Promise<string> {
-  const len = Number(res.headers.get("content-length") ?? NaN);
+  const len = Number(res.headers.get("content-length") ?? Number.NaN);
   if (len > max) throw new Error("response too large");
   if (!res.body) return "";
   const reader = res.body.getReader();

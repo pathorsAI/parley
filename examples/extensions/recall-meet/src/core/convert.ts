@@ -9,7 +9,8 @@ const MAX_GAP_MS = 1500;
 
 export function speakerName(p: RecallParticipant | null | undefined): string {
   const name = p?.name?.trim();
-  return name ? name : p ? `Participant ${p.id}` : "Unknown";
+  if (name) return name;
+  return p ? `Participant ${p.id}` : "Unknown";
 }
 
 function wordEndMs(w: RecallWord): number {
@@ -37,7 +38,7 @@ export function transcriptToSegments(blocks: RecallTranscriptBlock[]): Segment[]
     let current: RecallWord[] = [];
     const flush = () => {
       const first = current[0];
-      const last = current[current.length - 1];
+      const last = current.at(-1);
       if (!first || !last) return;
       const text = joinWords(current.map((w) => w.text));
       if (text) {
@@ -52,7 +53,7 @@ export function transcriptToSegments(blocks: RecallTranscriptBlock[]): Segment[]
       current = [];
     };
     for (const w of block.words) {
-      const prev = current[current.length - 1];
+      const prev = current.at(-1);
       if (prev && Math.round(w.start_timestamp.relative * 1000) - wordEndMs(prev) > MAX_GAP_MS) flush();
       current.push(w);
     }
@@ -82,7 +83,7 @@ export function realtimeEventToSegment(ev: RecallRealtimeEvent, offsetMs = 0): S
   if (ev.event !== "transcript.data" && ev.event !== "transcript.partial_data") return null;
   const words = ev.data?.data?.words ?? [];
   const first = words[0];
-  const last = words[words.length - 1];
+  const last = words.at(-1);
   if (!first || !last) return null;
   const text = joinWords(words.map((w) => (typeof w.text === "string" ? w.text : "")));
   if (!text) return null;

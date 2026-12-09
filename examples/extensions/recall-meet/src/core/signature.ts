@@ -14,14 +14,14 @@ async function hmacSha256(key: Uint8Array<ArrayBuffer>, message: string): Promis
 
 function toBase64(b: Uint8Array): string {
   let s = "";
-  for (const x of b) s += String.fromCharCode(x);
+  for (const x of b) s += String.fromCodePoint(x);
   return btoa(s);
 }
 
 function fromBase64(s: string): Uint8Array<ArrayBuffer> {
   const bin = atob(s);
   const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.codePointAt(i) ?? 0;
   return out;
 }
 
@@ -29,7 +29,7 @@ function fromBase64(s: string): Uint8Array<ArrayBuffer> {
 export function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  for (let i = 0; i < a.length; i++) diff |= (a.codePointAt(i) ?? 0) ^ (b.codePointAt(i) ?? 0);
   return diff === 0;
 }
 
@@ -55,7 +55,9 @@ export function recallKeyBytes(secret: string): Uint8Array<ArrayBuffer> {
 }
 
 export async function signRecall(secret: string, id: string, timestamp: number | string, rawBody: string): Promise<string> {
-  return `v1,${toBase64(await hmacSha256(recallKeyBytes(secret), `${id}.${timestamp}.${rawBody}`))}`;
+  const signed = `${id}.${timestamp}.${rawBody}`;
+  const mac = await hmacSha256(recallKeyBytes(secret), signed);
+  return `v1,${toBase64(mac)}`;
 }
 
 export async function verifyRecallWebhook(

@@ -134,8 +134,10 @@ export function startRealtimeReceiver(opts: RealtimeReceiverOptions): Promise<Re
 
   return new Promise((resolve, reject) => {
     server.once("error", (e) => reject(new Error(`realtime receiver could not listen on 127.0.0.1:${opts.port}: ${e.message}`)));
-    server.listen(opts.port, "127.0.0.1", () =>
-      resolve({ server, path, close: () => new Promise<void>((r) => server.close(() => r())) }),
-    );
+    server.listen(opts.port, "127.0.0.1", () => resolve({ server, path, close: () => closeServer(server) }));
   });
+}
+
+function closeServer(server: Server): Promise<void> {
+  return new Promise((resolve) => server.close(() => resolve()));
 }

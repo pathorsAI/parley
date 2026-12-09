@@ -45,7 +45,7 @@ export class FakeWorld {
       return new Response(new Uint8Array(1024), { headers: { "Content-Type": "audio/mpeg" } });
     }
     if (u.hostname === "upload.parley.test" && method === "PUT") {
-      this.audioPuts.push({ url, bytes: Number(body.match(/\d+/)?.[0] ?? 0) });
+      this.audioPuts.push({ url, bytes: Number(/\d+/.exec(body)?.[0] ?? 0) });
       return new Response(null, { status: 200 });
     }
     return new Response("not found", { status: 404 });
@@ -66,7 +66,7 @@ export class FakeWorld {
       this.bots.set(id, bot);
       return Response.json(bot, { status: 201 });
     }
-    const m = u.pathname.match(/^\/api\/v1\/bot\/([^/]+)\/$/);
+    const m = /^\/api\/v1\/bot\/([^/]+)\/$/.exec(u.pathname);
     if (method === "GET" && m) {
       const bot = this.bots.get(decodeURIComponent(m[1]!));
       return bot ? Response.json(bot) : new Response("{}", { status: 404 });
