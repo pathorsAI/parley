@@ -279,6 +279,18 @@ function zip(entries: Entry[]): Buffer {
 
 // ------------------------------------------------------------------ signing
 
+/**
+ * The key as PEM. Accepts the PEM itself, or its one-line base64 body (the
+ * PKCS#8 DER): secret stores that keep single-line values (and a keychain
+ * that returns multi-line values hex-encoded) hold the key that way.
+ */
+function toPem(value: string): string {
+  const text = value.trim();
+  if (text.includes("-----BEGIN")) return text;
+  if (/^[A-Za-z0-9+/=]+$/.test(text)) return `-----BEGIN PRIVATE KEY-----\n${text}\n-----END PRIVATE KEY-----\n`;
+  return text;
+}
+
 function loadKey(keyFile: string | undefined): KeyObject {
   let pem: string | undefined;
   if (keyFile) {
@@ -286,11 +298,11 @@ function loadKey(keyFile: string | undefined): KeyObject {
     pem = readFileSync(keyFile, "utf8");
   } else {
     pem = process.env[KEY_ENV];
-    if (!pem) fail(`no signing key: set ${KEY_ENV} to the PEM, or pass --key-file <key.pem>`);
+    if (!pem) fail(`no signing key: set ${KEY_ENV} to the PEM (or its one-line base64 body), or pass --key-file <key.pem>`);
   }
   let key: KeyObject;
   try {
-    key = createPrivateKey(pem);
+    key = createPrivateKey(toPem(pem));
   } catch {
     // Never echo the key material, even on a parse error.
     fail("the signing key is not a readable PKCS#8 PEM private key");

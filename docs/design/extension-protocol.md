@@ -592,7 +592,9 @@ For Pathors release operators.
 
 - **The signing key** is an Ed25519 private key in PKCS#8 PEM form, kept in the
   team secret store under the env name **`PARLEY_EXTENSION_SIGNING_KEY`**. It
-  never enters this repository, CI logs or an extension package.
+  never enters this repository, CI logs or an extension package. The variable
+  may hold the PEM or just its one-line base64 body (the PKCS#8 DER); stores
+  that mangle multi-line values should keep the one-line form.
 - **The app bundles only public keys**: `TRUSTED_KEYS` in
   `src-tauri/src/extensions/signing.rs`, each the raw 32-byte Ed25519 public key
   in base64.
