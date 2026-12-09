@@ -1,0 +1,25 @@
+{
+  "id": "hello-extension",
+  "name": { "zh-TW": "Hello 範例外掛", "en": "Hello extension" },
+  "publisher": "Parley",
+  "version": "0.1.0",
+  "description": {
+    "zh-TW": "示範外掛：錄音時送進一條示範逐字稿，並可在錄音上匯入一份範例逐字稿。",
+    "en": "A sample extension: adds a demo transcript source while a meeting records, and imports a sample transcript from a recording."
+  },
+  "scopes": ["events:subscribe", "live:source", "recordings:import"],
+  "events": ["meeting.started", "meeting.stopped", "recording.saved", "action.invoked"],
+  "actions": [
+    {
+      "id": "import-sample",
+      "on": "recording",
+      "label": { "zh-TW": "匯入範例逐字稿", "en": "Import sample transcript" }
+    }
+  ],
+  "hosts": {
+    "desktop": {
+      "command": "bin/hello-extension.mjs",
+      "platforms": ["macos", "linux"]
+    }
+  }
+}

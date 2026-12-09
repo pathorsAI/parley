@@ -668,18 +668,31 @@ private fun DrawScope.drawPaper(origin: Offset, box: Size, sheet: Size, fill: Co
  * Where a recording came from, as a glyph rather than a word, as the desktop's
  * list marks it — iOS `RecordingSourceIcon`: the waveform for a meeting
  * recorded live, a document with an arrow going up for a file that was
- * uploaded. Secondary grey: a fact about the row, not something to tap.
- * TalkBack reads 現場 / 上傳.
+ * uploaded, a puzzle piece for a recording an extension imported. Secondary
+ * grey: a fact about the row, not something to tap. TalkBack reads
+ * 現場 / 上傳 / 外掛. A source this build does not know reads as an upload
+ * ([RecordingSource.kind]).
  */
 @Composable
 internal fun RecordingSourceIcon(source: String, modifier: Modifier = Modifier) {
-    val live = source != RecordingSource.UPLOAD
+    val kind = RecordingSource.kind(source)
     Icon(
-        imageVector = if (live) LibraryIcons.Waveform else LibraryIcons.UploadDoc,
-        contentDescription = stringResource(if (live) R.string.recording_source_live else R.string.recording_source_upload),
+        imageVector = when (kind) {
+            RecordingSource.Kind.LIVE -> LibraryIcons.Waveform
+            RecordingSource.Kind.UPLOAD -> LibraryIcons.UploadDoc
+            RecordingSource.Kind.EXTENSION -> LibraryIcons.Extension
+        },
+        contentDescription = stringResource(recordingSourceLabel(kind)),
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.size(16.dp),
     )
+}
+
+/** The word for where a recording came from — the icon's TalkBack label and the card's 外掛 tag. */
+internal fun recordingSourceLabel(kind: RecordingSource.Kind): Int = when (kind) {
+    RecordingSource.Kind.LIVE -> R.string.recording_source_live
+    RecordingSource.Kind.UPLOAD -> R.string.recording_source_upload
+    RecordingSource.Kind.EXTENSION -> R.string.recording_source_extension
 }
 
 /**

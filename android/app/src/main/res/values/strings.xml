@@ -56,6 +56,7 @@
     <string name="recording_untitled">Untitled recording</string>
     <string name="recording_source_upload">UPLOAD</string>
     <string name="recording_source_live">LIVE</string>
+    <string name="recording_source_extension">Extension</string>
     <string name="recording_meta_speakers">Speakers</string>
     <string name="home_recording_actions">Recording options</string>
     <string name="home_delete_recording">Delete recording</string>

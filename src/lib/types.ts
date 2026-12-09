@@ -5,7 +5,24 @@
  * used with diarizing providers, where speakers are told apart by diarization
  * rather than by capture source.
  */
-export type Source = "me" | "them" | "mix";
+export type Source = "me" | "them" | "mix" | ExtensionSource;
+
+/**
+ * A live source an extension added to the meeting (a meeting bot's
+ * transcript, a phone line): `ext:<extension id>`. Its lines are neither the
+ * user's mic nor the computer's audio, so nothing that reasons about "me" vs
+ * "them" counts them.
+ */
+export type ExtensionSource = `ext:${string}`;
+
+export function isExtensionSource(source: string): source is ExtensionSource {
+  return source.startsWith("ext:") && source.length > 4;
+}
+
+/** The extension id behind an `ext:<id>` source, else null. */
+export function extensionIdOf(source: string): string | null {
+  return isExtensionSource(source) ? source.slice(4) : null;
+}
 
 /** Speech-to-text providers (mirrors the Rust `SttProvider` ids). */
 export type SttProviderId = "soniox" | "deepgram" | "assemblyai" | "openai" | "gemini" | "parley" | "local";

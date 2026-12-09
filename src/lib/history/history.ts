@@ -357,6 +357,11 @@ async function persist(
   // destination, or a default save folder).
   markGettingStarted("recorded");
   if (entry.folderId) markGettingStarted("filed");
+  // Extensions that subscribed hear about every new recording (lazily
+  // imported: the bridge pulls in the toast layer).
+  import("../extensions/bridge")
+    .then(({ notifyRecordingSaved }) => notifyRecordingSaved(entry))
+    .catch(() => {});
   // Best-effort push to the cloud when signed in (dynamic import avoids a static
   // cycle: sync.ts imports buildSummary/listHistory from here). No-op when signed out.
   pushToCloud(entry.id).catch((error) =>
@@ -835,6 +840,9 @@ export interface TranscriptImportSave {
   durationMs: number;
   createdAt: number;
   folderId: string | null;
+  /** An extension's import (`recordings.import`): saved as source
+   *  "extension", remembering which extension and its id for the meeting. */
+  extension?: { id: string; externalId: string | null };
 }
 
 /**
@@ -853,7 +861,9 @@ export async function saveTranscriptToHistory(save: TranscriptImportSave): Promi
   const entry: HistoryEntry = {
     id: crypto.randomUUID(),
     title: save.title,
-    source: "upload",
+    source: save.extension ? "extension" : "upload",
+    ...(save.extension ? { extensionId: save.extension.id } : {}),
+    ...(save.extension?.externalId ? { externalId: save.extension.externalId } : {}),
     createdAt: save.createdAt,
     durationMs: save.durationMs,
     segments: save.segments,

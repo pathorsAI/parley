@@ -402,18 +402,36 @@ struct RecentRecordingRow: View {
 
 /// Where a recording came from, as a glyph rather than a word, as the
 /// desktop's list marks it: the waveform for a meeting recorded live, an
-/// arrow up out of a document for a file that was uploaded. Secondary grey —
-/// a fact about the row, not something to tap. VoiceOver reads 現場 / 上傳.
+/// arrow up out of a document for a file that was uploaded, a puzzle piece
+/// for a recording an extension imported. Secondary grey — a fact about the
+/// row, not something to tap. VoiceOver reads 現場 / 上傳 / 外掛.
 ///
 /// `arrow.up.doc` rather than `square.and.arrow.up`, which on iOS is Share.
+/// A source this build does not know reads as an upload.
 struct RecordingSourceIcon: View {
     let source: String
 
     var body: some View {
-        let live = source == "live"
-        Image(systemName: live ? "waveform" : "arrow.up.doc")
+        let kind = RecordingSourceKind(source: source)
+        Image(systemName: Self.symbol(kind))
             .foregroundStyle(Color(.secondaryLabel))
-            .accessibilityLabel(live ? Text("LIVE") : Text("UPLOAD"))
+            .accessibilityLabel(Self.label(kind))
+    }
+
+    static func symbol(_ kind: RecordingSourceKind) -> String {
+        switch kind {
+        case .live: "waveform"
+        case .upload: "arrow.up.doc"
+        case .extension: "puzzlepiece.extension"
+        }
+    }
+
+    static func label(_ kind: RecordingSourceKind) -> Text {
+        switch kind {
+        case .live: Text("LIVE")
+        case .upload: Text("UPLOAD")
+        case .extension: Text("EXTENSION")
+        }
     }
 }
 

@@ -94,7 +94,9 @@ export interface CloudOrgMember {
 export interface CloudRecordingSummary {
   id: string;
   title: string;
-  source: "live" | "upload";
+  source: "live" | "upload" | "extension";
+  /** source "extension": the extension that imported it. */
+  extensionId?: string;
   createdAt: number;
   durationMs: number;
   speakerCount: number;

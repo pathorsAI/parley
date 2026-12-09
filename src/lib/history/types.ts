@@ -16,8 +16,9 @@ import type {
   TranscriptSegment,
 } from "../types";
 
-/** Where a saved session came from: a captured live meeting or an upload. */
-export type HistorySource = "live" | "upload";
+/** Where a saved session came from: a captured live meeting, an upload, or a
+ *  recording an extension imported (a meeting bot's transcript). */
+export type HistorySource = "live" | "upload" | "extension";
 
 /** The full saved session — everything needed to replay it and show its analysis. */
 export interface HistoryEntry {
@@ -25,6 +26,11 @@ export interface HistoryEntry {
   /** Display title — live: "即時會議 · <date>"; upload: the original file name. */
   title: string;
   source: HistorySource;
+  /** source "extension": the extension that imported it, and the id that
+   *  extension gave it (`externalId`), which a second import of the same
+   *  meeting is matched on. */
+  extensionId?: string;
+  externalId?: string;
   createdAt: number;
   durationMs: number;
   /** Diarized + timestamped transcript (same shape as live/replay). */
@@ -176,6 +182,9 @@ export interface HistoryEntrySummary {
   id: string;
   title: string;
   source: HistorySource;
+  /** Mirrors {@link HistoryEntry.extensionId} / externalId. */
+  extensionId?: string;
+  externalId?: string;
   createdAt: number;
   durationMs: number;
   /** Distinct speaker count among spoken segments. */

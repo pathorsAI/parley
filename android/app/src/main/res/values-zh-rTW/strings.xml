@@ -54,6 +54,7 @@
     <string name="recording_untitled">未命名錄音</string>
     <string name="recording_source_upload">上傳</string>
     <string name="recording_source_live">現場</string>
+    <string name="recording_source_extension">外掛</string>
     <string name="recording_meta_speakers">講者</string>
     <string name="home_recording_actions">錄音選項</string>
     <string name="home_delete_recording">刪除錄音</string>

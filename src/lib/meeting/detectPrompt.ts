@@ -141,7 +141,7 @@ export function initMeetingDetect(): () => void {
       const s = useStore.getState();
       s.updateSettings({ meetingDetectMutedApps: muteApp(s.settings.meetingDetectMutedApps, state.app) });
     } else if (action === "start") {
-      void startFromPrompt(state.draft?.id ?? null);
+      void startFromPrompt(state.draft?.id ?? null, state.app.appName || null);
     }
   };
 
@@ -188,12 +188,12 @@ export function initMeetingDetect(): () => void {
 /** Start recording the way the app's own Start does — from the draft when one
  *  is due. A start that was refused (no key, signed out) explains itself in
  *  the main window, so bring that window up. */
-async function startFromPrompt(draftId: string | null): Promise<void> {
+async function startFromPrompt(draftId: string | null, appName: string | null): Promise<void> {
   try {
     // A draft that is gone (or a meeting already running) falls back to
     // the plain start, which explains a running meeting itself.
     if (draftId) useStore.getState().takeDraft(draftId);
-    await beginMeeting();
+    await beginMeeting({ meetingApp: appName });
   } catch (error) {
     log.error("meeting-prompt: start failed", { error: String(error) });
   }

@@ -17,6 +17,7 @@ import { CoachFeed } from "./CoachFeed";
 import { TodosPanel } from "../sidebar/TodosPanel";
 import { FindingsPanel } from "../analysis/FindingsPanel";
 import { LiveSuggestionBar, OpeningAgendaBar } from "./LiveSuggestion";
+import { ExtensionLiveStrip } from "../extensions/ExtensionLiveStrip";
 
 /**
  * Persistent mic-only warning (⑥): the system-audio capture failing means the
@@ -193,6 +194,7 @@ export function LiveScreen() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
     <LiveBanners />
+    <ExtensionLiveStrip />
     <OpeningAgendaBar className="mx-3 mt-2" />
     <LiveSuggestionBar className="mx-3 my-2" />
     <ResizablePanelGroup

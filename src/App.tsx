@@ -1,3 +1,4 @@
+import { listenForExtensions } from "./lib/extensions/bridge";
 import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -208,6 +209,8 @@ const App = () => {
     track(listenForMeetingWarning());
     track(listenForLocalSttSlow());
     track(listenForTranscriptionLink());
+    // Desktop extensions: the installed list, their imports and live sources.
+    track(listenForExtensions());
     // A meeting the computer slept through ends (and is saved) on wake.
     track(listenForSystemWake());
     track(listenForSettings());

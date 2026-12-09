@@ -2,6 +2,8 @@
 // silence padding, reopen policy) — compiled into tests everywhere so it is
 // exercised on macOS CI as well.
 pub mod aec;
+// Audio an extension streams into the meeting (extensions::live).
+pub mod external;
 #[cfg(any(target_os = "windows", test))]
 pub mod loopback;
 pub mod microphone;

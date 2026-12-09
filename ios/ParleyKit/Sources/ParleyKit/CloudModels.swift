@@ -20,7 +20,9 @@ public struct CloudUser: Codable, Equatable, Sendable {
 public struct CloudRecordingSummary: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public var title: String
-    public let source: String  // "live" | "upload"
+    /// "live" | "upload" | "extension" — kept a string so a source this
+    /// build has never heard of still decodes. Read it through `sourceKind`.
+    public let source: String
     public let createdAt: Double
     public let durationMs: Double
     public let speakerCount: Int?
@@ -31,11 +33,14 @@ public struct CloudRecordingSummary: Codable, Equatable, Identifiable, Sendable 
     public var folderId: String?
     /// Server push time (epoch ms) — last-writer-wins ordering across devices.
     public let updatedAt: Double?
+    /// Which extension imported the recording ("recall-meet"), when `source`
+    /// is "extension". Optional: older payloads and every other source omit it.
+    public let extensionId: String?
 
     public init(
         id: String, title: String, source: String, createdAt: Double, durationMs: Double,
         speakerCount: Int?, findingsCount: Int?, actionItemsCount: Int?, hasAudio: Bool,
-        snippet: String?, folderId: String?, updatedAt: Double?
+        snippet: String?, folderId: String?, updatedAt: Double?, extensionId: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -49,6 +54,33 @@ public struct CloudRecordingSummary: Codable, Equatable, Identifiable, Sendable 
         self.snippet = snippet
         self.folderId = folderId
         self.updatedAt = updatedAt
+        self.extensionId = extensionId
+    }
+
+    /// Where the recording came from, as the library marks it.
+    public var sourceKind: RecordingSourceKind { RecordingSourceKind(source: source) }
+
+    /// Imported by a third-party extension rather than recorded or uploaded.
+    public var isExtension: Bool { sourceKind == .extension }
+}
+
+/// Where a recording came from — the `source` field of a summary and its meta,
+/// mapped once so views never compare raw strings.
+public enum RecordingSourceKind: Equatable, Sendable {
+    /// Captured live in an app (`"live"`).
+    case live
+    /// An imported audio file (`"upload"`) — and any source this build does
+    /// not know, which is the most neutral thing to call it.
+    case upload
+    /// Imported through a Parley Cloud extension (`"extension"`).
+    case `extension`
+
+    public init(source: String) {
+        switch source {
+        case "live": self = .live
+        case "extension": self = .extension
+        default: self = .upload
+        }
     }
 }
 
@@ -444,7 +476,8 @@ extension CloudRecordingSummary {
             snippet: Self.snippet(of: finals),
             folderId: meta.folderId,
             // Server push time is the server's to set.
-            updatedAt: nil)
+            updatedAt: nil,
+            extensionId: (meta.raw["extensionId"] as? String) ?? fallback?.extensionId)
     }
 
     /// How many people the transcript accounts for. A transcript with turns in

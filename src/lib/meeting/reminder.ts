@@ -66,6 +66,11 @@ function fire(draft: MeetingDraft): void {
   const s = useStore.getState();
   if (draft.meetingAt == null) return;
   s.markDraftReminded(draft.id, draft.meetingAt);
+  // Extensions with drafts:read hear about it whether or not a meeting is
+  // already recording (a meeting bot joins on this).
+  import("../extensions/bridge")
+    .then(({ notifyDraftUpcoming, draftForExtension }) => notifyDraftUpcoming(draftForExtension(draft)))
+    .catch(() => {});
   // Already recording: the reminder has nothing left to say.
   if (isLiveMeetingActive()) return;
   const minutes = Math.max(0, Math.round((draft.meetingAt - Date.now()) / 60_000));

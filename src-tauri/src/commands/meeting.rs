@@ -56,6 +56,82 @@ pub struct MeetingState {
     /// Meetings stopped but not yet handed to the frontend (encoding). Their
     /// journals must not be recovered as crashed meanwhile.
     stopping: Mutex<Vec<String>>,
+    /// How the recording meeting's sessions are set up, kept so an
+    /// extension's audio stream can join it as one more session (see
+    /// [`attach_extension_audio`]). Set by a start, cleared by the teardown.
+    live_template: Mutex<Option<LiveTemplate>>,
+}
+
+/// What an extra session of the recording meeting needs: its provider and
+/// config, its wiring, and the capture gate its threads follow.
+struct LiveTemplate {
+    provider: SttProvider,
+    diarization: bool,
+    config: TranscribeConfig,
+    wiring: MeetingWiring,
+    gate: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// The meeting that is recording right now, if any (id and start time).
+pub fn recording_meeting(app: &AppHandle) -> Option<JournalMeta> {
+    let coord = app.state::<MicCoordinator>();
+    if coord.owner() != Some(MicUser::Meeting) {
+        return None;
+    }
+    app.state::<MeetingState>().current.lock().unwrap().clone()
+}
+
+/// Join an extension's audio stream to the recording meeting as one more
+/// transcription session, with the user's own provider, labelled `label`
+/// (`ext:<id>`). Returns the inlet the stream's socket feeds.
+///
+/// The session is like the meeting's own: it redials dropped connections,
+/// honours pause, and ends with the meeting (its capture thread follows the
+/// meeting's gate; the teardown aborts its task after the flush grace). Two
+/// differences: its audio is not recorded (the meeting's recording is this
+/// computer's mic and system audio; a bot's copy of the call would double
+/// it), and a failure no redial can fix raises [`crate::extensions::LIVE_ERROR_EVENT`]
+/// instead of `meeting://error`, so a bad extension stream never ends the
+/// meeting. `leg` numbers this stream's attaches so their segment ids stay
+/// distinct; `offset_ms` puts its timestamps on the meeting's clock.
+pub fn attach_extension_audio(
+    app: &AppHandle,
+    label: &'static str,
+    leg: u32,
+    offset_ms: u64,
+) -> Result<std::sync::mpsc::Sender<Vec<i16>>, String> {
+    let state = app.state::<MeetingState>();
+    let coord = app.state::<MicCoordinator>();
+    if coord.owner() != Some(MicUser::Meeting) {
+        return Err("no meeting is recording".into());
+    }
+    let template = state.live_template.lock().unwrap();
+    let t = template.as_ref().ok_or("no meeting is recording")?;
+    let (inlet, source) = crate::audio::external::ExternalAudio::channel();
+    let rx = spawn_capture(&coord, MicUser::Meeting, source, t.gate.clone(), label)?;
+    let session = MeteredSession {
+        provider: t.provider,
+        config: TranscribeConfig {
+            diarization: t.diarization,
+            leg,
+            time_offset_ms: offset_ms,
+            level_events: false,
+            ..t.config.clone()
+        },
+        label,
+        recorder: None,
+        error_event: crate::extensions::LIVE_ERROR_EVENT,
+        error_mute: Some(t.wiring.error_mute.clone()),
+        cutoff: None,
+        paused: Some(t.wiring.paused.clone()),
+        session: None,
+        reconnect: true,
+    };
+    drop(template);
+    let task = run_metered_session(app, rx, session);
+    state.tasks.lock().unwrap().push(task);
+    log::info!("meeting: extension audio session {label} joined (leg {leg}, +{offset_ms} ms)");
+    Ok(inlet)
 }
 
 /// Whether a live meeting is currently recording. The Settings UI uses this to
@@ -203,6 +279,9 @@ pub fn start_meeting(
     // computer's microphone, which the 評分 report needs to score the user
     // alone. Costs a second STT session. `false` restores the 1x mixed mode.
     separate_tracks: Option<bool>,
+    // The app the meeting runs in, when the frontend knows it (a detected
+    // call). Only passed on to extensions in `meeting.started`.
+    meeting_app: Option<String>,
 ) -> Result<(), String> {
     let provider = SttProvider::from_id(&provider).map_err(|e| e.to_string())?;
     let relay_endpoint = relay_url.filter(|u| !u.trim().is_empty());
@@ -264,7 +343,25 @@ pub fn start_meeting(
         wiring,
     };
     let tasks = start_meeting_captures(&app, &coord, &gate, input_device, &sessions);
-    finish_meeting_start(&app, &state, &coord, tasks);
+    *state.live_template.lock().unwrap() = Some(LiveTemplate {
+        provider: sessions.provider,
+        diarization: sessions.diarization,
+        config: sessions.config.clone(),
+        wiring: sessions.wiring.clone(),
+        gate: gate.clone(),
+    });
+    if finish_meeting_start(&app, &state, &coord, tasks) {
+        if let Some(meta) = state.current.lock().unwrap().clone() {
+            crate::extensions::meeting_started(
+                &app,
+                &meta.meeting_id,
+                meta.started_at_ms,
+                meeting_app.filter(|a| !a.trim().is_empty()),
+            );
+        }
+    } else {
+        *state.live_template.lock().unwrap() = None;
+    }
     Ok(())
 }
 
@@ -288,6 +385,7 @@ struct MeetingSessions {
 }
 
 /// The per-meeting state a session is wired to (see [`arm_meeting`]).
+#[derive(Clone)]
 struct MeetingWiring {
     recorder: RecorderBuf,
     error_mute: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -652,13 +750,13 @@ fn finish_meeting_start(
     state: &MeetingState,
     coord: &MicCoordinator,
     tasks: Vec<tauri::async_runtime::JoinHandle<()>>,
-) {
+) -> bool {
     let mut adopted = state.tasks.lock().unwrap();
     adopted.extend(tasks);
     if !adopted.is_empty() {
         drop(adopted);
         let _ = app.emit("meeting://status", "recording");
-        return;
+        return true;
     }
     drop(adopted);
     // Release the mic claim too: nothing is capturing, so voice typing /
@@ -674,6 +772,7 @@ fn finish_meeting_start(
             "message": "no audio source could be started",
         }),
     );
+    false
 }
 
 /// Shared meeting teardown: mute this session's error surface, release the
@@ -684,6 +783,7 @@ fn teardown_meeting(
     app: &AppHandle,
     state: &State<MeetingState>,
     coord: &State<MicCoordinator>,
+    cancelled: bool,
 ) -> Option<(Recording, Option<JournalMeta>)> {
     // Direct-cancel safety net for the transcription sessions. Stopping the
     // capture below starts the graceful capture→channel-close cascade, which
@@ -721,8 +821,15 @@ fn teardown_meeting(
     // session via channel close. See MicCoordinator for the gate/detach story.
     coord.stop(MicUser::Meeting);
     let _ = app.emit("meeting://status", "stopped");
+    let had_template = state.live_template.lock().unwrap().take().is_some();
+    let meta = state.current.lock().unwrap().clone();
+    if had_template {
+        if let Some(m) = &meta {
+            crate::extensions::meeting_stopped(app, &m.meeting_id, m.started_at_ms, cancelled);
+        }
+    }
     let recording = state.recorder.lock().unwrap().lock().unwrap().take()?;
-    Some((recording, state.current.lock().unwrap().clone()))
+    Some((recording, meta))
 }
 
 /// Cut a recording down to its first `keep_ms` (16 kHz mono). `None`, or a
@@ -753,7 +860,7 @@ pub fn stop_meeting(
     coord: State<MicCoordinator>,
     keep_ms: Option<u64>,
 ) -> Result<(), String> {
-    let Some((recording, meta)) = teardown_meeting(&app, &state, &coord) else {
+    let Some((recording, meta)) = teardown_meeting(&app, &state, &coord, false) else {
         // Nothing was recording (a repeated stop). Still release the spinner.
         let _ = app.emit("meeting://recording-discarded", serde_json::json!({}));
         return Ok(());
@@ -888,7 +995,7 @@ pub fn cancel_meeting(
     state: State<MeetingState>,
     coord: State<MicCoordinator>,
 ) -> Result<(), String> {
-    match teardown_meeting(&app, &state, &coord) {
+    match teardown_meeting(&app, &state, &coord, true) {
         Some((Recording { pcm, journal, .. }, _)) => {
             log::info!("meeting: cancelled, discarding {} samples", pcm.len());
             if let Some(j) = journal {

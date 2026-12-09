@@ -3,7 +3,8 @@ import { useLiveStore, useStore, isMeetingActive, meetingElapsedMs } from "./sto
 import { normalizeTranscriptText } from "./textNormalize";
 import { log } from "./log";
 import { translate } from "../i18n/messages";
-import type { Source } from "./types";
+import { isExtensionSource, type Source } from "./types";
+import { speakerKey } from "./speakers/labels";
 import { isLocalFailureCode, showLocalFailureToast } from "./transcription/localAlerts";
 import { failureMessageKey } from "./transcription/errors";
 import { stopBackendMeeting } from "./meeting/controls";
@@ -30,13 +31,22 @@ export async function listenForTranscript(): Promise<UnlistenFn> {
     // Voice-typing dictation and onboarding's mic check stream over the same
     // event but aren't a meeting's transcript — keep them out of the store.
     if (p.source === "voice-typing" || p.source === "mic-check") return;
+    const external = isExtensionSource(p.source);
     normalizeTranscriptText(p.text)
       .then((text) => {
+        const live = useLiveStore.getState();
+        // An extension knows its speakers by name (a meeting bot sees the
+        // call's participants): name the speaker once, unless the user
+        // already named it.
+        if (external && p.speaker > 0 && p.speaker_name?.trim()) {
+          const key = speakerKey({ source: p.source as Source, speaker: p.speaker });
+          if (!live.speakerNames[key]) live.setSpeakerName(key, p.speaker_name);
+        }
         // The running meeting's transcript: the live store, whatever the main
         // window is showing.
-        useLiveStore.getState().upsertSegment({
+        live.upsertSegment({
           id: p.id,
-          // A meeting's segments are "me" | "them".
+          // A meeting's segments are "me" | "them" | "mix", or an extension's "ext:<id>".
           source: p.source as Source,
           speaker: p.speaker,
           text,
@@ -44,7 +54,9 @@ export async function listenForTranscript(): Promise<UnlistenFn> {
           startMs: p.start_ms,
           endMs: p.end_ms,
         });
-        if (p.is_final) sampleFinalLag(p.id, p.end_ms);
+        // Transcript health measures this meeting's own transcription; an
+        // extension's lines arrive on the extension's schedule.
+        if (p.is_final && !external) sampleFinalLag(p.id, p.end_ms);
       })
       .catch((error) => {
         log.warn("transcript: conversion failed", { segmentId: p.id, error: String(error) });
@@ -135,6 +147,12 @@ export async function listenForMeetingError(): Promise<UnlistenFn> {
 export async function listenForTranscriptionLink(): Promise<UnlistenFn> {
   return listenIfTauri(MEETING_TRANSCRIPTION_EVENT, (event) => {
     const p = event.payload;
+    // An extension's audio stream redialling is that extension's business:
+    // the meeting's own link (and its "reconnecting" banner) is unaffected.
+    if (isExtensionSource(p.source)) {
+      log.info("meeting: extension audio link", { source: p.source, state: p.state });
+      return;
+    }
     const store = useLiveStore.getState();
     if (p.state === "reconnecting") {
       log.info("meeting: transcription reconnecting", {

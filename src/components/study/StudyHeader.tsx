@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { FilingRow } from "./FilingRow";
+import { ExtensionActionButtons } from "../extensions/ExtensionActionButtons";
 
 const TAB_LABEL: Record<StudyTab, TranslationKey> = {
   summary: "study.tab.summary",
@@ -57,12 +58,17 @@ export function StudyHeader({
   onPickerOpenChange: (open: boolean) => void;
 }>) {
   const entryId = useStore((s) => s.loadedHistoryId);
+  const readOnly = useStore((s) => s.replayReadOnly);
   return (
     <header className="shrink-0 border-b border-border px-6 pt-4">
       <div className="flex items-center gap-2">
         {/* Keyed by recording: the title types itself in once per recording. */}
         <RecordingTitle key={entryId ?? "unsaved"} />
         <StudyCopyMenu tab={tab} />
+        {/* Only a saved, local recording has an id an extension can act on. */}
+        {entryId && !readOnly && (
+          <ExtensionActionButtons place="recording" context={{ on: "recording", recordingId: entryId }} />
+        )}
       </div>
       <div className="mt-1.5">
         <FilingRow pickerOpen={pickerOpen} onPickerOpenChange={onPickerOpenChange} />

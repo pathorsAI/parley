@@ -38,6 +38,8 @@ export function buildSummary(entry: HistoryEntry): HistoryEntrySummary {
     id: entry.id,
     title: entry.title,
     source: entry.source,
+    ...(entry.extensionId ? { extensionId: entry.extensionId } : {}),
+    ...(entry.externalId ? { externalId: entry.externalId } : {}),
     createdAt: entry.createdAt,
     durationMs: entry.durationMs,
     speakerCount: speakerCountOf(entry),
@@ -133,6 +135,12 @@ export async function rewriteEntryNow(
   const next = change(meta);
   if (!next) return null;
   await ipc.saveHistoryEntry(saveEntryArgs(id, next));
+  // The first completed analysis is an event extensions may subscribe to.
+  if (next.analyzed && !meta.analyzed) {
+    import("../extensions/bridge")
+      .then(({ notifyRecordingAnalyzed }) => notifyRecordingAnalyzed(id, next.title))
+      .catch(() => {});
+  }
   return next;
 }
 

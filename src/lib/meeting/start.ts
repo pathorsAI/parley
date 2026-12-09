@@ -36,12 +36,12 @@ export function isStartingMeeting(): boolean {
  * The checks themselves are `prepareTranscription("meeting", …)`, shared with
  * voice typing and uploads; this only decides how a refusal is shown.
  */
-export async function beginMeeting(): Promise<void> {
+export async function beginMeeting(options: { meetingApp?: string | null } = {}): Promise<void> {
   if (starting) return;
   starting = true;
   try {
     if (!(await readyToStart())) return;
-    await start();
+    await start(options.meetingApp ?? null);
   } finally {
     starting = false;
   }
@@ -102,7 +102,7 @@ export async function endAndStartNew(): Promise<void> {
 
 const openTranscriptionSettings = () => openSettings("transcription");
 
-async function start(): Promise<void> {
+async function start(meetingApp: string | null): Promise<void> {
   const s = useStore.getState();
   const { settings } = s;
   const t = (key: TranslationKey) => translate(settings.language, key);
@@ -124,7 +124,7 @@ async function start(): Promise<void> {
   beginLiveSession();
 
   if (prepared.ok) {
-    await openCaptureSession(settings, prepared.request);
+    await openCaptureSession(settings, prepared.request, meetingApp);
   } else if (prepared.code === "signin") {
     // Hosted STT selected but no usable cloud session — never fake it with a
     // mock transcript; tell the user to sign in and back out of "recording".
@@ -152,7 +152,11 @@ async function start(): Promise<void> {
 /** The real capture path: hand the configured provider to Rust. Any failure
  *  backs the UI out of "recording" rather than leaving a recorder that isn't
  *  recording. */
-async function openCaptureSession(settings: Settings, request: TranscriptionRequest): Promise<void> {
+async function openCaptureSession(
+  settings: Settings,
+  request: TranscriptionRequest,
+  meetingApp: string | null,
+): Promise<void> {
   const meetingId = useLiveStore.getState().liveMeetingId;
   // Before the call: an End pressed while the start is in flight must still
   // find this meeting's snapshot waiting for its recording.
@@ -185,6 +189,8 @@ async function openCaptureSession(settings: Settings, request: TranscriptionRequ
       // same ones it mishears in a meeting.
       vocabulary: request.vocabulary,
       meetingId,
+      // The detected call's app (Zoom, Chrome…), told to extensions in meeting.started.
+      meetingApp,
     });
     // start_meeting arms every meeting unmuted. A mute pressed while it was in
     // flight may have reached the backend first and been reset by it: send the
