@@ -65,7 +65,7 @@ sha2 = "0.10"
 # packages (already in the tree through rustls), and reading the package, a
 # zip archive (already in the tree; deflate through flate2, also in the tree).
 ring = "0.17"
-zip = { version = "4.6", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Pure-Rust symmetric eigendecomposition for NME spectral-clustering diarization
 # (no LAPACK/BLAS — keeps the no-native-deps posture of the load-dynamic ort setup).
 nalgebra = "0.35"
