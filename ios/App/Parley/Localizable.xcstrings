@@ -2816,6 +2816,23 @@
         }
       }
     },
+    "EXTENSION" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extension"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外掛"
+          }
+        }
+      }
+    },
     "Edit saved info" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -70,7 +70,12 @@ data class MeResponse(
 data class RecordingSummary(
     val id: String,
     val title: String,
-    /** "live" (captured in-app) or "upload" (an imported audio file). */
+    /**
+     * "live" (captured in-app), "upload" (an imported audio file) or
+     * "extension" (imported through a Parley Cloud extension). Kept a string so
+     * a source this build has never heard of still decodes; read it through
+     * [sourceKind].
+     */
     val source: String,
     @Serializable(with = EpochMillisSerializer::class) val createdAt: Double,
     @Serializable(with = EpochMillisSerializer::class) val durationMs: Double,
@@ -82,7 +87,18 @@ data class RecordingSummary(
     val folderId: String? = null,
     /** Server push time (epoch ms) — last-writer-wins ordering across devices. */
     @Serializable(with = EpochMillisSerializer::class) val updatedAt: Double? = null,
+    /**
+     * Which extension imported the recording ("recall-meet"), when [source] is
+     * "extension". Optional: older payloads and every other source omit it.
+     */
+    val extensionId: String? = null,
 ) {
+    /** Where the recording came from, as the library marks it. */
+    val sourceKind: RecordingSource.Kind get() = RecordingSource.kind(source)
+
+    /** Imported by a third-party extension rather than recorded or uploaded. */
+    val isExtension: Boolean get() = sourceKind == RecordingSource.Kind.EXTENSION
+
     companion object {
         /**
          * How many people the transcript accounts for. A transcript with turns
@@ -127,6 +143,7 @@ data class RecordingSummary(
                 snippet = snippet(segments),
                 folderId = meta.folderId,
                 updatedAt = null,
+                extensionId = meta.extensionId,
             )
         }
 
@@ -425,6 +442,9 @@ class RecordingMeta(val raw: JsonObject) {
     val id: String get() = raw.stringOrNull("id").orEmpty()
     val title: String get() = raw.stringOrNull(TITLE).orEmpty()
     val source: String get() = raw.stringOrNull("source") ?: "live"
+
+    /** The importing extension's id, when [source] is "extension"; null otherwise. */
+    val extensionId: String? get() = raw.stringOrNull("extensionId")
     val createdAt: Double get() = raw.numberOrNull("createdAt") ?: 0.0
     val durationMs: Double get() = raw.numberOrNull("durationMs") ?: 0.0
     val analyzed: Boolean get() = raw.booleanOrNull("analyzed") ?: false
@@ -941,4 +961,21 @@ object RecordingSource {
 
     /** Imported from an existing audio file — Android/desktop only. */
     const val UPLOAD = "upload"
+
+    /** Imported through a Parley Cloud extension (the summary also names it, `extensionId`). */
+    const val EXTENSION = "extension"
+
+    /** The three ways the library marks a recording's origin. */
+    enum class Kind { LIVE, UPLOAD, EXTENSION }
+
+    /**
+     * Maps a `source` string to how the library marks it. A source this build
+     * does not know reads as an upload, the most neutral of the three — iOS
+     * `RecordingSourceKind`.
+     */
+    fun kind(source: String): Kind = when (source) {
+        LIVE -> Kind.LIVE
+        EXTENSION -> Kind.EXTENSION
+        else -> Kind.UPLOAD
+    }
 }

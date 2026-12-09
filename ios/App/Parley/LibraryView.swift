@@ -2277,12 +2277,20 @@ private struct RecordingCard: View {
     }
 
     /// Where the recording came from, as a glyph (`RecordingSourceIcon`):
-    /// the waveform for live, the upload mark for a file. The bundled sample
-    /// also says 範例, since it is neither the user's meeting nor their file.
+    /// the waveform for live, the upload mark for a file, the puzzle piece
+    /// for an extension import. The bundled sample also says 範例, since it is
+    /// neither the user's meeting nor their file, and an extension import says
+    /// 外掛, since its glyph is the least familiar of the three.
     @ViewBuilder
     private var badge: some View {
         RecordingSourceIcon(source: summary.source)
             .font(.parley.footnote)
+        if summary.isExtension {
+            RecordingSourceIcon.label(.extension)
+                .font(.parley.caption2.weight(.semibold))
+                .foregroundStyle(Color(.secondaryLabel))
+                .accessibilityHidden(true)
+        }
         if SampleManifest.isSample(id: summary.id) {
             Text("SAMPLE")
                 .font(.parley.caption2.weight(.semibold))

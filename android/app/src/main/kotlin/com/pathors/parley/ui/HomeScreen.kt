@@ -91,6 +91,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -108,6 +109,7 @@ import com.pathors.parley.R
 import com.pathors.parley.cloud.CloudFolder
 import com.pathors.parley.cloud.CloudOrg
 import com.pathors.parley.cloud.OrgRole
+import com.pathors.parley.cloud.RecordingSource
 import com.pathors.parley.cloud.RecordingSummary
 import com.pathors.parley.kit.CloudMeetingDraft
 import com.pathors.parley.library.FolderColor
@@ -2189,7 +2191,8 @@ private fun RecordingRow(
 /**
  * The row's words — iOS `RecordingCard`: where it came from as a glyph
  * ([RecordingSourceIcon]; the bundled sample also says 範例, since it is
- * neither the user's meeting nor their file), the title, then one line: when
+ * neither the user's meeting nor their file, and an extension import says 外掛,
+ * since its glyph is the least familiar of the three), the title, then one line: when
  * the meeting was and how many people spoke ([RecordingMetaLine]), and at the
  * far end where the audio is ([AudioIndicator]). No transcript snippet,
  * duration, folder or findings.
@@ -2211,6 +2214,19 @@ private fun RecordingRowText(model: RecordingRowModel, compact: Boolean, modifie
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.padding(top = 3.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            if (recording.isExtension) {
+                Text(
+                    text = stringResource(recordingSourceLabel(RecordingSource.Kind.EXTENSION)),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    // The icon already says it to TalkBack.
+                    modifier = Modifier.padding(top = 3.dp).clearAndSetSemantics {},
                 )
                 Spacer(Modifier.width(6.dp))
             }

@@ -1678,7 +1678,8 @@ final class MeetingUploader {
             hasAudio: true,
             snippet: CloudRecordingSummary.snippet(of: segments),
             folderId: meta.folderId,
-            updatedAt: nil)
+            updatedAt: nil,
+            extensionId: meta.raw["extensionId"] as? String)
     }
 
     // MARK: re-transcribing on request
