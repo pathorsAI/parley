@@ -1,5 +1,18 @@
 #!/bin/sh
 # Desktop host launcher referenced by manifest.json (hosts.desktop.command).
 # Requires Node >= 22.18 (runs TypeScript directly via type stripping).
+#
+# On macOS an app opened from the Dock has a minimal PATH, so look for node in
+# the usual install locations too. Set PARLEY_NODE to pin an interpreter.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.local/bin"
+node="${PARLEY_NODE:-$(command -v node)}"
+if [ -z "$node" ]; then
+  # nvm installs: take the newest version.
+  for n in "$HOME"/.nvm/versions/node/*/bin/node; do [ -x "$n" ] && node="$n"; done
+fi
+if [ -z "$node" ]; then
+  echo "recall-meet: node not found; install Node >= 22.18 or set PARLEY_NODE" >&2
+  exit 1
+fi
 here="$(cd "$(dirname "$0")/.." && pwd)"
-exec node "$here/src/desktop/main.ts" "$@"
+exec "$node" "$here/src/desktop/main.ts" "$@"

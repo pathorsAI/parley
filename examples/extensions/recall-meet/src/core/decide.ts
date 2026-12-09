@@ -1,7 +1,7 @@
 // Host-independent event handling: "given a Parley event, should we send a bot,
 // and with what?" Kept free of transport details so it is easy to test and reuse.
 
-import type { ActionInvokedData, DraftRef, MeetingStartedData, ParleyEvent } from "./parley.ts";
+import type { ActionInvokedData, DraftRef, DraftUpcomingData, MeetingStartedData, ParleyEvent } from "./parley.ts";
 import { SEND_BOT_ACTION } from "./parley.ts";
 import { normalizeMeetUrl } from "./meet.ts";
 import { joinAtFor } from "./recall.ts";
@@ -26,17 +26,13 @@ export interface DecideOptions {
 
 export type Decision = { kind: "send-bot"; plan: BotPlan } | { kind: "ignore"; reason: string };
 
-function draftOf(d: ActionInvokedData): DraftRef {
-  return { ...d, ...(d.draft ?? {}) };
-}
-
 export function decide(event: ParleyEvent, opts: DecideOptions): Decision {
   const now = opts.now ?? new Date();
   switch (event.type) {
     case "action.invoked": {
       const data = event.data as unknown as ActionInvokedData;
       if (data.actionId !== SEND_BOT_ACTION) return { kind: "ignore", reason: `unknown action ${data.actionId}` };
-      const draft = draftOf(data);
+      const draft: DraftRef = data.draft ?? {};
       const meetingUrl = normalizeMeetUrl(draft.meetingUrl);
       if (!meetingUrl) return { kind: "ignore", reason: "action has no Google Meet URL" };
       return {
@@ -44,9 +40,9 @@ export function decide(event: ParleyEvent, opts: DecideOptions): Decision {
         plan: {
           meetingUrl,
           // A button press means "now" unless the draft is far enough out to schedule.
-          joinAt: joinAtFor(draft.startsAt, now),
+          joinAt: joinAtFor(draft.startsAt ?? undefined, now),
           title: draft.title,
-          draftId: draft.draftId ?? draft.id,
+          draftId: draft.id,
           meetingId: data.meetingId,
           trigger: "action",
         },
@@ -54,16 +50,16 @@ export function decide(event: ParleyEvent, opts: DecideOptions): Decision {
     }
     case "draft.upcoming": {
       if (!opts.autoJoin) return { kind: "ignore", reason: "auto-join disabled" };
-      const draft = event.data as unknown as DraftRef;
+      const draft = (event.data as unknown as DraftUpcomingData).draft ?? {};
       const meetingUrl = normalizeMeetUrl(draft.meetingUrl);
       if (!meetingUrl) return { kind: "ignore", reason: "draft has no Google Meet URL" };
       return {
         kind: "send-bot",
         plan: {
           meetingUrl,
-          joinAt: joinAtFor(draft.startsAt, now),
+          joinAt: joinAtFor(draft.startsAt ?? undefined, now),
           title: draft.title,
-          draftId: draft.draftId ?? draft.id,
+          draftId: draft.id,
           trigger: "draft",
         },
       };

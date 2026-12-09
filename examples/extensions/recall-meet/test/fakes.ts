@@ -136,7 +136,9 @@ export class FakeParleyDesktop {
   private autoReply(msg: any): void {
     if (msg.id === undefined || !msg.method) return;
     if (msg.method === "live.attach") this.reply(msg.id, { streamId: "s_1" });
-    else if (msg.method === "recordings.import") this.reply(msg.id, { id: "rec_local_1", source: "extension", audioUpload: null });
+    else if (msg.method === "recordings.import") {
+      this.reply(msg.id, { id: "rec_local_1", source: "extension", extensionId: "recall-meet", duplicate: false });
+    }
     else this.send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "nope" } });
   }
 
@@ -149,7 +151,11 @@ export class FakeParleyDesktop {
   }
 
   event(type: string, data: unknown): void {
-    this.send({ jsonrpc: "2.0", method: "event", params: { type, data } });
+    this.notify("event", { type, data });
+  }
+
+  notify(method: string, params: unknown): void {
+    this.send({ jsonrpc: "2.0", method, params });
   }
 
   request(method: string, params?: unknown): Promise<any> {

@@ -3,14 +3,13 @@
 A **desktop extension** for Parley. When you press "Send a bot" on a meeting draft, it asks
 [Recall.ai](https://www.recall.ai) to send a bot into the Google Meet. The bot's transcript, with real
 participant names, then streams into the meeting Parley is recording as an extra live source labelled
-**Meet**. If live streaming isn't set up, the transcript is imported into Parley after the meeting
-instead.
+**Google Meet bot**. If live streaming isn't set up, or Parley isn't recording that meeting, the
+transcript is imported into Parley after the meeting instead.
 
 It is meant to be read, run and modified. Fork it to wire up another meeting-bot vendor.
 
-> **Status: pre-release.** Parley's extension host is still being built. This example follows the
-> current draft of the extension interface. Message names and payloads may change before the
-> interface ships, and this example will be updated with it. You bring your own Recall.ai API key.
+> It follows [Parley desktop extension protocol v1](../../../docs/design/extension-protocol.md); read
+> that document for the full rules. You bring your own Recall.ai API key.
 
 ## How a desktop extension works
 
@@ -22,7 +21,7 @@ writes nothing but protocol messages to stdout and sends its logs to stderr.
 Parley                                   extension (this folder)                 Recall.ai
   │ event {type:"action.invoked"} ───────▶ │                                          │
   │                                        │ ── create bot (meeting URL) ───────────▶ │
-  │ ◀──────────── ui.status "joining…"     │                                          │ bot joins Meet
+  │ ◀──────────── ui.status (busy)         │                                          │ bot joins Meet
   │                                        │ ◀── real-time transcript (signed) ────── │
   │ ◀── live.attach {kind:"transcript"}    │                                          │
   │ ◀── live.push {segments:[…]}           │                                          │
@@ -30,15 +29,17 @@ Parley                                   extension (this folder)                
   │ ◀── recordings.import {segments, …}    │ ◀── finished transcript ──────────────── │
 ```
 
-| Message | Direction | Kind | Shape |
+What this extension uses of the protocol:
+
+| Message | Direction | Kind | Used for |
 |---|---|---|---|
-| `initialize` | Parley → ext | request | → `{ extensionId, live }` |
-| `event` | Parley → ext | notification | `{ type, data }`: `meeting.started`, `meeting.stopped`, `draft.upcoming`, `action.invoked`, `recording.analyzed` |
-| `live.attach` | ext → Parley | request | `{ meetingId, kind: "transcript", label }` → `{ streamId }` |
-| `live.push` | ext → Parley | notification | `{ streamId, segments: [{ startMs, endMs, speaker, text, isFinal }] }` |
-| `recordings.import` | ext → Parley | request | `{ externalId, title, startedAt, durationMs, platform, participants, segments, … }` → `{ id }` |
-| `ui.status` | ext → Parley | notification | `{ meetingId?, draftId?, state, text: { en, "zh-TW" } }` |
-| `shutdown` | Parley → ext | request | the extension stops; it also exits when stdin closes |
+| `initialize` | Parley → ext | request | handshake; answered with `{ extensionId, live }` |
+| `event` | Parley → ext | notification | `action.invoked` (the "Send a bot" button), `draft.upcoming` (auto-join), `meeting.started` / `meeting.stopped` (which meeting is recording) |
+| `shutdown` | Parley → ext | notification | stop and exit within 2 s; it also exits when stdin closes |
+| `live.attach` | ext → Parley | request | `{ meetingId, kind: "transcript", label }` → `{ streamId }`, once per meeting, on the first transcript line |
+| `live.push` | ext → Parley | notification | `{ streamId, segments: [{ startMs, endMs, speaker, text, isFinal }] }`, times relative to the meeting's `startedAt` |
+| `recordings.import` | ext → Parley | request | the whole transcript after the call, with `externalId` = the bot id so retries don't duplicate |
+| `ui.status` | ext → Parley | notification | `{ text: { en, "zh-TW" }, state: "ok" \| "busy" \| "error" }` |
 
 The manifest declares what the extension may do (`scopes`), which events it wants (`events`) and
 which buttons Parley should draw (`actions`). Parley draws all UI; an extension only supplies labels
@@ -77,17 +78,24 @@ npm install
 npm run check
 ```
 
-In Parley, turn on **Settings → Extensions → Developer mode** and load this folder. Developer mode is
+In Parley, turn on **Settings › Extensions › Developer mode** and load this folder. Developer mode is
 for building extensions; normal installs only accept signed packages.
 
-Configuration comes from environment variables while Parley has no extension settings screen:
+`bin/recall-meet` is a shell launcher, so the manifest lists macOS and Linux. An app opened from the
+macOS Dock gets a minimal `PATH`; the launcher also looks in Homebrew, `/usr/local/bin`, Volta and nvm
+locations, and `PARLEY_NODE` pins an interpreter.
+
+Configuration comes from environment variables, because protocol v1 has no extension settings.
+Parley passes its own environment to the extension, so set them where Parley inherits them (on macOS,
+`launchctl setenv RECALL_API_KEY …` and restart Parley) or put them in `bin/recall-meet` in your own
+copy. Without `RECALL_API_KEY` the extension still starts and shows "Set RECALL_API_KEY" as its status.
 
 | Variable | |
 |---|---|
 | `RECALL_API_KEY` | **required**, your Recall.ai key |
 | `RECALL_REGION` | `us-west-2` (default), `us-east-1`, `eu-central-1`, `ap-northeast-1` |
 | `RECALL_LANGUAGE` | `en` turns on Recall's low-latency mode, which is English only |
-| `RECALL_AUTO_JOIN` | `1` sends a bot when Parley reports a Meet meeting started and supplies its URL |
+| `RECALL_AUTO_JOIN` | `1` sends a bot for every upcoming draft (`draft.upcoming`) that has a Meet link |
 | `RECALL_REALTIME_PUBLIC_URL` | `https://` tunnel URL forwarding to the local receiver; turns on live transcript |
 | `RECALL_WEBHOOK_SECRET` | your Recall workspace verification secret (`whsec_…`); **required** for live mode |
 | `RECALL_REALTIME_PORT` | local receiver port, default `8787` |
@@ -107,7 +115,7 @@ the extension waits for the bot to finish (checking about once a minute) and imp
 Talk to it by hand, without Parley:
 
 ```bash
-printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | RECALL_API_KEY=dummy ./bin/recall-meet
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}\n' | RECALL_API_KEY=dummy ./bin/recall-meet
 ```
 
 ## Security notes
@@ -146,15 +154,20 @@ worth protecting.
 - **Non-English "live" lags.** Recall's low-latency streaming is English only. For other languages
   (including Traditional Chinese), Recall runs in accuracy mode, and real-time events can lag
   several minutes.
-- **Auto-join needs a meeting URL.** Parley's `meeting.started` event does not carry a meeting URL
-  yet, so auto-join only works once it does. Until then, use the "Send a bot" button on a draft that
-  has a Meet link.
+- **Which meeting gets the live lines.** A bot is sent from a draft, but `live.attach` needs the
+  meeting Parley is recording. The extension streams into whichever meeting is recording when the
+  first transcript line arrives (tracked from `meeting.started` / `meeting.stopped`). If nothing is
+  recording, it imports the transcript after the call instead. If the recording stops mid-call, the
+  rest is not streamed and not re-imported.
+- **Auto-join is draft-based.** `meeting.started` carries no meeting URL, so auto-join uses
+  `draft.upcoming` (which needs the `drafts:read` scope).
 - **Bot timing.** Recall only guarantees that a bot joins on time when it is scheduled at least 10
   minutes ahead. A button press for a meeting already in progress sends an ad-hoc bot.
 - **Real names cost more.** Recall bills separate per-participant streams (which give real names) at
   about 1.8× the normal rate.
-- **Only final segments are pushed.** Partial segments can't yet be replaced in place, so only final
-  segments go to `live.push`.
+- **Only final segments are pushed by default.** The protocol accepts tentative text
+  (`isFinal: false`, replaced by the next final line); `includePartials` in `recall.ts` turns on
+  Recall's partial events if you want them.
 
 ## Tests
 

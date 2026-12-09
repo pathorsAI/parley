@@ -1,5 +1,5 @@
-// Parley extension contract types (draft interface; may change before release).
-// Desktop extensions receive these events as JSON-RPC notifications.
+// Parley extension protocol v1 types (see docs/design/extension-protocol.md).
+// Desktop extensions receive these events as JSON-RPC `event` notifications.
 
 export type ParleyEventType =
   | "meeting.started"
@@ -25,34 +25,34 @@ export interface MeetingStartedData {
 
 export interface MeetingStoppedData {
   meetingId: string;
+  startedAt?: string;
   stoppedAt?: string;
-  recordingId?: string;
+  cancelled?: boolean;
 }
 
-/** Draft fields an extension may see with `drafts:read`. Shape assumed; see README. */
+/** A draft (planned meeting) as Parley sends it with `drafts:read`. */
 export interface DraftRef {
-  draftId?: string;
   id?: string;
   title?: string;
-  startsAt?: string;
-  meetingUrl?: string;
-  folderId?: string | null;
-  orgId?: string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  meetingUrl?: string | null;
 }
 
-export interface DraftUpcomingData extends DraftRef {}
+export interface DraftUpcomingData {
+  draft: DraftRef;
+}
 
 export interface ActionInvokedData {
   actionId: string;
   /** Where the button was pressed: "draft" | "recording" | "live". */
   on?: string;
-  /** The object the button belongs to. We also accept draft fields at the top level. */
+  /** When `on` is "draft": the draft (full with `drafts:read`, else only `{ id }`). */
   draft?: DraftRef;
+  /** When `on` is "live": the meeting that is recording. */
   meetingId?: string;
-  meetingUrl?: string;
-  draftId?: string;
-  title?: string;
-  startsAt?: string;
+  /** When `on` is "recording". */
+  recordingId?: string;
 }
 
 /** One transcript segment, shared by `live.push` and the import body. */
@@ -89,6 +89,9 @@ export interface ImportResult {
   id: string;
   source?: string;
   extensionId?: string;
+  /** True when this externalId was imported before; the existing recording is returned. */
+  duplicate?: boolean;
+  /** Cloud only: where to upload the audio. The desktop saves the transcript only. */
   audioUpload?: { url: string; multipart?: boolean } | null;
 }
 
