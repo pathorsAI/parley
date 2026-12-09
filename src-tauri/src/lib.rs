@@ -5,6 +5,7 @@ mod cache;
 mod capture;
 mod commands;
 mod diarize;
+mod extensions;
 mod dock_tile;
 mod hardware;
 mod history;
@@ -230,7 +231,16 @@ pub fn run() {
             autostart::clear_show_on_next_launch,
             tray::tray_active,
             tray::set_tray_labels,
-            quit::quit_acknowledged
+            quit::quit_acknowledged,
+            extensions::extensions_list,
+            extensions::extensions_set_developer_mode,
+            extensions::extension_inspect,
+            extensions::extension_install,
+            extensions::extension_set_enabled,
+            extensions::extension_uninstall,
+            extensions::extension_dispatch_event,
+            extensions::extension_invoke_action,
+            extensions::extension_reply
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
@@ -246,6 +256,10 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 if let tauri::RunEvent::Reopen { .. } = event {
                     show_main_window(app);
+                }
+                // Extension processes must not outlive Parley.
+                if let tauri::RunEvent::Exit = event {
+                    extensions::shutdown_all(app);
                 }
             },
         );
@@ -275,6 +289,9 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     notify_sender::claim(&app.config().identifier);
     app.manage(mcp::start(app.handle().clone()));
+    // Desktop extensions: load what is installed and start what is enabled.
+    let ext = extensions::init(app.handle());
+    app.manage(ext);
     // The boot-default push-to-talk combo, live until the frontend
     // applies the saved selection. A failure is logged, not fatal.
     hotkey::register_boot_trigger(app.handle());
