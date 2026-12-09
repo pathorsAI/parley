@@ -52,6 +52,9 @@ struct Stream {
     source: String,
     /// Final segments committed so far (their ids are numbered from here).
     committed: u64,
+    /// An unnamed tentative tail is on screen (cleared by the next unnamed
+    /// final, the way the built-in transcription clears its tail).
+    tail_open: bool,
     /// Speaker name → number within this source (1-based; 0 = no name).
     speakers: HashMap<String, i64>,
     /// The PCM inlet of an audio stream, once its socket has connected.
@@ -164,6 +167,7 @@ impl LiveHub {
                 label: params.label.clone(),
                 source: source.clone(),
                 committed: 0,
+                tail_open: false,
                 speakers: HashMap::new(),
                 audio: None,
                 token,
@@ -213,10 +217,19 @@ impl LiveHub {
             ));
         }
         let n = segments.len();
-        let events: Vec<Value> = segments
-            .into_iter()
-            .map(|seg| to_event(stream, stream_id, seg))
-            .collect();
+        let mut events: Vec<Value> = Vec::with_capacity(n);
+        for seg in segments {
+            let unnamed = seg.id.is_none();
+            let is_final = seg.is_final;
+            let end_ms = seg.end_ms;
+            events.push(to_event(stream, stream_id, seg));
+            if unnamed && !is_final {
+                stream.tail_open = true;
+            } else if unnamed && stream.tail_open {
+                events.push(tail_clear(stream, stream_id, end_ms));
+                stream.tail_open = false;
+            }
+        }
         drop(inner);
         for e in events {
             let _ = app.emit(crate::transcription::common::TRANSCRIPT_EVENT, e);
@@ -367,6 +380,22 @@ fn to_event(stream: &mut Stream, stream_id: &str, seg: PushedSegment) -> Value {
         "is_final": seg.is_final,
         "start_ms": seg.start_ms,
         "end_ms": seg.end_ms,
+        "session": null,
+    })
+}
+
+/// An empty tentative line under the stream's tail id: removes the tail a
+/// final line just replaced.
+fn tail_clear(stream: &Stream, stream_id: &str, at_ms: u64) -> Value {
+    json!({
+        "id": format!("{}~{}-tail", stream.source, stream_id),
+        "source": stream.source,
+        "speaker": 0,
+        "speaker_name": null,
+        "text": "",
+        "is_final": false,
+        "start_ms": at_ms,
+        "end_ms": at_ms,
         "session": null,
     })
 }
@@ -540,6 +569,7 @@ mod tests {
             label: "Meet".into(),
             source: "ext:recall-meet".into(),
             committed: 0,
+            tail_open: false,
             speakers: HashMap::new(),
             audio: None,
             token: None,

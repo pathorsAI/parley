@@ -822,13 +822,13 @@ fn teardown_meeting(
     coord.stop(MicUser::Meeting);
     let _ = app.emit("meeting://status", "stopped");
     let had_template = state.live_template.lock().unwrap().take().is_some();
-    let recording = state.recorder.lock().unwrap().lock().unwrap().take()?;
     let meta = state.current.lock().unwrap().clone();
     if had_template {
         if let Some(m) = &meta {
             crate::extensions::meeting_stopped(app, &m.meeting_id, m.started_at_ms, cancelled);
         }
     }
+    let recording = state.recorder.lock().unwrap().lock().unwrap().take()?;
     Some((recording, meta))
 }
 

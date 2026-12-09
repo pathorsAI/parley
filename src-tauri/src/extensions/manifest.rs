@@ -75,7 +75,7 @@ pub struct DesktopHost {
     /// Extra arguments passed to `command`.
     #[serde(default)]
     pub args: Vec<String>,
-    /// Platforms the command runs on ("macos", "windows").
+    /// Platforms the command runs on ("macos", "windows", "linux").
     pub platforms: Vec<String>,
 }
 

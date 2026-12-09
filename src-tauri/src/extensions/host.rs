@@ -189,7 +189,8 @@ async fn run_once(hub: &Arc<Hub>, launch: &Launch, stop: &Arc<Notify>) -> Exit {
             },
         }),
     ));
-    hub.set_outbox(&id, Some(tx.clone()));
+    // Events and actions reach it only once it has answered `initialize`
+    // (see `handle_line`).
 
     let mut reader = BufReader::new(stdout);
     let mut buf = Vec::new();
@@ -269,8 +270,16 @@ fn handle_line(
         Incoming::Response { id, error, .. } => {
             if id == json!(init_id) {
                 match error {
-                    Some(e) => hub.set_error(&manifest.id, format!("initialize failed: {e}")),
-                    None => hub.set_state(&manifest.id, RunState::Running, None),
+                    // An extension that refuses to start is stopped, not
+                    // restarted: it would refuse again.
+                    Some(e) => {
+                        hub.set_error(&manifest.id, format!("initialize failed: {e}"));
+                        hub.stop_self(&manifest.id);
+                    }
+                    None => {
+                        hub.set_outbox(&manifest.id, Some(tx.clone()));
+                        hub.set_state(&manifest.id, RunState::Running, None);
+                    }
                 }
             }
         }

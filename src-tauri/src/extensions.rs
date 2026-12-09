@@ -208,7 +208,17 @@ impl Hub {
                     return;
                 }
                 match registry::read_folder(&entry.root) {
-                    Ok(m) if m.id == entry.manifest.id && registry::within_grant(&entry, &m) => m,
+                    Ok(m) if m.id == entry.manifest.id && registry::within_grant(&entry, &m) => {
+                        // Events and buttons follow the folder's manifest as
+                        // it is now (an author editing it), within the grant.
+                        if m != entry.manifest {
+                            if let Some(e) = self.registry.lock().unwrap().get_mut(id) {
+                                e.manifest = m.clone();
+                            }
+                            let _ = self.save();
+                        }
+                        m
+                    }
                     Ok(_) => {
                         self.mark_blocked(id, "its manifest changed and asks for new permissions; reinstall it");
                         return;
@@ -265,6 +275,13 @@ impl Hub {
             },
         );
         self.notify_changed();
+    }
+
+    /// The supervisor stopping its own extension (it refused `initialize`).
+    pub(crate) fn stop_self(&self, id: &str) {
+        if let Some(r) = self.runners.lock().unwrap().get(id) {
+            r.stop.notify_one();
+        }
     }
 
     /// Ask a running extension to stop (its supervisor sends `shutdown`,
