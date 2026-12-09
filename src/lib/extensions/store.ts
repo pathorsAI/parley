@@ -87,3 +87,25 @@ export function extensionName(
   const ext = extensions?.find((e) => e.id === extensionId);
   return ext ? localized(ext.name, language) : extensionId;
 }
+
+/**
+ * The first field `action.requires` names that the button's context lacks
+ * (missing, null or an empty string/list), else null. Draft actions look on
+ * `context.draft`; the others on the context itself.
+ */
+export function missingRequirement(
+  action: Pick<ExtensionAction, "requires" | "on">,
+  context: { on: ExtensionActionPlace; draft?: object } & Record<string, unknown>,
+): string | null {
+  const target: Record<string, unknown> =
+    action.on === "draft" ? ((context.draft ?? {}) as Record<string, unknown>) : context;
+  for (const field of action.requires ?? []) {
+    const value = target[field];
+    const empty =
+      value == null ||
+      (typeof value === "string" && value.trim() === "") ||
+      (Array.isArray(value) && value.length === 0);
+    if (empty) return field;
+  }
+  return null;
+}

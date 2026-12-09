@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, Puzzle } from "lucide-react";
 import { useStore, speakerKey } from "../lib/store";
 import { displaySpeakerLabel, labelContextOf } from "../lib/speakers/labels";
 import { useStickToBottom } from "../lib/useStickToBottom";
 import { useI18n } from "../i18n";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { extensionIdOf } from "../lib/types";
+import { extensionName, useExtensions } from "../lib/extensions/store";
 
 type Segment = ReturnType<typeof useStore.getState>["segments"][number];
 
@@ -86,9 +88,10 @@ export function TranscriptPanel({ variant = "default" }: Readonly<{ variant?: "d
             return (
               <div key={block[0].id}>
                 <div
-                  className={`text-xs font-semibold ${live ? "text-primary" : "text-muted-foreground"}`}
+                  className={`flex items-center gap-1.5 text-xs font-semibold ${live ? "text-primary" : "text-muted-foreground"}`}
                 >
                   {label(block[0])}
+                  <ExtensionSourceChip source={block[0].source} />
                 </div>
                 <p className={floating ? "mt-1 text-sm leading-[22px]" : "text-[15px] leading-7"}>
                   {block.map((seg) => (
@@ -125,5 +128,24 @@ export function TranscriptPanel({ variant = "default" }: Readonly<{ variant?: "d
         </button>
       )}
     </div>
+  );
+}
+
+/** On a line an extension's live source wrote: which source (or extension) it is. */
+function ExtensionSourceChip({ source }: Readonly<{ source: string }>) {
+  const { t, language } = useI18n();
+  const live = useExtensions((s) => s.liveSources[source]);
+  const extensions = useExtensions((s) => s.extensions);
+  const extensionId = extensionIdOf(source);
+  if (!extensionId) return null;
+  const name = extensionName(extensions, extensionId, language);
+  return (
+    <span
+      title={t("extensions.transcript.from", { name })}
+      className="inline-flex h-4 items-center gap-0.5 rounded-full border px-1.5 text-[10px] font-normal text-muted-foreground"
+    >
+      <Puzzle className="size-2.5" />
+      {live?.label || name}
+    </span>
   );
 }

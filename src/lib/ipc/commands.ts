@@ -462,7 +462,9 @@ export interface ExtensionAction {
   id: string;
   on: ExtensionActionPlace;
   label: LocalizedText;
-  /** Scopes the action needs beyond the extension's own (informational). */
+  /** Fields of the action's context that must be present and non-empty for
+   *  the button to be enabled (looked up on `context.draft` for draft actions,
+   *  on the context itself otherwise), e.g. `["meetingUrl"]`. */
   requires?: string[];
 }
 

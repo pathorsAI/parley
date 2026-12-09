@@ -39,6 +39,7 @@ export const NAV: readonly NavEntry[] = [
   { kind: "panel", id: "permissions", labelKey: "settings.nav.permissions", keywordsKey: "settings.kw.permissions" },
   { kind: "panel", id: "evaluations", labelKey: "settings.nav.evaluations", keywordsKey: "settings.kw.evaluations" },
   { kind: "panel", id: "mcp", labelKey: "settings.nav.mcp", keywordsKey: "settings.kw.mcp" },
+  { kind: "panel", id: "extensions", labelKey: "settings.nav.extensions", keywordsKey: "settings.kw.extensions" },
   { kind: "panel", id: "usage", labelKey: "settings.nav.usage", keywordsKey: "settings.kw.usage" },
 ];
 

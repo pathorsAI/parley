@@ -9,11 +9,12 @@ import {
   Loader2,
   Mic,
   Pencil,
+  Puzzle,
   Trash2,
   Upload,
   Users,
 } from "lucide-react";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslationKey } from "../../i18n";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ContextMenu,
@@ -30,6 +31,20 @@ import { CardActions, cardCapabilities, formatDuration, SyncIcon } from "./Libra
 import type { HistoryCardItem } from "../../lib/cloud/sync";
 import type { Folder as LocalFolder } from "../../lib/history/folders";
 import type { CloudOrg } from "../../lib/cloud/types";
+import type { HistorySource } from "../../lib/history/types";
+
+/** Where a recording came from, as its row's lead icon says it. */
+const SOURCE_BADGE: Record<HistorySource, TranslationKey> = {
+  live: "history.badge.live",
+  upload: "history.badge.upload",
+  extension: "history.badge.extension",
+};
+
+function SourceIcon({ source }: Readonly<{ source: HistorySource }>) {
+  if (source === "live") return <Mic className="size-3" />;
+  if (source === "extension") return <Puzzle className="size-3" />;
+  return <Upload className="size-3" />;
+}
 
 /**
  * Every library list — 所有錄音, a folder, 還沒歸檔, an archived folder and an
@@ -272,11 +287,8 @@ function TimelineRow({
       >
         {leadLabel(bucket, entry.createdAt, locale)}
       </span>
-      <span
-        className="shrink-0 text-muted-foreground/70"
-        title={entry.source === "live" ? t("history.badge.live") : t("history.badge.upload")}
-      >
-        {entry.source === "live" ? <Mic className="size-3" /> : <Upload className="size-3" />}
+      <span className="shrink-0 text-muted-foreground/70" title={t(SOURCE_BADGE[entry.source])}>
+        <SourceIcon source={entry.source} />
       </span>
 
       {editing ? (

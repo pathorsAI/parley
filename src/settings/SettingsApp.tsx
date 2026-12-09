@@ -33,6 +33,7 @@ import { PermissionsCategory } from "./categories/PermissionsCategory";
 import { EvaluationsCategory } from "./categories/EvaluationsCategory";
 import { McpCategory } from "./categories/McpCategory";
 import { UsageCategory } from "./categories/UsageCategory";
+import { ExtensionsCategory } from "./categories/ExtensionsCategory";
 
 /**
  * Settings — its own OS window (`#settings`), opened from any window via
@@ -188,6 +189,7 @@ export function SettingsApp() {
             logPath={logPath}
           />
         )}
+        {cat === "extensions" && <ExtensionsCategory />}
         {cat === "usage" && <UsageCategory />}
       </div>
     </div>

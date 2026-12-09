@@ -7,6 +7,8 @@ import { beginMeeting } from "../../lib/meeting/start";
 import { startOfDay, untilStart } from "../../lib/meeting/timeSlots";
 import { useI18n } from "../../i18n";
 import { log } from "../../lib/log";
+import { draftForExtension } from "../../lib/extensions/bridge";
+import { ExtensionActionButtons } from "../extensions/ExtensionActionButtons";
 
 /** The row's lead column: 16:00 today, 10/31 another day, 未定 without a time. */
 function leadLabel(d: MeetingDraft, now: number, locale: string, t: ReturnType<typeof useI18n>["t"]): string {
@@ -96,6 +98,7 @@ export function DraftRow({
         </span>
       )}
       <span className="flex-1" />
+      <ExtensionActionButtons place="draft" context={{ on: "draft", draft: draftForExtension(d) }} />
       <button
         type="button"
         onClick={() => startDraft(d.id)}

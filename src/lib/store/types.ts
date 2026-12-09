@@ -39,6 +39,7 @@ export type SettingsCategory =
   | "permissions"
   | "evaluations"
   | "mcp"
+  | "extensions"
   | "usage";
 
 /** Which node of the one tree the library route is showing. */
