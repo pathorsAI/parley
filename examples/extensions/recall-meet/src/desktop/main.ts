@@ -46,15 +46,19 @@ async function main(): Promise<void> {
       log("RECALL_WEBHOOK_SECRET is required for live mode; live transcript disabled");
     } else {
       const port = Number(env.RECALL_REALTIME_PORT ?? 8787);
-      const receiver = await startRealtimeReceiver({
-        port,
-        secret: env.RECALL_WEBHOOK_SECRET,
-        onEvent: (ev) => host?.handleRealtime(ev),
-        log,
-      });
-      realtimeWebhookUrl = `${publicUrl}${receiver.path}`;
-      rpc.onClose(() => void receiver.close());
-      log(`realtime receiver listening on 127.0.0.1:${port}`);
+      try {
+        const receiver = await startRealtimeReceiver({
+          port,
+          secret: env.RECALL_WEBHOOK_SECRET,
+          onEvent: (ev) => host?.handleRealtime(ev),
+          log,
+        });
+        realtimeWebhookUrl = `${publicUrl}${receiver.path}`;
+        rpc.onClose(() => void receiver.close());
+        log(`realtime receiver listening on 127.0.0.1:${port}`);
+      } catch (e) {
+        log(`${(e as Error).message}; live transcript disabled`);
+      }
     }
   }
   if (!realtimeWebhookUrl) log("no live mode: transcripts are imported after the meeting");

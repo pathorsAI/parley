@@ -84,8 +84,9 @@ export function realtimeEventToSegment(ev: RecallRealtimeEvent, offsetMs = 0): S
   const first = words[0];
   const last = words[words.length - 1];
   if (!first || !last) return null;
-  const text = joinWords(words.map((w) => w.text));
+  const text = joinWords(words.map((w) => (typeof w.text === "string" ? w.text : "")));
   if (!text) return null;
+  if (!Number.isFinite(first.start_timestamp?.relative) || !Number.isFinite(wordEndMs(last))) return null;
   return {
     startMs: Math.max(0, Math.round(first.start_timestamp.relative * 1000) + offsetMs),
     endMs: Math.max(0, wordEndMs(last) + offsetMs),

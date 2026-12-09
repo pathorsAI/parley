@@ -44,15 +44,14 @@ export async function importBot(
 }
 
 /**
- * Upload audio to the URL Parley returned. Multipart upload is not defined yet,
- * so we stream a single PUT, which works for a presigned single-part URL.
+ * Upload audio with a single streamed PUT to the URL Parley returned.
  */
 export async function uploadAudio(url: string, audio: Response, fetchImpl: typeof fetch): Promise<void> {
   const res = await fetchImpl(url, {
     method: "PUT",
     headers: { "Content-Type": audio.headers.get("Content-Type") ?? "audio/mpeg" },
     body: audio.body,
-    // Required by Node's fetch for streamed bodies; ignored by Workers.
+    // Required by Node's fetch for streamed bodies.
     duplex: "half",
   } as RequestInit);
   if (!res.ok) throw new Error(`audio upload failed: ${res.status}`);

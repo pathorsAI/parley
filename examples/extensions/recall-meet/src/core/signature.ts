@@ -1,5 +1,4 @@
-// Verification of Recall.ai webhooks (Svix scheme) on WebCrypto, so it runs in
-// Node and in edge runtimes.
+// Verification of Recall.ai webhooks (Svix scheme), using WebCrypto.
 //
 // Headers `webhook-id`, `webhook-timestamp`, `webhook-signature` (accounts made
 // before 2025-12-15: `svix-*`). The signature list is space-separated
@@ -42,9 +41,21 @@ export interface HeaderGetter {
   get(name: string): string | null;
 }
 
-export async function signRecall(secret: string, id: string, timestamp: number, rawBody: string): Promise<string> {
-  const key = fromBase64(secret.replace(/^whsec_/, ""));
-  return `v1,${toBase64(await hmacSha256(key, `${id}.${timestamp}.${rawBody}`))}`;
+/** Decode a `whsec_...` secret; throws if it is malformed or too short to be real. */
+export function recallKeyBytes(secret: string): Uint8Array<ArrayBuffer> {
+  if (!secret.startsWith("whsec_")) throw new Error("Recall secret must start with whsec_");
+  let key: Uint8Array<ArrayBuffer>;
+  try {
+    key = fromBase64(secret.slice("whsec_".length));
+  } catch {
+    throw new Error("Recall secret is not valid base64");
+  }
+  if (key.length < 16) throw new Error("Recall secret is too short");
+  return key;
+}
+
+export async function signRecall(secret: string, id: string, timestamp: number | string, rawBody: string): Promise<string> {
+  return `v1,${toBase64(await hmacSha256(recallKeyBytes(secret), `${id}.${timestamp}.${rawBody}`))}`;
 }
 
 export async function verifyRecallWebhook(
@@ -58,9 +69,16 @@ export async function verifyRecallWebhook(
   const ts = headers.get("webhook-timestamp") ?? headers.get("svix-timestamp");
   const sigs = headers.get("webhook-signature") ?? headers.get("svix-signature");
   if (!id || !ts || !sigs) return { ok: false, reason: "missing webhook headers" };
-  const t = Number(ts);
-  if (!Number.isFinite(t) || Math.abs(nowS - t) > toleranceS) return { ok: false, reason: "timestamp outside tolerance" };
-  const expected = await signRecall(secret, id, t, rawBody);
+  if (!/^\d{1,12}$/.test(ts) || Math.abs(nowS - Number(ts)) > toleranceS) {
+    return { ok: false, reason: "timestamp outside tolerance" };
+  }
+  let expected: string;
+  try {
+    // Sign the timestamp exactly as received.
+    expected = await signRecall(secret, id, ts, rawBody);
+  } catch {
+    return { ok: false, reason: "invalid secret" };
+  }
   const ok = sigs.split(" ").some((s) => safeEqual(s.trim(), expected));
   return ok ? { ok: true } : { ok: false, reason: "signature mismatch" };
 }

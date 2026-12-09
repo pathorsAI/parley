@@ -115,16 +115,28 @@ printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' | RECALL_A
 A tunnel exposes a port on your machine to the internet, so the receiver in `src/desktop/realtime.ts`
 is deliberately strict:
 
-- **It refuses to start without a verification secret.** Every request must carry a valid Recall
-  signature, checked over the raw body with a 5-minute replay window. Unsigned or altered requests get `401`.
+- **It refuses to start without a well-formed verification secret.** Every request must carry a
+  valid Recall signature, checked over the raw body with the timestamp inside 5 minutes. Unsigned or
+  altered requests get `401`. Each signed message is forwarded once; replays and Recall retries are
+  acknowledged and dropped.
 - **The URL can't be guessed.** The path includes a random 192-bit token generated at each start. Only
   Recall is told the full URL.
 - It listens on `127.0.0.1` only, accepts only `POST` to that exact path, and caps bodies at 256 KiB.
+  A busy port turns live mode off instead of crashing the extension.
 - **Only expected events are used.** Real-time events count only when they belong to a bot this
-  process created. Anything else is dropped.
+  process created and have well-formed timestamps. Anything else is dropped.
 
-The Recall API key never leaves the process. It goes only to Recall in the `Authorization` header
-and is never logged. Error messages carry the HTTP status, not response bodies.
+**Data from Recall's API is untrusted too.** Media download URLs must be `https` to a public host:
+no loopback, private or link-local addresses, no embedded credentials, no redirects. Downloads and
+API responses are size-capped while they stream. Requests to Parley over stdio time out instead of
+hanging.
+
+**Secrets stay put.** The Recall API key goes only to Recall's API, in the `Authorization` header. It
+is never sent to download URLs and never logged. Error messages carry the HTTP status, not response
+bodies, and logs carry ids, not meeting content.
+
+**Pushed content is untrusted input for Parley.** Any meeting participant controls their display name
+and what they say, so Parley treats speaker names and text from an extension as untrusted.
 
 If you fork this, keep these properties. Anything that writes into a user's meeting transcript is
 worth protecting.
@@ -150,7 +162,8 @@ worth protecting.
 
 - the transcript converter, including CJK text, gap splitting, unnamed participants and clock alignment;
 - the JSON-RPC peer;
-- the receiver's security checks, run against a real local HTTP server;
+- the receiver's security checks, run against a real local HTTP server, plus the other defences
+  (unsafe media URLs, size caps, RPC timeouts, oversized input);
 - the full host flow, with a fake Parley on in-memory stdio and a fake Recall.
 
 The Recall fixtures follow Recall's public documentation. They are not recordings of live traffic.

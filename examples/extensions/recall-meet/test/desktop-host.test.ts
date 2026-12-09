@@ -55,7 +55,6 @@ test("send-bot action on a draft: creates a bot, sets status, imports after the 
   const create = JSON.parse(world.recallCalls("/api/v1/bot/", "POST")[0]!.body);
   assert.equal(create.meeting_url, MEET);
   assert.equal(create.metadata.draftId, "d_1");
-  assert.equal(create.metadata.host, "desktop");
   assert.equal(create.recording_config.realtime_endpoints, undefined, "no live without a meeting + public URL");
   assert.ok(parley.methods("ui.status").some((m) => m.params.draftId === "d_1"));
 

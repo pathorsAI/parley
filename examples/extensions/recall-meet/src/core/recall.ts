@@ -1,5 +1,4 @@
-// Minimal Recall.ai client (https://docs.recall.ai), runtime-agnostic: it only
-// needs `fetch`, so it runs in Node and in edge runtimes alike.
+// Minimal Recall.ai client (https://docs.recall.ai). It only needs `fetch`.
 
 export type RecallRegion = "us-east-1" | "us-west-2" | "eu-central-1" | "ap-northeast-1";
 
@@ -142,9 +141,9 @@ export class RecallClient {
       url = list.results[0]?.data?.download_url ?? null;
     }
     if (!url) return null;
-    const res = await this.fetchImpl(url);
-    if (!res.ok) throw new RecallError(res.status, await res.text(), `transcript download failed: ${res.status}`);
-    return (await res.json()) as RecallTranscriptBlock[];
+    const res = await this.fetchMedia(url);
+    if (!res.ok) throw new RecallError(res.status, "", `transcript download failed: ${res.status}`);
+    return JSON.parse(await readTextCapped(res, MAX_TRANSCRIPT_BYTES)) as RecallTranscriptBlock[];
   }
 
   /** Signed URL of the mixed MP3 for a bot's first recording, or null. */
@@ -161,10 +160,22 @@ export class RecallClient {
     return done?.data?.download_url ?? null;
   }
 
+  /** Audio download; the body is size-capped while it streams. */
   async downloadAudio(url: string): Promise<Response> {
-    const res = await this.fetchImpl(url);
+    const res = await this.fetchMedia(url);
     if (!res.ok) throw new RecallError(res.status, "", `audio download failed: ${res.status}`);
-    return res;
+    const len = Number(res.headers.get("content-length") ?? NaN);
+    if (len > MAX_AUDIO_BYTES) throw new Error("audio download too large");
+    return new Response(res.body ? capStream(res.body, MAX_AUDIO_BYTES) : null, { headers: res.headers });
+  }
+
+  /**
+   * Media URLs come from API responses, so treat them as untrusted: https only,
+   * no loopback/private/link-local hosts, no redirects, and never send the API key.
+   */
+  private fetchMedia(url: string): Promise<Response> {
+    assertSafeMediaUrl(url);
+    return this.fetchImpl(url, { redirect: "error" });
   }
 
   private async request<T>(
@@ -188,7 +199,7 @@ export class RecallClient {
         await sleep(30_000);
         continue;
       }
-      const text = await res.text();
+      const text = await readTextCapped(res, MAX_API_BYTES);
       if (!res.ok) {
         throw new RecallError(res.status, text, `Recall ${method} ${path} failed: ${res.status}`);
       }
@@ -247,6 +258,82 @@ export function joinAtFor(startsAt: string | undefined, now: Date): string | nul
   const t = Date.parse(startsAt);
   if (Number.isNaN(t)) return null;
   return t - now.getTime() >= 10 * 60_000 ? new Date(t).toISOString() : null;
+}
+
+export const MAX_API_BYTES = 10 * 1024 * 1024;
+export const MAX_TRANSCRIPT_BYTES = 50 * 1024 * 1024;
+export const MAX_AUDIO_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** Throws unless `raw` is an https URL whose host is not loopback, private or link-local. */
+export function assertSafeMediaUrl(raw: string): void {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error("invalid media URL");
+  }
+  if (u.protocol !== "https:") throw new Error("media URL must be https");
+  if (u.username || u.password) throw new Error("media URL must not carry credentials");
+  if (isPrivateHost(u.hostname)) throw new Error("media URL points at a private address");
+}
+
+function isPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "") return true;
+  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return (
+      a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
+    );
+  }
+  if (h.includes(":")) {
+    // Any IPv6 literal that is loopback, unspecified, unique-local, link-local or v4-mapped.
+    return h === "::1" || h === "::" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || h.startsWith("::ffff:");
+  }
+  return false;
+}
+
+/** Read a body as text, failing once it exceeds `max` bytes. */
+export async function readTextCapped(res: Response, max: number): Promise<string> {
+  const len = Number(res.headers.get("content-length") ?? NaN);
+  if (len > max) throw new Error("response too large");
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new Error("response too large");
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let off = 0;
+  for (const c of chunks) {
+    all.set(c, off);
+    off += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+/** Pass a stream through, erroring once it exceeds `max` bytes. */
+export function capStream(body: ReadableStream<Uint8Array>, max: number): ReadableStream<Uint8Array> {
+  let size = 0;
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, ctl) {
+        size += chunk.byteLength;
+        if (size > max) ctl.error(new Error("download too large"));
+        else ctl.enqueue(chunk);
+      },
+    }),
+  );
 }
 
 function sleep(ms: number): Promise<void> {

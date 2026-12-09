@@ -83,7 +83,9 @@ export class DesktopHost {
   async handleEvent(event: ParleyEvent): Promise<void> {
     if (event.type === "meeting.stopped") return this.onMeetingStopped(event.data as unknown as MeetingStoppedData);
     if (event.type === "recording.analyzed") {
-      this.o.log(`recording analyzed: ${JSON.stringify(event.data).slice(0, 200)}`);
+      // Log ids only: event data can contain meeting content.
+      const d = event.data as { recordingId?: unknown; meetingId?: unknown };
+      this.o.log(`recording analyzed: ${String(d.recordingId ?? d.meetingId ?? "?")}`);
       return;
     }
     const decision = decide(event, { autoJoin: this.o.autoJoin, now: this.o.now() });
@@ -104,7 +106,7 @@ export class DesktopHost {
         meetingUrl: plan.meetingUrl,
         botName: this.o.botName,
         joinAt: plan.joinAt,
-        metadata: botMetadata(plan, { host: "desktop" }),
+        metadata: botMetadata(plan),
         realtimeWebhookUrl: live ? this.o.realtimeWebhookUrl : undefined,
         language: this.o.language,
         audio: true,
@@ -151,11 +153,11 @@ export class DesktopHost {
   private ensureAttached(session: BotSession): Promise<string | undefined> {
     if (session.streamId) return Promise.resolve(session.streamId);
     session.attaching ??= this.o.rpc
-      .request<{ streamId: string }>("live.attach", {
-        meetingId: session.plan.meetingId,
-        kind: "transcript",
-        label: "Meet",
-      })
+      .request<{ streamId: string }>(
+        "live.attach",
+        { meetingId: session.plan.meetingId, kind: "transcript", label: "Meet" },
+        { timeoutMs: 30_000 },
+      )
       .then((r) => {
         session.streamId = r.streamId;
         this.status(session.plan, { en: "Bot is transcribing live", "zh-TW": "bot 即時轉錄中" }, "live");
@@ -220,14 +222,17 @@ export class DesktopHost {
         this.o.log(`import of ${botId} not ready: ${outcome.reason}`);
         session.done = false; // transcript may still be processing; keep waiting
       }
-    })().finally(() => this.watchers.delete(p));
+    })().finally(() => {
+      this.watchers.delete(p);
+      this.sessions.delete(botId);
+    });
     this.watchers.add(p);
   }
 
   private sink(): ImportSink {
     return {
       // externalId (the Recall bot id) lets Parley de-duplicate retries.
-      importRecording: (body: ImportBody) => this.o.rpc.request<ImportResult>("recordings.import", body),
+      importRecording: (body: ImportBody) => this.o.rpc.request<ImportResult>("recordings.import", body, { timeoutMs: 120_000 }),
     };
   }
 

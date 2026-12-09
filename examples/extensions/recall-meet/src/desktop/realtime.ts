@@ -3,17 +3,20 @@
 // Recall always calls OUT to a public URL, so in practice this sits behind a
 // tunnel (cloudflared, ngrok). Anything that can reach the tunnel can reach this
 // server, so it is locked down:
-//   - every request must carry a valid Recall signature (no unverified mode);
+//   - every request must carry a valid Recall signature (no unverified mode),
+//     and each signed message is accepted once (replays are dropped);
 //   - the path contains a random per-process token, so the URL is not guessable;
 //   - bodies are size-capped and only POST to that exact path is accepted;
 //   - it binds to 127.0.0.1 only.
 
 import { randomBytes } from "node:crypto";
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import { verifyRecallWebhook } from "../core/signature.ts";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { recallKeyBytes, safeEqual, verifyRecallWebhook } from "../core/signature.ts";
 import type { RecallRealtimeEvent } from "../core/convert.ts";
 
 export const MAX_BODY_BYTES = 256 * 1024;
+const REPLAY_WINDOW_MS = 10 * 60_000; // > the 5-minute signature tolerance
+const MAX_SEEN_IDS = 10_000;
 
 export interface RealtimeReceiverOptions {
   port: number;
@@ -53,15 +56,36 @@ function readBody(req: IncomingMessage, limit: number): Promise<string> {
 }
 
 export function startRealtimeReceiver(opts: RealtimeReceiverOptions): Promise<RealtimeReceiver> {
-  if (!opts.secret?.startsWith("whsec_")) {
-    return Promise.reject(new Error("a Recall verification secret (whsec_...) is required for the realtime receiver"));
+  try {
+    recallKeyBytes(opts.secret ?? "");
+  } catch (e) {
+    return Promise.reject(new Error(`realtime receiver needs a valid Recall verification secret: ${(e as Error).message}`));
   }
   const token = opts.token ?? randomBytes(24).toString("hex");
   const path = `/recall/realtime/${token}`;
   const log = opts.log ?? (() => {});
+  // webhook-id -> first seen (ms). Map keeps insertion order, so the oldest is first.
+  const seen = new Map<string, number>();
+  const firstTime = (id: string): boolean => {
+    const now = Date.now();
+    for (const [k, t] of seen) {
+      if (now - t <= REPLAY_WINDOW_MS && seen.size < MAX_SEEN_IDS) break;
+      seen.delete(k);
+    }
+    if (seen.has(id)) return false;
+    seen.set(id, now);
+    return true;
+  };
 
-  const server = createServer(async (req, res) => {
-    if (req.method !== "POST" || req.url !== path) {
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      log(`realtime request failed: ${(e as Error).message}`);
+      if (!res.headersSent) res.writeHead(400).end();
+    });
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "POST" || !req.url || !safeEqual(req.url, path)) {
       res.writeHead(404).end();
       return;
     }
@@ -76,10 +100,20 @@ export function startRealtimeReceiver(opts: RealtimeReceiverOptions): Promise<Re
       if (!res.headersSent) res.writeHead(e instanceof BodyTooLarge ? 413 : 400).end();
       return;
     }
-    const v = await verifyRecallWebhook(opts.secret, { get: (n) => (req.headers[n] as string | undefined) ?? null }, raw);
+    const header = (n: string) => {
+      const v = req.headers[n];
+      return typeof v === "string" ? v : null;
+    };
+    const v = await verifyRecallWebhook(opts.secret, { get: header }, raw);
     if (!v.ok) {
       log(`rejected realtime event: ${v.reason}`);
       res.writeHead(401).end();
+      return;
+    }
+    const msgId = header("webhook-id") ?? header("svix-id") ?? "";
+    if (!firstTime(msgId)) {
+      // Already handled (a Recall retry or a replay): acknowledge, don't forward.
+      res.writeHead(200).end();
       return;
     }
     let ev: RecallRealtimeEvent;
@@ -96,11 +130,12 @@ export function startRealtimeReceiver(opts: RealtimeReceiverOptions): Promise<Re
     } catch (e) {
       log(`realtime handler failed: ${(e as Error).message}`);
     }
-  });
+  }
 
-  return new Promise((resolve) =>
+  return new Promise((resolve, reject) => {
+    server.once("error", (e) => reject(new Error(`realtime receiver could not listen on 127.0.0.1:${opts.port}: ${e.message}`)));
     server.listen(opts.port, "127.0.0.1", () =>
       resolve({ server, path, close: () => new Promise<void>((r) => server.close(() => r())) }),
-    ),
-  );
+    );
+  });
 }

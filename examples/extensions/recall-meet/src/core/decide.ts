@@ -1,6 +1,5 @@
 // Host-independent event handling: "given a Parley event, should we send a bot,
-// and with what?" Kept free of transport details so any host for this extension
-// (this desktop process, or a server receiving the same events) can reuse it.
+// and with what?" Kept free of transport details so it is easy to test and reuse.
 
 import type { ActionInvokedData, DraftRef, MeetingStartedData, ParleyEvent } from "./parley.ts";
 import { SEND_BOT_ACTION } from "./parley.ts";
@@ -91,7 +90,7 @@ export function decide(event: ParleyEvent, opts: DecideOptions): Decision {
   }
 }
 
-/** Recall `metadata` (string map) carried on the bot so webhooks can be routed without extra storage. */
+/** Recall `metadata` (string map) attached to the bot, echoed back in Recall's events. */
 export function botMetadata(plan: BotPlan, extra: Record<string, string> = {}): Record<string, string> {
   const m: Record<string, string> = { source: "parley-recall-meet", trigger: plan.trigger, ...extra };
   if (plan.title) m.title = plan.title.slice(0, 200);

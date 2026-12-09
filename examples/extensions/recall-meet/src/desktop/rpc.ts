@@ -36,6 +36,9 @@ export interface LineOutput {
   write(s: string): unknown;
 }
 
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_LINE_CHARS = 8 * 1024 * 1024;
+
 type RequestHandler = (params: unknown) => unknown | Promise<unknown>;
 type NotificationHandler = (method: string, params: unknown) => void | Promise<void>;
 
@@ -74,10 +77,24 @@ export class RpcPeer {
     this.send({ jsonrpc: "2.0", method, ...(params === undefined ? {} : { params }) });
   }
 
-  request<T = unknown>(method: string, params?: unknown): Promise<T> {
+  request<T = unknown>(method: string, params?: unknown, opts: { timeoutMs?: number } = {}): Promise<T> {
     const id = this.nextId++;
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new RpcError(RpcErrors.InternalError, `${method} timed out after ${timeoutMs} ms`));
+      }, timeoutMs);
+      timer.unref?.();
+      this.pending.set(id, {
+        resolve: (v) => {
+          clearTimeout(timer);
+          (resolve as (v: unknown) => void)(v);
+        },
+        reject: (e) => {
+          clearTimeout(timer);
+          reject(e);
+        },
+      });
       this.send({ jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) });
     });
   }
@@ -85,6 +102,12 @@ export class RpcPeer {
   /** Feed raw input (exposed for tests). */
   receive(chunk: string): void {
     this.buffer += chunk;
+    if (this.buffer.length > MAX_LINE_CHARS && !this.buffer.includes("\n")) {
+      // A single line this long is not a message we can handle; drop it.
+      process.stderr.write("[recall-meet] dropped an oversized input line\n");
+      this.buffer = "";
+      return;
+    }
     let nl: number;
     while ((nl = this.buffer.indexOf("\n")) >= 0) {
       const line = this.buffer.slice(0, nl).trim();
