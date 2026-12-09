@@ -132,6 +132,9 @@ class SttRelayClient(private val options: Options) : PcmSink {
      *   distinct prefix per leg — see [SegmentBuilder].
      * @property timeOffsetMs added to every timestamp this session emits, so a
      *   reconnected leg lands after the audio that preceded it rather than at 0.
+     * @property liveness when to stop believing a quiet socket. Every caller
+     *   uses the default; it is an option so tests can run the rule in
+     *   milliseconds instead of seconds.
      */
     data class Options(
         val bearerToken: String,
@@ -143,6 +146,7 @@ class SttRelayClient(private val options: Options) : PcmSink {
         val diarization: Boolean = true,
         val endpointing: Boolean = true,
         val hintTerms: List<String> = emptyList(),
+        val liveness: RelayLiveness = SttRelayClient.LIVENESS,
     )
 
     /** Billing attribution tags the relay recognizes (`?feature=`). */
@@ -167,7 +171,7 @@ class SttRelayClient(private val options: Options) : PcmSink {
             // Leaving this at 0 was how a stalled socket became silent forever:
             // nothing ever failed, `terminated` never flipped, and everything
             // waiting on it waited for good. See [RelayLiveness].
-            .pingInterval(LIVENESS.okHttpPingIntervalMs, TimeUnit.MILLISECONDS)
+            .pingInterval(options.liveness.okHttpPingIntervalMs, TimeUnit.MILLISECONDS)
             // `X-Parley-Client` on the upgrade request, so the cloud can stamp
             // the STT session row with the build that opened it. Here rather
             // than in [open] so no future second socket path can miss it.
