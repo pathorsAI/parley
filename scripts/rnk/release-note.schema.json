@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pathorsAI/release-notes-kit/schema/release-note.schema.json",
+  "title": "Pathors release note or feature entry (format v2)",
+  "description": "One JSON file per entry. Extends Parley's announcements format; every Parley v1 file is valid. Rules a schema cannot express (id = file name, feature references exist, Parley needs all five copy fields, one video per entry, no Bopomofo) are enforced by `rnk validate`, which is the source of truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "copy"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,79}$",
+      "description": "Same as the file name. Notes start with the month they ship: YYYY-MM-…"
+    },
+    "type": {
+      "enum": [
+        "note",
+        "feature"
+      ],
+      "default": "note"
+    },
+    "product": {
+      "enum": [
+        "linerelay",
+        "main-app",
+        "inbox",
+        "cti",
+        "parley"
+      ],
+      "description": "Optional when the folder has config.json"
+    },
+    "ships": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ios": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d+(\\.\\d+){0,3}$"
+        },
+        "android": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d+(\\.\\d+){0,3}$"
+        },
+        "desktop": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d+(\\.\\d+){0,3}$"
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d+(\\.\\d+){0,3}$"
+        }
+      },
+      "description": "Version it ships in, per platform. null = never shown there."
+    },
+    "published": {
+      "type": "string",
+      "format": "date",
+      "description": "Web products: the day it went live (merge = deploy)."
+    },
+    "kind": {
+      "enum": [
+        "new",
+        "improved",
+        "fixed"
+      ],
+      "default": "new"
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "Feature entries whose steps are shown as 'how to use it'"
+    },
+    "order": {
+      "type": "integer",
+      "default": 100,
+      "description": "Features: position in the feature guide"
+    },
+    "audience": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "default": "all",
+      "description": "A value a product does not know counts as unmet, never as everyone"
+    },
+    "hero": {
+      "type": "string",
+      "description": "Id in a native app's hero registry"
+    },
+    "cta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "web": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ios": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "android": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "desktop": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "type": "string",
+            "format": "uri"
+          },
+          "video": {
+            "type": "string",
+            "format": "uri"
+          },
+          "poster": {
+            "type": "string",
+            "format": "uri"
+          },
+          "alt": {
+            "type": "object",
+            "required": [
+              "zh-Hant",
+              "en"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "zh-Hant": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          },
+          "captions": {
+            "type": "object",
+            "required": [
+              "zh-Hant",
+              "en"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "zh-Hant": {
+                "type": "string",
+                "format": "uri"
+              },
+              "en": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "image",
+              "alt"
+            ]
+          },
+          {
+            "required": [
+              "video",
+              "poster"
+            ]
+          }
+        ]
+      }
+    },
+    "copy": {
+      "type": "object",
+      "required": [
+        "zh-Hant",
+        "en"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "zh-Hant": {
+          "$ref": "#/$defs/copy"
+        },
+        "en": {
+          "$ref": "#/$defs/copy"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "copy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "body"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "badge": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "also": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "button": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "area": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      }
+    }
+  }
+}

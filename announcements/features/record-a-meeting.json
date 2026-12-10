@@ -1,0 +1,27 @@
+{
+  "id": "record-a-meeting",
+  "type": "feature",
+  "order": 10,
+  "copy": {
+    "zh-Hant": {
+      "area": "錄音",
+      "title": "錄下一場會議",
+      "body": "開會時按一下錄音，Parley 會邊聽邊轉成逐字稿。結束後自動整理出摘要、重點與待辦，也會幫這場會議取好名字。",
+      "steps": [
+        "會議開始時打開 Parley，按「錄音」。",
+        "講話照常進行，逐字稿會即時出現在畫面上。",
+        "結束時按「停止」，這場會議就會出現在錄音庫，附上摘要與待辦。"
+      ]
+    },
+    "en": {
+      "area": "Recording",
+      "title": "Record a meeting",
+      "body": "Tap record when the meeting starts and Parley transcribes as it listens. When you stop, it writes a summary, highlights and action items, and gives the meeting a name.",
+      "steps": [
+        "When the meeting starts, open Parley and tap Record.",
+        "Talk as usual; the transcript appears on screen as you go.",
+        "Tap Stop when you are done. The meeting lands in your Library with its summary and action items."
+      ]
+    }
+  }
+}

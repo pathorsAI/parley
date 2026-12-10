@@ -1,0 +1,27 @@
+{
+  "id": "replay-from-a-line",
+  "type": "feature",
+  "order": 30,
+  "copy": {
+    "zh-Hant": {
+      "area": "錄音",
+      "title": "從某一句開始重聽",
+      "body": "逐字稿和錄音是對齊的。看到想確認的那句話，點一下就從那裡開始播，不用拖著進度條找。",
+      "steps": [
+        "在錄音庫打開一場錄音。",
+        "在逐字稿裡點任何一句，錄音會跳到那個時間開始播。",
+        "要找特定的詞，用搜尋就能跳到每個出現的地方。"
+      ]
+    },
+    "en": {
+      "area": "Recording",
+      "title": "Replay from any line",
+      "body": "The transcript is aligned with the audio. When a line needs checking, tap it and playback starts right there, with no scrubbing to find the spot.",
+      "steps": [
+        "Open a recording from your Library.",
+        "Tap any line in the transcript and the audio jumps to that moment.",
+        "Looking for a word? Search the transcript to jump to each place it was said."
+      ]
+    }
+  }
+}

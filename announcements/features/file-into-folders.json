@@ -1,0 +1,27 @@
+{
+  "id": "file-into-folders",
+  "type": "feature",
+  "order": 20,
+  "copy": {
+    "zh-Hant": {
+      "area": "錄音庫",
+      "title": "把會議放進資料夾",
+      "body": "每一場錄音都會建議一個資料夾，例如客戶名稱或專案。點一下就歸好，之後同一個客戶的會議都在同一個地方。",
+      "steps": [
+        "錄完之後，在錄音上方看 Parley 建議的資料夾。",
+        "點建議的資料夾就歸檔；想放別處，就自己選一個或新增資料夾。",
+        "標題不對也可以點一下直接改。"
+      ]
+    },
+    "en": {
+      "area": "Library",
+      "title": "Put meetings in folders",
+      "body": "Every recording comes with a suggested folder, such as a client or a project. One tap files it, so every meeting with the same client ends up in one place.",
+      "steps": [
+        "After a recording, look for the folder Parley suggests at the top of it.",
+        "Tap the suggestion to file it, or pick another folder or make a new one.",
+        "If the title is off, tap it to rename the recording."
+      ]
+    }
+  }
+}
