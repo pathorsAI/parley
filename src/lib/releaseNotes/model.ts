@@ -37,13 +37,12 @@ export interface FeatureCopy {
   area?: string;
 }
 
-/** `new` (the default), `improved` or `fixed`; a later build may add more, so any string. */
-export type Kind = string;
 
 export interface Note {
   id: string;
   ships: Partial<Record<"ios" | "android" | "desktop", string | null>>;
-  kind?: Kind;
+  /** `new` (the default), `improved` or `fixed`; a later build may add more, so any string. */
+  kind?: string;
   features?: string[];
   audience?: string;
   media?: Media[];
