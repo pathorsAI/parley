@@ -359,20 +359,27 @@ are easy to get wrong:
    is what failed `android-v1.13` three runs in. Read both cases in the
    workflow before flipping it.)
 
-   **Release notes come from `android/play/whatsnew/`** — `whatsnew-en-US` and
-   `whatsnew-zh-TW`, 500 characters each at most, shown as "What's new" on the
-   listing. Update them in the same PR as the `versionCode` bump; the workflow
-   fails before building if either is missing or too long, but it cannot tell
-   that they are last release's.
+   **Release notes come from `announcements/`** — the note whose
+   `ships.android` is exactly this `versionName` (see
+   [`announcements/README.md`](../announcements/README.md)). The workflow
+   renders it with `node scripts/rnk/rnk.mjs text announcements --platform
+   android --version <versionName> --format play` into `whatsnew-en-US`
+   (`--locale en`) and `whatsnew-zh-TW` (`--locale zh-Hant`), shown as "What's
+   new" on the listing; rnk enforces Play's 500-character limit. It is the same
+   note the app pops up after the update, so write it in the same PR as the
+   `versionCode` bump. The workflow fails before building if no note ships in
+   this version — a release can no longer go out carrying the previous one's
+   text. (The hand-maintained `android/play/whatsnew/` files are gone; git
+   history keeps them.)
 
-   **The GitHub release needs its own notes too:
-   `.github/release-notes/android-v<version>.md`**, written in the same PR. It
-   is the body of the release on the Releases page — the place contributors
-   look, since they cannot see the Play Console — so it can be longer than the
-   store blurb and say what changed underneath (fixes, Play rejections, known
-   issues). The workflow fails before building if the file is missing or
-   empty. Every release through `android-v1.19` shipped with an empty body
-   because nothing checked; those were backfilled on 2026-10-03.
+   **The GitHub release body is generated from the same note** (`--format
+   github`, both languages) unless `.github/release-notes/android-v<version>.md`
+   exists, in which case that hand-written file wins. Write one when the
+   Releases page — the place contributors look, since they cannot see the Play
+   Console — should say more than the store blurb (fixes, Play rejections,
+   known issues). The workflow fails before building only if neither source
+   produces text. Every release through `android-v1.19` shipped with an empty
+   body because nothing checked; those were backfilled on 2026-10-03.
 7. Keep the R8 `mapping.txt`. Every workflow run attaches it as an artifact and
    the Play upload step sends it along, so crash reports deobfuscate; a stack
    trace from a build whose mapping was lost is unreadable.

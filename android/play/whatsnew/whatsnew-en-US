@@ -1,1 +1,0 @@
-Recordings longer than 2.5 hours are now refused before upload, with a clear message. Re-transcribing a recording that is too long now shows the reason on the recording and disables re-transcribe.

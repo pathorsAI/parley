@@ -297,7 +297,7 @@ the App Store Connect API and does six things, then optionally a seventh:
 | 1 | resolves the app by bundle id |
 | 2 | finds or creates the App Store version — or renames the one already waiting, when asked to — refusing one Apple has taken out of our hands |
 | 3 | attaches the TestFlight build, waiting up to 30 minutes if it is still processing |
-| 4 | sets **What's New** in both locales from `AppStore/metadata/*.md` |
+| 4 | sets **What's New** in both locales, generated from the `announcements/` note whose `ships.ios` is this version |
 | 5 | replaces the **6.9-inch screenshot set** in both locales from `AppStore/screenshots/` — or leaves it alone when Connect already holds the same files (md5 `sourceFileChecksum`), in the same order, all `COMPLETE` |
 | 6 | answers **export compliance** on the build — `usesNonExemptEncryption = false`, because the app speaks only HTTPS |
 | 7 | creates a review submission and submits it — **skipped in a dry run** |
@@ -341,7 +341,7 @@ nowhere outside GitHub. It is also why the unit tests
 ([`test_asc_submit.py`](../.github/scripts/test_asc_submit.py)) run in this
 workflow rather than in `ci.yml`, which ignores `ios/**` entirely — they need no
 network and no secrets, and they cover the failures a dry run cannot reveal: the
-What's New parser reading the wrong version's section, screenshots uploading in
+What's New coming from the wrong version's note, screenshots uploading in
 an order nobody chose, a version already in review being patched instead of
 refused, and every branch of the rename described below.
 
@@ -362,12 +362,17 @@ instead of it. And the version must be editable: a version in
 message saying so rather than failing somewhere in the middle. Cancel the review
 submission in Connect first, or submit the next version.
 
-**Write the release notes first.** The script reads `## What's New — {version}`
-out of both `AppStore/metadata/en-US.md` and `zh-Hant.md` and refuses to run if
-either is missing — a version must never go to review carrying the previous
-release's notes. It un-wraps the Markdown (one line per paragraph, blank lines
-kept, and no space inserted where two Chinese lines were joined), so the files
-stay wrapped for reading in a diff.
+**Write the release notes first.** What's New comes from `announcements/` —
+the note whose `ships.ios` is exactly this version (see
+[`announcements/README.md`](../announcements/README.md)), the same note the app
+pops up after the update. The script renders it with `node scripts/rnk/rnk.mjs
+text announcements --platform ios --version {version} --format appstore`
+(`--locale en` for en-US, `--locale zh-Hant` for zh-Hant; `bun` stands in when
+there is no `node`) before it touches Connect, and refuses to run if no note
+ships in this version — a version must never go to review carrying the previous
+release's notes. Check the text locally with the same command. The old
+`## What's New — {version}` sections in `AppStore/metadata/*.md` are no longer
+read.
 
 ### One pending version at a time
 
@@ -409,8 +414,8 @@ It is off by default and only ever acts when the requested version does not exis
 yet — a version that is already there is found, not renamed. If nothing is
 editable it creates the version as usual. If *two* versions are editable it stops
 and lists them, because picking one could rename a version somebody else is
-preparing and then submit it. Release notes still come from
-`## What's New — 1.15`, so write them under the number you are renaming **to**.
+preparing and then submit it. Release notes still come from the note with
+`ships.ios = 1.15`, so write it for the number you are renaming **to**.
 
 ## Before submission
 

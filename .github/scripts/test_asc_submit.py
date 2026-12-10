@@ -10,7 +10,7 @@ one that matters.
 
 What is worth testing here is what a dry run cannot tell you. A dry run against
 Apple proves the API calls are shaped right; it cannot prove that the What's New
-parser picked the 1.1 section instead of the 1.12 one, that ten screenshots would
+text came from the 1.4 note rather than the 1.46 one, that ten screenshots would
 upload in the order a human numbered them, or that a version already in review is
 refused rather than patched. Those three are exactly the failures that arrive as
 a wrong product page rather than as an error, so they are tested against fixtures
@@ -30,6 +30,8 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,8 +44,9 @@ import asc_submit as submit  # noqa: E402
 
 
 # A metadata file in the shape ios/AppStore/metadata/en-US.md is really in: a
-# field table, hard-wrapped prose, a bullet list, and several sections in a row —
-# including one whose heading carries a parenthetical after the version.
+# field table, hard-wrapped prose, a bullet list, and several sections in a row.
+# Only the table and the description are read from it now (`--sync-metadata`);
+# What's New comes from announcements/.
 EN_FIXTURE = """\
 # en-US App Store metadata
 
@@ -93,51 +96,65 @@ First release of Parley for iPhone.
 # The Chinese copy wraps too, and joining its lines with a space would put one in
 # the middle of a sentence.
 ZH_FIXTURE = """\
-## What's New — 1.12
-
 錄音可以在手機上回放了。在這支手機錄的會議會留在手機上，其他裝置的錄音則
 可以從列表右滑、長按選單或逐字稿頁下載。
 
 App 長得不一樣了。頁面是白的、字是墨色的。
-
-## What's New — 1.7
-
-聽寫現在會幫你把話排好。
 """
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+HAS_JS_RUNTIME = bool(shutil.which("node") or shutil.which("bun"))
 
-class WhatsNewParser(unittest.TestCase):
+
+def _note(note_id: str, ios: str | None, en_title: str, zh_title: str) -> dict:
+    """A release note that passes `rnk validate` for Parley."""
+    return {
+        "id": note_id,
+        "ships": {"ios": ios, "android": None, "desktop": None},
+        "kind": "new",
+        "copy": {
+            "zh-Hant": {
+                "badge": "新功能",
+                "title": zh_title,
+                "body": "錄音可以在手機上回放了。",
+                "also": "看過就不再出現。",
+                "button": "好",
+            },
+            "en": {
+                "badge": "New",
+                "title": en_title,
+                "body": "Recordings can be played back on the phone.",
+                "also": "It shows once.",
+                "button": "Got it",
+            },
+        },
+    }
+
+
+class Collapse(unittest.TestCase):
+    """`--sync-metadata` still pushes the hard-wrapped description from Markdown."""
+
     def test_collapses_hard_wrapped_paragraphs(self):
-        text = submit.whats_new(EN_FIXTURE, "1.12")
+        text = submit.collapse(
+            "Recordings can be played back on the phone. Meetings recorded here\n"
+            "now stay on the phone.\n"
+            "\n"
+            "The app looks different.\n"
+        )
         self.assertEqual(
             text,
             "Recordings can be played back on the phone. Meetings recorded here "
-            "now stay on the phone, and a recording made elsewhere can be "
-            "downloaded from its row, its long-press menu, or the transcript "
-            "screen."
-            "\n\n"
-            "The app looks different. The page is white, the text is ink, and "
-            "blue is reserved for what is happening right now.",
-        )
-
-    def test_stops_at_the_next_section(self):
-        """The 1.12 notes must not swallow the 1.5 heading or its bullets."""
-        text = submit.whats_new(EN_FIXTURE, "1.12")
-        self.assertNotIn("What's New", text)
-        self.assertNotIn("Bopomofo", text)
-        self.assertNotIn("keyboard grew up", text)
-
-    def test_a_version_prefix_is_not_a_match(self):
-        """Asked for 1.1, do not hand back 1.12."""
-        self.assertEqual(submit.whats_new(EN_FIXTURE, "1.1"), "Voice typing comes to the phone.")
-
-    def test_a_parenthetical_after_the_version_still_matches(self):
-        self.assertEqual(
-            submit.whats_new(EN_FIXTURE, "1.0"), "First release of Parley for iPhone."
+            "now stay on the phone.\n\nThe app looks different.",
         )
 
     def test_bullets_stay_on_their_own_lines(self):
-        text = submit.whats_new(EN_FIXTURE, "1.5")
+        text = submit.collapse(
+            "The keyboard grew up in this release:\n"
+            "\n"
+            "- New Bopomofo (Zhuyin) keyboard — swipe between the voice, English, and\n"
+            "  Traditional Chinese panes.\n"
+            "- Dictation now lands in one piece.\n"
+        )
         self.assertEqual(
             text.splitlines(),
             [
@@ -145,38 +162,110 @@ class WhatsNewParser(unittest.TestCase):
                 "",
                 "- New Bopomofo (Zhuyin) keyboard — swipe between the voice, "
                 "English, and Traditional Chinese panes.",
-                "- Dictation now lands in your document in one piece when the "
-                "session ends, instead of streaming in word by word.",
+                "- Dictation now lands in one piece.",
             ],
         )
 
     def test_chinese_lines_join_without_a_space(self):
-        text = submit.whats_new(ZH_FIXTURE, "1.12")
+        text = submit.collapse(ZH_FIXTURE)
         self.assertIn("其他裝置的錄音則可以從列表右滑", text)
         self.assertNotIn(" 可以從列表", text)
         self.assertEqual(len(text.split("\n\n")), 2)
 
-    def test_a_missing_section_is_not_silently_empty(self):
-        self.assertIsNone(submit.whats_new(EN_FIXTURE, "9.9"))
 
-    def test_read_whats_new_names_the_file_and_the_version(self):
-        directory = Path(self.enterContext(_temporary_directory()))
-        (directory / "en-US.md").write_text(EN_FIXTURE, encoding="utf-8")
-        self.assertTrue(submit.read_whats_new(directory, "en-US", "1.12"))
-        with self.assertRaises(submit.Stop) as raised:
-            submit.read_whats_new(directory, "en-US", "2.0")
-        self.assertIn("What's New — 2.0", str(raised.exception))
-        self.assertIn("en-US.md", str(raised.exception))
+@unittest.skipUnless(HAS_JS_RUNTIME, "rnk needs node or bun")
+class WhatsNewFromAnnouncements(unittest.TestCase):
+    """What's New is rendered by the real vendored rnk from a fixture folder."""
 
-    def test_read_whats_new_rejects_a_field_over_apples_limit(self):
-        directory = Path(self.enterContext(_temporary_directory()))
-        long_line = "word " * 1000
-        (directory / "en-US.md").write_text(
-            f"## What's New — 1.12\n\n{long_line}\n", encoding="utf-8"
+    def setUp(self):
+        self.root = Path(self.enterContext(_temporary_directory()))
+        rnk = self.root / submit.RNK_SCRIPT
+        rnk.parent.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / submit.RNK_SCRIPT, rnk)
+        self.notes = self.root / submit.ANNOUNCEMENTS_DIR
+        self.notes.mkdir()
+        (self.notes / "config.json").write_text('{"product": "parley"}', encoding="utf-8")
+
+    def write(self, note: dict) -> None:
+        (self.notes / f"{note['id']}.json").write_text(
+            json.dumps(note, ensure_ascii=False), encoding="utf-8"
         )
+
+    def test_each_locale_gets_its_own_copy(self):
+        self.write(_note("2026-12-playback", "1.46", "Playback on the phone", "手機上回放"))
+        en = submit.read_whats_new(self.root, "en-US", "1.46")
+        zh = submit.read_whats_new(self.root, "zh-Hant", "1.46")
+        self.assertEqual(
+            en.splitlines(),
+            ["Playback on the phone", "Recordings can be played back on the phone.", "It shows once."],
+        )
+        self.assertTrue(zh.startswith("手機上回放"))
+        self.assertFalse(en.endswith("\n"))
+
+    def test_the_version_must_match_exactly(self):
+        """Asked for 1.4, do not hand back the 1.46 note."""
+        self.write(_note("2026-12-playback", "1.46", "Playback on the phone", "手機上回放"))
+        self.write(_note("2026-11-older", "1.4", "Older release", "較早的版本"))
+        self.assertTrue(
+            submit.read_whats_new(self.root, "en-US", "1.4").startswith("Older release")
+        )
+
+    def test_no_note_for_the_version_says_what_to_add(self):
+        self.write(_note("2026-12-playback", "1.46", "Playback on the phone", "手機上回放"))
         with self.assertRaises(submit.Stop) as raised:
-            submit.read_whats_new(directory, "en-US", "1.12")
+            submit.read_whats_new(self.root, "en-US", "2.0")
+        self.assertIn("ships.ios = 2.0", str(raised.exception))
+        self.assertIn("announcements/", str(raised.exception))
+
+    def test_an_invalid_folder_stops_with_rnks_reason(self):
+        note = _note("2026-12-playback", "1.46", "Playback on the phone", "手機上回放")
+        note["copy"]["zh-Hant"]["title"] = "ㄅ注音"
+        self.write(note)
+        with self.assertRaises(submit.Stop) as raised:
+            submit.read_whats_new(self.root, "zh-Hant", "1.46")
+        self.assertIn("could not render", str(raised.exception))
+
+
+class WhatsNewGuards(unittest.TestCase):
+    """The checks that wrap rnk's output, against a fake runner."""
+
+    @staticmethod
+    def runner(stdout: str = "", stderr: str = "", returncode: int = 0, seen: list | None = None):
+        def run(command, **kwargs):
+            if seen is not None:
+                seen.append((command, kwargs))
+            return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+        return run
+
+    def setUp(self):
+        self.enterContext(_patched(shutil, "which", lambda name: f"/usr/bin/{name}"))
+
+    def test_app_store_locales_map_to_note_locales_and_run_from_the_repo_root(self):
+        seen: list = []
+        submit.read_whats_new(Path("/repo"), "en-US", "1.46", run=self.runner("text\n", seen=seen))
+        command, kwargs = seen[0]
+        self.assertEqual(command[command.index("--locale") + 1], "en")
+        self.assertEqual(command[command.index("--format") + 1], "appstore")
+        self.assertEqual(command[command.index("--version") + 1], "1.46")
+        self.assertEqual(kwargs["cwd"], Path("/repo"))
+
+    def test_rejects_a_field_over_apples_limit(self):
+        with self.assertRaises(submit.Stop) as raised:
+            submit.read_whats_new(
+                Path("/repo"), "en-US", "1.46", run=self.runner("word " * 1000)
+            )
         self.assertIn(str(submit.WHATS_NEW_LIMIT), str(raised.exception))
+
+    def test_empty_output_is_not_silently_submitted(self):
+        with self.assertRaises(submit.Stop):
+            submit.read_whats_new(Path("/repo"), "en-US", "1.46", run=self.runner("\n"))
+
+    def test_no_runtime_stops_before_running_anything(self):
+        self.enterContext(_patched(shutil, "which", lambda name: None))
+        with self.assertRaises(submit.Stop) as raised:
+            submit.read_whats_new(Path("/repo"), "en-US", "1.46", run=self.runner("text"))
+        self.assertIn("node", str(raised.exception))
 
 
 class ListingMetadata(unittest.TestCase):
@@ -942,6 +1031,17 @@ class ExportCompliance(unittest.TestCase):
 def _temporary_directory():
     """A directory that `enterContext` cleans up when the test method ends."""
     return tempfile.TemporaryDirectory()
+
+
+@contextlib.contextmanager
+def _patched(owner, name: str, value):
+    """Replace `owner.name` for the length of a test."""
+    original = getattr(owner, name)
+    setattr(owner, name, value)
+    try:
+        yield
+    finally:
+        setattr(owner, name, original)
 
 
 if __name__ == "__main__":

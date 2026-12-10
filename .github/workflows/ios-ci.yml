@@ -17,15 +17,17 @@ on:
     paths:
       - "ios/**"
       # ParleyKit's tests read this folder (AnnouncementCatalogTests), and the
-      # app bundles it.
+      # app bundles it. rnk defines the format those files follow.
       - "announcements/**"
+      - "scripts/rnk/**"
       - ".github/workflows/ios-ci.yml"
   pull_request:
     paths:
       - "ios/**"
       # ParleyKit's tests read this folder (AnnouncementCatalogTests), and the
-      # app bundles it.
+      # app bundles it. rnk defines the format those files follow.
       - "announcements/**"
+      - "scripts/rnk/**"
       - ".github/workflows/ios-ci.yml"
 
 # macOS runners are the expensive ones. A force-push mid-review should not leave

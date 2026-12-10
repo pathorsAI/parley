@@ -54,6 +54,12 @@ jobs:
       - name: Unit tests
         run: bun run test
 
+      # announcements/ is read by every app (desktop, iOS, Android) and is where
+      # the App Store and Play "What's new" text is generated from at release
+      # time. Checking it here means a broken note fails its PR, not a release.
+      - name: Validate release notes
+        run: bun scripts/rnk/rnk.mjs validate announcements
+
   rust-macos:
     name: Rust (macOS)
     runs-on: macos-latest
