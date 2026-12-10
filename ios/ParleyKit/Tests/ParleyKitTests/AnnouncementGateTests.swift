@@ -6,12 +6,12 @@ final class AnnouncementGateTests: XCTestCase {
 
     private func item(
         _ id: String, ios: String?, android: String? = nil, desktop: String? = nil,
-        audience: AnnouncementAudience? = nil
+        audience: AnnouncementAudience? = nil, kind: AnnouncementKind? = nil
     ) -> Announcement {
         let copy = Announcement.Copy(badge: "b", title: "t", body: "x", also: "a", button: "ok")
         return Announcement(
             id: id, ships: .init(ios: ios, android: android, desktop: desktop), audience: audience,
-            copy: ["en": copy, "zh-Hant": copy])
+            kind: kind, copy: ["en": copy, "zh-Hant": copy])
     }
 
     // MARK: first launch
@@ -25,6 +25,32 @@ final class AnnouncementGateTests: XCTestCase {
 
         XCTAssertEqual(state.seen, ["a", "b"])
         XCTAssertEqual(decision, .nothing)
+    }
+
+    func testANewInstallRecordsItsInstallDate() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let state = AnnouncementGate.initial(bundled: [], hadStoredSession: false, now: now)
+        XCTAssertEqual(state.installedAt, now)
+    }
+
+    func testAnExistingUserHasNoInstallDate() {
+        let state = AnnouncementGate.initial(
+            bundled: [item("a", ios: "1.0")], hadStoredSession: true,
+            now: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertNil(state.installedAt)
+    }
+
+    /// State written by a build before `installedAt` existed still decodes.
+    func testStateStoredWithoutAnInstallDateStillDecodes() throws {
+        let old = Data(#"{"seen":["a","b"]}"#.utf8)
+        let state = try JSONDecoder().decode(AnnouncementState.self, from: old)
+        XCTAssertEqual(state.seen, ["a", "b"])
+        XCTAssertNil(state.installedAt)
+
+        let dated = AnnouncementState(seen: ["a"], installedAt: Date(timeIntervalSince1970: 1_000))
+        let roundTrip = try JSONDecoder().decode(
+            AnnouncementState.self, from: JSONEncoder().encode(dated))
+        XCTAssertEqual(roundTrip, dated)
     }
 
     func testAnExistingUserUpgradingIsShownIt() {
@@ -150,6 +176,75 @@ final class AnnouncementGateTests: XCTestCase {
                 announcements: [decoded], state: AnnouncementState(), appVersion: "1.0",
                 keyboardUsed: true),
             .nothing)
+    }
+
+    // MARK: kind
+
+    func testAFixedNoteNeverPopsUp() {
+        let decision = AnnouncementGate.decide(
+            announcements: [item("2026-11-fix", ios: "1.22", kind: .fixed)],
+            state: AnnouncementState(), appVersion: "1.22", keyboardUsed: true)
+
+        XCTAssertEqual(decision, .nothing)
+    }
+
+    func testANewerFixedNoteDoesNotHideTheOlderNewOne() {
+        let decision = AnnouncementGate.decide(
+            announcements: [
+                item("2026-10-new", ios: "1.21", kind: .new),
+                item("2026-11-fix", ios: "1.22", kind: .fixed),
+            ],
+            state: AnnouncementState(), appVersion: "1.22", keyboardUsed: true)
+
+        XCTAssertEqual(decision.show?.id, "2026-10-new")
+        XCTAssertEqual(decision.retire, ["2026-10-new"])
+    }
+
+    func testAnOlderFixedNoteIsRetiredWithTheShownOne() {
+        let decision = AnnouncementGate.decide(
+            announcements: [
+                item("2026-10-fix", ios: "1.21", kind: .fixed),
+                item("2026-11-improved", ios: "1.22", kind: .improved),
+            ],
+            state: AnnouncementState(), appVersion: "1.22", keyboardUsed: true)
+
+        XCTAssertEqual(decision.show?.id, "2026-11-improved")
+        XCTAssertEqual(decision.retire, ["2026-10-fix", "2026-11-improved"])
+    }
+
+    func testAKindThisBuildDoesNotKnowDecodesButNeverPopsUp() throws {
+        let json = Data(
+            #"{"id":"x","ships":{"ios":"1.0"},"kind":"security","copy":{}}"#.utf8)
+        let decoded = try AnnouncementCatalog.decode(json)
+
+        XCTAssertEqual(decoded.kind, .unknown("security"))
+        XCTAssertEqual(
+            AnnouncementGate.decide(
+                announcements: [decoded], state: AnnouncementState(), appVersion: "1.0",
+                keyboardUsed: true),
+            .nothing)
+    }
+
+    func testTheOptionalFormatFieldsDecodeAndUnknownKeysAreIgnored() throws {
+        let json = Data(
+            #"""
+            {"id":"2026-12-x","ships":{"ios":"1.46","web":null},"kind":"improved",
+             "features":["record-a-meeting"],"published":"2026-12-10","someday":true,
+             "media":[{"image":"https://assets.pathors.com/updates/parley/x/a.png",
+                       "alt":{"zh-Hant":"圖","en":"Picture"}},
+                      {"video":"https://assets.pathors.com/updates/parley/x/v.mp4",
+                       "poster":"https://assets.pathors.com/updates/parley/x/v.jpg"}],
+             "copy":{}}
+            """#.utf8)
+        let decoded = try AnnouncementCatalog.decode(json)
+
+        XCTAssertEqual(decoded.kind, .improved)
+        XCTAssertEqual(decoded.features, ["record-a-meeting"])
+        XCTAssertEqual(decoded.published, "2026-12-10")
+        XCTAssertEqual(decoded.media?.count, 2)
+        XCTAssertEqual(decoded.media?[0].alt(forLocalization: "zh-TW"), "圖")
+        XCTAssertEqual(decoded.media?[0].alt(forLocalization: "fr"), "Picture")
+        XCTAssertEqual(decoded.media?[1].poster, "https://assets.pathors.com/updates/parley/x/v.jpg")
     }
 
     // MARK: seen

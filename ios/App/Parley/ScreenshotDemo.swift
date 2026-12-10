@@ -39,6 +39,8 @@
     /// but review frames: `movetofolder` (the transcript with the folder
     /// picker open over fifteen folders), `resetchecklist` (Settings'
     /// "Show the getting-started list again", pressed, landing on the Library),
+    /// `whatsnew` / `featureguide` (Settings › What's New on either tab; add
+    /// `-ParleyDemoAppVersion 1.46` to list a note ahead of its release),
     /// `summary` / `jump` / `nosummary` (the recording page's two faces — see
     /// `docs/design/ios-recording-page.md`), `library-all` (the Library's full
     /// list, pushed over the overview as See all opens it), `library-folder-empty`
@@ -86,6 +88,8 @@
         /// Settings runs its "Show the getting-started list again" action, the
         /// same function the button calls.
         @Published var pressResetChecklist = false
+        /// Settings pushes What's New on this tab (`whatsnew`, `featureguide`).
+        @Published var releaseNotesTab: ReleaseNotesBundle.Tab?
         /// The Library draws the checklist even though it is serving fixtures.
         /// Off for every store frame, which must not carry it.
         @Published var allowsChecklist = false
@@ -248,6 +252,7 @@
             wantsFilingAdjust = false
             openFolderPicker = false
             pressResetChecklist = false
+            releaseNotesTab = nil
             allowsChecklist = false
             showSample = false
             onboarding = nil
@@ -416,6 +421,12 @@
             case "onboarding-context": onboarding = .context
             case "onboarding-done": onboarding = .done
             case "settings": tab = .settings
+            case "whatsnew":
+                tab = .settings
+                releaseNotesTab = .updates
+            case "featureguide":
+                tab = .settings
+                releaseNotesTab = .guide
             case "movetofolder":
                 tab = .library
                 forcedTab = .replay

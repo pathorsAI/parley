@@ -11,6 +11,18 @@ public enum GettingStartedStep: String, CaseIterable, Codable, Sendable {
     case filed
     case replayed
     case sharedToAI
+
+    /// The Feature guide entry (`announcements/features/<id>.json`) that says
+    /// how to do this item. The checklist takes its row titles from it; *when*
+    /// an item is done stays in code.
+    public var featureID: String {
+        switch self {
+        case .recorded: return "record-a-meeting"
+        case .filed: return "file-into-folders"
+        case .replayed: return "replay-from-a-line"
+        case .sharedToAI: return "hand-to-your-ai"
+        }
+    }
 }
 
 /// What the checklist knows, as a value.
