@@ -22,13 +22,30 @@ package com.pathors.parley.kit
  *
  * iOS drives this by hand (`ios/ParleyKit/Sources/ParleyKit/RelayLiveness.swift`
  * — ping every 5 s, declare the peer gone after 15 s of silence). OkHttp has one
- * knob, not two: it pings every `pingInterval` and fails the connection when a
- * pong does not come back within that same interval. A peer that dies just after
- * a ping is therefore noticed somewhere between one and **two** intervals later,
- * which is why [okHttpPingIntervalMs] is clamped to half the deadline: it keeps
- * the worst case inside [deadlineMs] while pinging no more often than iOS does.
+ * knob, not two: it pings every `pingInterval` and fails the connection when the
+ * pong has not come back by the time the next ping is due. That single number
+ * is therefore **how late a pong may be**, and it has to be the deadline, not
+ * the cadence.
  *
- * @property pingIntervalMs how often to ask the socket to prove it is there.
+ * It used to be the cadence (5 s, clamped to half the deadline so a dead peer
+ * was noticed inside 15 s), and that turned "three missed pings" into "one pong
+ * more than 5 s late" (#838). A late pong is not a dead peer: a ping travels
+ * behind the audio already queued on the socket, and the moment a leg has the
+ * most queued is right after a reconnect, when the bridge flushes up to 45 s of
+ * held audio into it. On an uplink that needs more than 5 s to drain that
+ * burst — 1 Mbit/s is not enough for a full hold buffer — the first pong was
+ * late, OkHttp failed a socket that was working, the reconnect flushed another
+ * burst, and the meeting spent its first half hour redialling every ~15 s.
+ *
+ * The price is on the other side: a peer that really is gone is now noticed
+ * between one and two deadlines later ([worstCaseDetectionMs]) instead of
+ * inside one. That window costs live transcript only — the audio file does not
+ * depend on the socket and the backfill repairs the gap — whereas every false
+ * positive cost a fresh billed session and a hole of its own.
+ *
+ * @property pingIntervalMs the cadence the other clients ping at. OkHttp cannot
+ *   ping faster than it times out, so on Android this only bounds [deadlineMs]
+ *   from below; see [okHttpPingIntervalMs].
  * @property deadlineMs silence longer than this means the peer is gone. Three
  *   missed pings at the default cadence: two would be one rough network away
  *   from cutting a healthy session, and much more than three leaves a hole
@@ -47,14 +64,17 @@ data class RelayLiveness(
 
     /**
      * What to hand `OkHttpClient.Builder.pingInterval`. See the class docs for
-     * why this is not simply [pingIntervalMs]: OkHttp's single interval is both
-     * the cadence and the pong timeout, so the detection window is up to twice
-     * it, and half the deadline is the largest interval that still fits.
+     * why this is [deadlineMs] and not [pingIntervalMs]: OkHttp's single
+     * interval is also the pong timeout, and a pong must be allowed the whole
+     * deadline before the socket is given up on.
      */
     val okHttpPingIntervalMs: Long
-        get() = minOf(pingIntervalMs, deadlineMs / 2).coerceAtLeast(1L)
+        get() = deadlineMs
 
-    /** Longest a dead peer can go unnoticed once [okHttpPingIntervalMs] is set. */
+    /**
+     * Longest a dead peer can go unnoticed once [okHttpPingIntervalMs] is set:
+     * one interval until the next ping, one more for its pong to be missed.
+     */
     val worstCaseDetectionMs: Long get() = okHttpPingIntervalMs * 2
 
     companion object {
