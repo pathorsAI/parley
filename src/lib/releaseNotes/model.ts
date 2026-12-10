@@ -167,6 +167,11 @@ function audienceMet(audience: string | undefined): boolean {
   return (audience ?? "all") === "all";
 }
 
+/** `fixed` notes never pop up, nor does a kind this build does not know. */
+function popsUp(kind: Note["kind"]): boolean {
+  return kind === undefined || kind === "new" || kind === "improved";
+}
+
 /**
  * Which note to pop up on this launch, if any — iOS `AnnouncementGate.decide`:
  * released here, unseen, for this audience, not a `fixed` note; only the newest,
@@ -176,7 +181,7 @@ export function decide(notes: readonly Note[], state: AnnouncementState, appVers
   if (!/\d/.test(appVersion)) return { show: null, retire: [] };
   const seen = new Set(state.seen);
   const released = releasedNotes(notes, appVersion).filter((n) => !seen.has(n.id));
-  const show = released.find((n) => audienceMet(n.audience) && n.kind !== "fixed") ?? null;
+  const show = released.find((n) => audienceMet(n.audience) && popsUp(n.kind)) ?? null;
   if (!show) return { show: null, retire: [] };
   const at = released.indexOf(show);
   return { show, retire: released.slice(at).map((n) => n.id) };

@@ -78,6 +78,10 @@ describe("decide", () => {
     expect(decide(older, { seen: [] }, "0.38.0").retire.sort()).toEqual(["2026-01-fix", "2026-02-new"]);
   });
 
+  it("never pops up a kind it does not know", () => {
+    expect(decide([note("2026-01-x", "0.30.0", { kind: "teaser" })], { seen: [] }, "0.38.0").show).toBeNull();
+  });
+
   it("treats the phone keyboard audience as unmet", () => {
     expect(decide([note("2026-01-kb", "0.30.0", { audience: "keyboard" })], { seen: [] }, "0.38.0").show).toBeNull();
   });
