@@ -5,7 +5,6 @@ import { isTauri } from "./tauriEvents";
 import { useStore } from "./store";
 import { translate, type TranslationKey } from "../i18n/messages";
 import { log } from "./log";
-import { rememberPendingReleaseNotes } from "./releaseNotes";
 import * as ipc from "./ipc/commands";
 
 /**
@@ -69,7 +68,6 @@ async function runUpdate(): Promise<void> {
   let installed = false;
   log.info("update: downloading + installing", { version: pending.version });
   try {
-    rememberPendingReleaseNotes({ version: pending.version, body: pending.body ?? "" });
     toast.loading(t("update.updating"), { id: TOAST_ID, duration: Infinity });
     // The relaunch inherits this process's argv, so a Parley started by the
     // login item would come back with `--autostart` and keep its window hidden

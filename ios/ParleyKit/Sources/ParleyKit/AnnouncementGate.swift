@@ -8,9 +8,16 @@ import Foundation
 /// told apart because nothing downstream would treat them differently.
 public struct AnnouncementState: Codable, Equatable, Sendable {
     public var seen: Set<String>
+    /// When this phone was a fresh install, as recorded on that first launch.
+    /// `nil` for everyone who updated into a build that records it — their
+    /// install date is not known. Settings → What's New opens on the Feature
+    /// guide while this is recent (`ReleaseNotesBundle.defaultTab`). Optional,
+    /// so state stored by an older build still decodes.
+    public var installedAt: Date?
 
-    public init(seen: Set<String> = []) {
+    public init(seen: Set<String> = [], installedAt: Date? = nil) {
         self.seen = seen
+        self.installedAt = installedAt
     }
 }
 
@@ -41,6 +48,9 @@ public struct AnnouncementState: Codable, Equatable, Sendable {
 ///    later id), and the older ones are retired alongside it: the user has
 ///    been told what is new *now*, and a queue of stale sheets on the following
 ///    launches would be the app talking about itself for a week.
+/// 5. **Bug fixes do not interrupt.** A note of kind `.fixed` — or a kind this
+///    build does not know — is never the pop-up. It is still retired when a
+///    newer one is shown, and Settings lists it either way.
 ///
 /// An announcement whose audience is unmet is left alone rather than retired:
 /// if the user picks up the keyboard later, the sheet about the keyboard is
@@ -72,9 +82,14 @@ public enum AnnouncementGate {
     /// updating. Anyone else is a new install and starts with every bundled
     /// announcement already behind them, including ones for versions later than
     /// this build: those are in the bundle too and were written about a version
-    /// this person will also have been a new user of.
-    public static func initial(bundled: [Announcement], hadStoredSession: Bool) -> AnnouncementState {
-        hadStoredSession ? AnnouncementState() : AnnouncementState(seen: Set(bundled.map(\.id)))
+    /// this person will also have been a new user of. A new install also
+    /// records `now` as its install date; an existing user's stays unknown.
+    public static func initial(
+        bundled: [Announcement], hadStoredSession: Bool, now: Date = Date()
+    ) -> AnnouncementState {
+        hadStoredSession
+            ? AnnouncementState()
+            : AnnouncementState(seen: Set(bundled.map(\.id)), installedAt: now)
     }
 
     /// The decision for this launch.
@@ -100,7 +115,8 @@ public enum AnnouncementGate {
         }
 
         let candidates = released.filter {
-            audienceMet($0.0.audience ?? .all, keyboardUsed: keyboardUsed)
+            popsUp($0.0.kind ?? .new)
+                && audienceMet($0.0.audience ?? .all, keyboardUsed: keyboardUsed)
         }
         guard
             let newest = candidates.max(by: { a, b in
@@ -113,6 +129,15 @@ public enum AnnouncementGate {
             ships < newest.1 || (ships == newest.1 && item.id < newest.0.id)
         }
         return Decision(show: newest.0, retire: Set(retired.map(\.0.id)).union([newest.0.id]))
+    }
+
+    /// Whether a note of this kind may be the pop-up. A kind this build does
+    /// not know is treated like an unmet audience: listed, never pushed.
+    public static func popsUp(_ kind: AnnouncementKind) -> Bool {
+        switch kind {
+        case .new, .improved: return true
+        case .fixed, .unknown: return false
+        }
     }
 
     public static func audienceMet(_ audience: AnnouncementAudience, keyboardUsed: Bool) -> Bool {

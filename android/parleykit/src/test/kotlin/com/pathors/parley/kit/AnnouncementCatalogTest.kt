@@ -7,6 +7,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import kotlinx.serialization.json.jsonObject
 import org.junit.Test
 
 /**
@@ -22,10 +23,28 @@ class AnnouncementCatalogTest {
     /** Unit tests run with the module directory (`android/parleykit`) as the working directory. */
     private val folder = File("../../announcements")
 
-    private fun files(): List<File> {
+    /** Every file the loaders read, walked recursively, keyed by its path relative to the folder. */
+    private fun entryFiles(): Map<String, File> {
         assertTrue("not found from ${File("").absolutePath}: $folder", folder.isDirectory)
-        return folder.listFiles { file -> file.extension == "json" }.orEmpty().sortedBy { it.name }
+        return folder.walkTopDown()
+            .filter { it.isFile }
+            .associateBy { it.relativeTo(folder).invariantSeparatorsPath }
+            .filterKeys(ReleaseNotesCatalog::isEntryPath)
+            .toSortedMap()
     }
+
+    private fun typed(type: ReleaseNotesCatalog.EntryType): List<File> =
+        entryFiles().values.filter {
+            ReleaseNotesCatalog.typeOf(ReleaseNotesCatalog.json.parseToJsonElement(it.readText()).jsonObject) == type
+        }
+
+    /** The notes, as before features existed. */
+    private fun files(): List<File> = typed(ReleaseNotesCatalog.EntryType.NOTE)
+
+    private fun featureFiles(): List<File> = typed(ReleaseNotesCatalog.EntryType.FEATURE)
+
+    private fun allContents(): ReleaseNotesCatalog.Contents =
+        ReleaseNotesCatalog.load(entryFiles().mapValues { it.value.readText() })
 
     @Test
     fun `the folder is there and not empty`() {
@@ -77,8 +96,84 @@ class AnnouncementCatalogTest {
         assertEquals(
             "the loader skipped a file the checks above accepted",
             files().size,
-            AnnouncementCatalog.load(files().associate { it.name to it.readText() }).size,
+            AnnouncementCatalog.load(entryFiles().mapValues { it.value.readText() }).size,
         )
+    }
+
+    @Test
+    fun `every file has a type this build knows`() {
+        for ((path, file) in entryFiles()) {
+            val element = ReleaseNotesCatalog.json.parseToJsonElement(file.readText()).jsonObject
+            assertNotNull("$path: unknown type ${element["type"]}", ReleaseNotesCatalog.typeOf(element))
+        }
+    }
+
+    @Test
+    fun `config json is not an entry`() {
+        assertTrue("config.json should be there", File(folder, ReleaseNotesCatalog.CONFIG_FILE).isFile)
+        assertFalse(ReleaseNotesCatalog.CONFIG_FILE in entryFiles().keys)
+        assertFalse(ReleaseNotesCatalog.isEntryPath("config.json"))
+        assertFalse(ReleaseNotesCatalog.isEntryPath("features/_draft.json"))
+        assertTrue(ReleaseNotesCatalog.isEntryPath("features/config.json"))
+    }
+
+    @Test
+    fun `there are features, and every one carries both languages in full`() {
+        assertFalse("no features found under ${folder.absolutePath}", featureFiles().isEmpty())
+        for (file in featureFiles()) {
+            val name = file.name
+            val feature = try {
+                ReleaseNotesCatalog.decodeFeature(file.readText())
+            } catch (e: Exception) {
+                fail("$name: does not decode: ${e.message}")
+                return
+            }
+            assertEquals("$name: the file should be named after its id", "${feature.id}.json", name)
+            val zh = feature.copy[Announcement.TRADITIONAL_CHINESE]
+            val en = feature.copy[Announcement.ENGLISH]
+            if (zh == null || en == null) {
+                fail("$name: needs both zh-Hant and en copy")
+                return
+            }
+            for ((locale, copy) in listOf("zh-Hant" to zh, "en" to en)) {
+                assertFalse("$name [$locale]: empty title", copy.title.isBlank())
+                assertFalse("$name [$locale]: empty body", copy.body.isBlank())
+                assertTrue("$name [$locale]: 1–5 steps, got ${copy.steps.size}", copy.steps.size in 1..5)
+                copy.steps.forEach { assertFalse("$name [$locale]: an empty step", it.isBlank()) }
+            }
+            assertEquals("$name: zh-Hant and en have different step counts", zh.steps.size, en.steps.size)
+        }
+        assertEquals(
+            "the loader skipped a feature the checks above accepted",
+            featureFiles().size,
+            allContents().features.size,
+        )
+    }
+
+    @Test
+    fun `ids are unique across notes and features`() {
+        val contents = allContents()
+        val ids = contents.notes.map { it.id } + contents.features.map { it.id }
+        assertEquals("duplicate ids: ${ids.groupBy { it }.filterValues { it.size > 1 }.keys}", ids.size, ids.toSet().size)
+    }
+
+    @Test
+    fun `every feature a note links to exists`() {
+        val contents = allContents()
+        val features = contents.features.map { it.id }.toSet()
+        for (note in contents.notes) {
+            for (id in note.features.orEmpty()) {
+                assertTrue("${note.id}: links to a feature \"$id\" that is not in the folder", id in features)
+            }
+        }
+    }
+
+    @Test
+    fun `every getting-started step points at a feature`() {
+        val features = allContents().features.map { it.id }.toSet()
+        for (step in GettingStartedStep.entries) {
+            assertTrue("$step: no feature \"${step.featureId}\"", step.featureId in features)
+        }
     }
 
     /**
@@ -88,16 +183,19 @@ class AnnouncementCatalogTest {
      */
     @Test
     fun `no copy contains bopomofo`() {
+        fun check(where: String, field: String) {
+            val offending = bopomofoIn(field)
+            assertTrue("$where: Bopomofo $offending in \"$field\"", offending.isEmpty())
+        }
         for (file in files()) {
             val item = AnnouncementCatalog.decode(file.readText())
-            for ((locale, copy) in item.copy) {
-                for (field in copy.fields) {
-                    val offending = bopomofoIn(field)
-                    assertTrue(
-                        "${file.name} [$locale]: Bopomofo $offending in \"$field\"",
-                        offending.isEmpty(),
-                    )
-                }
+            for ((locale, copy) in item.copy) copy.fields.forEach { check("${file.name} [$locale]", it) }
+        }
+        for (file in featureFiles()) {
+            val feature = ReleaseNotesCatalog.decodeFeature(file.readText())
+            for ((locale, copy) in feature.copy) {
+                (listOfNotNull(copy.title, copy.body, copy.area, copy.badge, copy.also, copy.button) + copy.steps)
+                    .forEach { check("${file.name} [$locale]", it) }
             }
         }
     }

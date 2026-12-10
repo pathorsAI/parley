@@ -3036,6 +3036,24 @@
         }
       }
     },
+    "Feature guide" : {
+      "comment" : "What's New page: tab with how-to steps for each feature",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feature guide"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "功能導覽"
+          }
+        }
+      }
+    },
     "Fell short" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3593,6 +3611,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "長度"
+          }
+        }
+      }
+    },
+    "How to" : {
+      "comment" : "What's New page: heading over a note's linked feature steps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "怎麼用"
           }
         }
       }
@@ -5555,6 +5591,24 @@
         }
       }
     },
+    "Nothing new yet" : {
+      "comment" : "What's New page: empty updates list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing new yet"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前沒有更新"
+          }
+        }
+      }
+    },
     "Nothing saved yet." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6515,6 +6569,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "從這一步開始播放"
+          }
+        }
+      }
+    },
+    "Play video" : {
+      "comment" : "What's New page: accessibility hint on a video poster",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Play video"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放影片"
           }
         }
       }
@@ -7901,6 +7973,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋語音輸入"
+          }
+        }
+      }
+    },
+    "Section" : {
+      "comment" : "What's New page: accessibility label of the tab picker",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Section"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "區塊"
           }
         }
       }
@@ -10907,6 +10997,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 Parley 鍵盤說的話會留在這裡，沒有成功輸入的話，可以在這裡再複製一次。"
+          }
+        }
+      }
+    },
+    "What's New" : {
+      "comment" : "Settings row and page: every version's release notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's New"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近更新"
           }
         }
       }

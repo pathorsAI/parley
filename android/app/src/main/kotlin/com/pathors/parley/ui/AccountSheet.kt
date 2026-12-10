@@ -89,7 +89,7 @@ import kotlinx.coroutines.launch
 enum class SettingsStartPage { MAIN, ACCOUNT, CONNECT_AI, DICTIONARY }
 
 /** The sheet's second pages; null is its main page. */
-private enum class SheetPage { ACCOUNT, CONNECT_AI }
+private enum class SheetPage { ACCOUNT, CONNECT_AI, WHATS_NEW }
 
 private val SettingsStartPage.sheetPage: SheetPage?
     get() = when (this) {
@@ -116,7 +116,8 @@ private val SettingsStartPage.sheetPage: SheetPage?
  *    everything has synced, with Retry while something waits.
  * 3. **一般** — the personal dictionary, Connect AI (signed in), appearance,
  *    language.
- * 4. **支援** — Report a problem, the crash-report switch, Re-run onboarding,
+ * 4. **支援** — What's New (release notes and the feature guide, see
+ *    `ReleaseNotesPage`), Report a problem, the crash-report switch, Re-run onboarding,
  *    the desktop app, the privacy policy, the version.
  *
  * Colour follows the designer's rule: actions are `primary`; red is only
@@ -164,8 +165,9 @@ fun AccountSheet(
     var showingDictionary by remember(startPage) { mutableStateOf(startPage == SettingsStartPage.DICTIONARY) }
     var page by remember(startPage) { mutableStateOf(startPage.sheetPage) }
     // Signing out or deleting leaves nothing for the Account page — or for
-    // Connect AI, which is the account's library — to show.
-    val shownPage = page.takeIf { account.user != null }
+    // Connect AI, which is the account's library — to show. What's New is
+    // about the app, not the account, and stays.
+    val shownPage = page.takeIf { it == SheetPage.WHATS_NEW || account.user != null }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -183,8 +185,8 @@ fun AccountSheet(
         BackHandler(enabled = shownPage != null) { page = null }
 
         val user = account.user
-        if (shownPage == SheetPage.ACCOUNT && user != null) {
-            AccountPage(
+        when {
+            shownPage == SheetPage.ACCOUNT && user != null -> AccountPage(
                 user = user,
                 account = account,
                 orgs = library.orgs,
@@ -198,10 +200,9 @@ fun AccountSheet(
                     confirmingDelete = true
                 },
             )
-        } else if (shownPage == SheetPage.CONNECT_AI) {
-            ConnectAiPage(onBack = { page = null })
-        } else {
-            MainPage(
+            shownPage == SheetPage.CONNECT_AI -> ConnectAiPage(onBack = { page = null })
+            shownPage == SheetPage.WHATS_NEW -> ReleaseNotesPage(onBack = { page = null })
+            else -> MainPage(
                 model = MainPageModel(account, library.orgs, destination, library.pending.size, library.uploading),
                 actions = MainPageActions(
                     onOpenAccount = { page = SheetPage.ACCOUNT },
@@ -214,6 +215,7 @@ fun AccountSheet(
                     onOpenConnectAi = if (user != null) { { page = SheetPage.CONNECT_AI } } else { null },
                     onReport = onDismiss,
                     onRerunOnboarding = onRerunOnboarding,
+                    onOpenWhatsNew = { page = SheetPage.WHATS_NEW },
                 ),
             )
         }
@@ -242,7 +244,7 @@ private fun MainPage(
     actions: MainPageActions,
 ) {
     val (account, orgs, destination, pending, uploading) = model
-    val (onOpenAccount, onRefreshAccount, onSelectDestination, onRetrySync, onOpenDictionary, onOpenConnectAi, onReport, onRerunOnboarding) = actions
+    val (onOpenAccount, onRefreshAccount, onSelectDestination, onRetrySync, onOpenDictionary, onOpenConnectAi, onReport, onRerunOnboarding, onOpenWhatsNew) = actions
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -270,7 +272,7 @@ private fun MainPage(
 
         GeneralGroup(onOpenDictionary, onOpenConnectAi)
 
-        SupportGroup(onReport = onReport, onRerunOnboarding = onRerunOnboarding)
+        SupportGroup(onReport = onReport, onRerunOnboarding = onRerunOnboarding, onOpenWhatsNew = onOpenWhatsNew)
     }
 }
 
@@ -291,6 +293,7 @@ private data class MainPageActions(
     val onOpenConnectAi: (() -> Unit)?,
     val onReport: () -> Unit,
     val onRerunOnboarding: () -> Unit,
+    val onOpenWhatsNew: () -> Unit,
 )
 
 /**
@@ -764,6 +767,8 @@ private fun SupportGroup(
      */
     onReport: () -> Unit,
     onRerunOnboarding: () -> Unit,
+    /** Settings › What's New: every release's notes and the feature guide. */
+    onOpenWhatsNew: () -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -771,6 +776,8 @@ private fun SupportGroup(
     val autoSend by feedback.autoSendCrashes.collectAsState(initial = FeedbackSettings.DEFAULT_AUTO_SEND_CRASHES)
 
     SettingsGroup(header = stringResource(R.string.settings_group_support)) {
+        SettingsNavRow(label = stringResource(R.string.release_notes_title), onClick = onOpenWhatsNew)
+        SettingsDivider()
         SettingsActionRow(stringResource(R.string.feedback_report_problem)) {
             feedback.openReport()
             onReport()

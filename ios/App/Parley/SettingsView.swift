@@ -99,6 +99,9 @@ struct SettingsView: View {
                         .onReceive(ScreenshotDemo.shared.$focusKeyboardSection) { focus in
                             if focus { path = [.voiceTyping] }
                         }
+                        .onReceive(ScreenshotDemo.shared.$releaseNotesTab) { tab in
+                            if let tab { path = [.releaseNotes(tab)] }
+                        }
                         .onReceive(ScreenshotDemo.shared.$pressResetChecklist) { press in
                             guard press else { return }
                             // A beat on Settings first, the way a person gets there.
@@ -120,6 +123,7 @@ struct SettingsView: View {
                 switch page {
                 case .voiceTyping: voiceTypingPage
                 case .account: accountPage
+                case .releaseNotes(let tab): releaseNotesPage(tab)
                 }
             }
             .navigationDestination(isPresented: $showSavedInfo) { SavedInfoView() }
@@ -145,8 +149,25 @@ struct SettingsView: View {
     }
 
     /// Settings' pushed pages. A value rather than a flag so the screenshot
-    /// route can open one without a tap.
-    enum SettingsPage: Hashable { case voiceTyping, account }
+    /// route can open one without a tap. `releaseNotes` carries the tab to
+    /// open on; `nil` is the default (`ReleaseNotesBundle.defaultTab`).
+    enum SettingsPage: Hashable {
+        case voiceTyping, account
+        case releaseNotes(ReleaseNotesBundle.Tab?)
+    }
+
+    /// Settings › What's New. In DEBUG, `-ParleyDemoAppVersion <v>` lists the
+    /// notes as that version would, so a note committed for the next release
+    /// can be reviewed on today's build.
+    private func releaseNotesPage(_ tab: ReleaseNotesBundle.Tab?) -> some View {
+        var version = AnnouncementStore.appVersion
+        #if DEBUG
+            if let demo = UserDefaults.standard.string(forKey: "ParleyDemoAppVersion") {
+                version = demo
+            }
+        #endif
+        return ReleaseNotesView(appVersion: version, tab: tab)
+    }
 
     /// Settings › Voice typing: the keyboard, the microphone window, what was
     /// dictated, the typing panes and saved info. Same page and cards as the
@@ -473,6 +494,12 @@ struct SettingsView: View {
     /// onboarding again, the Mac app, the privacy policy, the version.
     private var supportSection: some View {
         SettingsGroup(header: "Support") {
+            // What changed in each version, and the Feature guide beside it.
+            NavigationLink(value: SettingsPage.releaseNotes(nil)) {
+                Text("What's New")
+            }
+            .buttonStyle(SettingsRowButtonStyle(kind: .navigation))
+            SettingsDivider()
             Button("Report a problem") {
                 FeedbackCenter.shared.presentReport(.manual)
             }

@@ -122,23 +122,66 @@ jobs:
             exit 1
           fi
 
-      # The GitHub release body comes from .github/release-notes/<tag>.md, the
-      # same place the desktop release reads from. Every Android release up to
-      # android-v1.19 went out with an empty body because this workflow never
-      # passed one. Play's "What's new" (android/play/whatsnew/) is a separate,
-      # 500-character store blurb and is not reused here: it can still hold the
-      # previous release's text, which is worse than no notes at all.
-      #
-      # Checked before the build, for the same reason as the Play check above.
-      - name: Check the GitHub release notes
+      # rnk (scripts/rnk/rnk.mjs) renders the store and release text from
+      # announcements/. It needs Node 20+; pinned rather than left to the image.
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      # Play shows these as "What's new" on the store listing: one file per
+      # locale, named for the locale, 500 characters at most. They are generated
+      # from the announcements/ note whose `ships.android` is exactly this
+      # version (announcements/README.md) — the same note the app shows after
+      # the update — so nothing is typed twice and a release can no longer go
+      # out carrying the previous release's text. No note for the version fails
+      # here, before the build is spent; rnk also enforces Play's 500-character
+      # limit and refuses Bopomofo.
+      - name: Generate Play "What's new" from announcements/
+        if: ${{ !inputs.skip_play_upload }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          version="${tag#android-v}"
+          dir="$RUNNER_TEMP/whatsnew"
+          mkdir -p "$dir"
+          for pair in en-US:en zh-TW:zh-Hant; do
+            play="${pair%%:*}"
+            note="${pair#*:}"
+            f="$dir/whatsnew-$play"
+            if ! node scripts/rnk/rnk.mjs text announcements --platform android \
+                 --version "$version" --format play --locale "$note" > "$f" 2> "$RUNNER_TEMP/rnk.err"; then
+              echo "::error title=No release note for Android $version::$(cat "$RUNNER_TEMP/rnk.err") — add a note to announcements/ with ships.android = $version (announcements/README.md)."
+              exit 1
+            fi
+            echo "── $f"
+            cat "$f"
+          done
+
+      # The GitHub release body. A hand-written .github/release-notes/<tag>.md
+      # still wins when it exists (for a release that needs more than the store
+      # blurb); otherwise it is generated from the same announcements/ note, in
+      # both languages. Every Android release up to android-v1.19 went out with
+      # an empty body because this workflow never passed one, so neither source
+      # working fails the run — before the build, like the checks above.
+      - name: GitHub release notes
         id: notes
         run: |
-          set -eu
+          set -euo pipefail
           tag="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          version="${tag#android-v}"
           f=".github/release-notes/${tag}.md"
-          if [ ! -s "$f" ] || ! grep -q '[^[:space:]]' "$f"; then
-            echo "::error title=Release notes are empty::$f is missing or empty. Add it in the version-bump PR, next to android/play/whatsnew/."
-            exit 1
+          if [ -s "$f" ] && grep -q '[^[:space:]]' "$f"; then
+            echo "Using the hand-written $f"
+          else
+            f="$RUNNER_TEMP/release-notes-${tag}.md"
+            if ! node scripts/rnk/rnk.mjs text announcements --platform android \
+                 --version "$version" --format github > "$f" 2> "$RUNNER_TEMP/rnk.err"; then
+              echo "::error title=Release notes are empty::.github/release-notes/${tag}.md does not exist and none could be generated: $(cat "$RUNNER_TEMP/rnk.err"). Add a note to announcements/ with ships.android = $version."
+              exit 1
+            fi
+            echo "Generated from announcements/:"
+            cat "$f"
           fi
           echo "path=$f" >> "$GITHUB_OUTPUT"
 
@@ -305,24 +348,6 @@ jobs:
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "Track \`$TRACK\`, status \`$STATUS\`${FRACTION:+, rolling out to $FRACTION of users}." >> "$GITHUB_STEP_SUMMARY"
 
-      # Play shows these as "What's new" on the store listing: one file per
-      # locale, named for the locale, 500 characters at most. Play rejects an
-      # over-long note at the upload step, so the check runs before the build
-      # is spent. Update android/play/whatsnew/ in the same PR as the version
-      # bump — a release carrying the previous release's notes is the failure
-      # this cannot catch.
-      - name: Check the release notes
-        if: ${{ !inputs.skip_play_upload }}
-        run: |
-          set -eu
-          dir=android/play/whatsnew
-          for f in "$dir"/whatsnew-en-US "$dir"/whatsnew-zh-TW; do
-            [ -s "$f" ] || { echo "::error::$f is missing or empty"; exit 1; }
-            n=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read().strip()))' "$f")
-            [ "$n" -le 500 ] || { echo "::error::$f is $n characters; Play allows 500"; exit 1; }
-            echo "$f: $n characters"
-          done
-
       - name: Upload to Play
         if: ${{ !inputs.skip_play_upload }}
         uses: r0adkll/upload-google-play@935ef9c68bb393a8e6116b1575626a7f5be3a7fb # v1.1.3
@@ -337,7 +362,8 @@ jobs:
           track: ${{ steps.play.outputs.track }}
           status: ${{ steps.play.outputs.status }}
           userFraction: ${{ steps.play.outputs.user_fraction }}
-          whatsNewDirectory: android/play/whatsnew
+          # Generated above from announcements/ (whatsnew-en-US, whatsnew-zh-TW).
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
           # This flag is a trap in both directions, so the history matters.
           #
           # It was set to `true` for android-v0.1.2, when the app had a rejected

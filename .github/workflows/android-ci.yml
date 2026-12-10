@@ -17,8 +17,10 @@ on:
     paths:
       - "android/**"
       # The kit's and the app's tests read this folder (AnnouncementCatalogTest,
-      # AnnouncementStoreTest), and the app bundles it.
+      # AnnouncementStoreTest), and the app bundles it. rnk defines the format
+      # those files follow.
       - "announcements/**"
+      - "scripts/rnk/**"
       # HandoffStringsParityTest compares Android's strings with iOS's catalog.
       - "ios/App/Parley/Localizable.xcstrings"
       - ".github/workflows/android-ci.yml"
@@ -26,6 +28,7 @@ on:
     paths:
       - "android/**"
       - "announcements/**"
+      - "scripts/rnk/**"
       - "ios/App/Parley/Localizable.xcstrings"
       - ".github/workflows/android-ci.yml"
 

@@ -13,6 +13,8 @@ import UIKit
 ///
 /// The announcements themselves are the repository's `announcements/` folder,
 /// bundled as a folder reference (see `project.yml`) and read once per launch.
+/// The sheet only ever sees its notes; the folder's Feature guide entries are
+/// for Settings → What's New (`ReleaseNotesView`), which reads `features`.
 ///
 /// ## Who never sees one
 ///
@@ -33,8 +35,10 @@ final class AnnouncementStore {
 
     private static let stateKey = "announcements.v1"
 
-    /// Everything the bundle carries, in file-name order.
+    /// Every note the bundle carries, in file-name order.
     let bundled: [Announcement]
+    /// Every Feature guide entry the bundle carries.
+    let features: [FeatureGuideEntry]
     private(set) var state: AnnouncementState
     /// DEBUG `-ParleyResetAnnouncements YES`: every audience counts as met, so
     /// the keyboard announcement can be forced on a simulator that has never
@@ -45,11 +49,13 @@ final class AnnouncementStore {
 
     init(
         defaults: UserDefaults = .standard,
-        bundled: [Announcement] = AnnouncementStore.loadBundled(),
+        catalog: (notes: [Announcement], features: [FeatureGuideEntry]) = AnnouncementStore
+            .loadBundled(),
         hadStoredSession: @autoclosure () -> Bool = KeychainStore.get(AppState.tokenKey) != nil
     ) {
         self.defaults = defaults
-        self.bundled = bundled
+        self.bundled = catalog.notes
+        self.features = catalog.features
         #if DEBUG
             // Checked before the stored state so it wins over it, every launch
             // it is passed: nothing seen, the user treated as existing.
@@ -66,19 +72,32 @@ final class AnnouncementStore {
         {
             state = saved
         } else {
-            state = AnnouncementGate.initial(bundled: bundled, hadStoredSession: hadStoredSession())
+            // A fresh install also records its install date here, which is
+            // what opens Settings → What's New on the guide for two weeks.
+            state = AnnouncementGate.initial(
+                bundled: catalog.notes, hadStoredSession: hadStoredSession())
             // Written at once, so the migration runs exactly once: the next
             // launch finds a stored state and never asks the Keychain again.
             save()
         }
     }
 
-    /// The bundled `announcements/` folder. Empty if the folder is missing,
-    /// which is a build without announcements rather than an error.
-    nonisolated static func loadBundled() -> [Announcement] {
+    /// The bundled `announcements/` folder, notes and features apart. Empty if
+    /// the folder is missing, which is a build without announcements rather
+    /// than an error.
+    nonisolated static func loadBundled() -> (notes: [Announcement], features: [FeatureGuideEntry]) {
         guard let folder = Bundle.main.url(forResource: "announcements", withExtension: nil)
-        else { return [] }
-        return AnnouncementCatalog.load(directory: folder)
+        else { return ([], []) }
+        return ReleaseNotesCatalog.load(directory: folder)
+    }
+
+    /// When this phone was a fresh install, if it was one under a build that
+    /// records it.
+    var installedAt: Date? { state.installedAt }
+
+    /// The feature a getting-started item points at, if the bundle has it.
+    func feature(for step: GettingStartedStep) -> FeatureGuideEntry? {
+        features.first { $0.id == step.featureID }
     }
 
     /// What to show right now, if anything. See `AnnouncementGate.decide`.

@@ -36,7 +36,6 @@ export function BasicCategory({
   updateChecking,
   updateMsg,
   onCheckForUpdates,
-  releaseNotesLoading,
   onShowReleaseNotes,
 }: Readonly<
   SettingsPanelProps & {
@@ -44,8 +43,7 @@ export function BasicCategory({
     updateChecking: boolean;
     updateMsg: string;
     onCheckForUpdates: () => Promise<void>;
-    releaseNotesLoading: boolean;
-    onShowReleaseNotes: () => Promise<void>;
+    onShowReleaseNotes: () => void;
   }
 >) {
   const { t } = useI18n();
@@ -187,10 +185,9 @@ export function BasicCategory({
             variant="ghost"
             size="sm"
             className="h-8 w-fit text-xs"
-            disabled={releaseNotesLoading}
             onClick={onShowReleaseNotes}
           >
-            {releaseNotesLoading ? <Loader2 className="size-3.5 animate-spin" /> : <ScrollText className="size-3.5" />}
+            <ScrollText className="size-3.5" />
             {t("settings.update.releaseLogs")}
           </Button>
           {updateMsg && <span className="text-[11px] text-muted-foreground">{updateMsg}</span>}

@@ -16,7 +16,6 @@ import { SETTINGS_NAVIGATE_EVENT } from "../lib/settingsSync";
 import type { McpServerInfo } from "../lib/mcp/connect";
 import type { McpActivityInfo } from "../components/McpStatusChip";
 import type { useI18n } from "../i18n";
-import { fetchLatestReleaseNotes, markReleaseNotesSeen, type ReleaseNotes } from "../lib/releaseNotes";
 import * as ipc from "../lib/ipc/commands";
 import { MEETING_STATUS_EVENT, createListenerScope, listenEvent, listenIfTauri } from "../lib/ipc/events";
 import { NAV, categoryFromHash, categoryFromId, type Category } from "./nav";
@@ -272,23 +271,3 @@ export function useUpdateCheck(t: T) {
   return { updateChecking, updateMsg, checkForUpdates };
 }
 
-/** The release notes dialog, opened from the Basic panel and drawn by the shell. */
-export function useReleaseNotes(t: T) {
-  const [releaseNotesLoading, setReleaseNotesLoading] = useState(false);
-  const [releaseNotes, setReleaseNotes] = useState<ReleaseNotes | null>(null);
-  async function showReleaseNotes() {
-    setReleaseNotesLoading(true);
-    try {
-      setReleaseNotes(await fetchLatestReleaseNotes());
-    } catch (error) {
-      toast.error(t("releaseNotes.loadFailed", { error: error instanceof Error ? error.message : String(error) }));
-    } finally {
-      setReleaseNotesLoading(false);
-    }
-  }
-  function closeReleaseNotes() {
-    if (releaseNotes) markReleaseNotesSeen(releaseNotes.version);
-    setReleaseNotes(null);
-  }
-  return { releaseNotes, releaseNotesLoading, showReleaseNotes, closeReleaseNotes };
-}

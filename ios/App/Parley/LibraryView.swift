@@ -2127,7 +2127,7 @@ struct GettingStartedList: View {
                 .font(.parley.body)
                 .foregroundStyle(done ? Theme.success : Color(.tertiaryLabel))
                 .accessibilityHidden(true)
-            Text(title(step))
+            title(step)
                 .font(.parley.subheadline)
                 .foregroundStyle(done ? Color(.secondaryLabel) : Color(.label))
                 .fixedSize(horizontal: false, vertical: true)
@@ -2138,7 +2138,18 @@ struct GettingStartedList: View {
         .accessibilityValue(done ? Text("Done") : Text(verbatim: ""))
     }
 
-    private func title(_ step: GettingStartedStep) -> LocalizedStringKey {
+    /// The row's title is the Feature guide's title for the item, in the UI
+    /// language, so the list and the guide name a thing the same way; the
+    /// catalog string is the fallback for a bundle without that feature.
+    private func title(_ step: GettingStartedStep) -> Text {
+        let localization = Bundle.main.preferredLocalizations.first ?? "en"
+        if let copy = AnnouncementStore.shared.feature(for: step)?.copy(forLocalization: localization) {
+            return Text(verbatim: copy.title)
+        }
+        return Text(fallbackTitle(step))
+    }
+
+    private func fallbackTitle(_ step: GettingStartedStep) -> LocalizedStringKey {
         switch step {
         case .recorded: return "Record your first meeting"
         case .filed: return "Put it in a folder"

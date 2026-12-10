@@ -12,7 +12,7 @@ which is the table below, and the reasoning is
 
 | In this repo | Who puts it into App Store Connect |
 | --- | --- |
-| Every field's exact text, both locales | **What's New**: the submit workflow. Description, subtitle, keywords, promotional text: you, in Connect |
+| Every field's exact text, both locales — except What's New, which is generated from the `announcements/` note for the version | **What's New**: the submit workflow. Description, subtitle, keywords, promotional text: you, in Connect |
 | Both screenshot sets, at slot dimensions | The submit workflow, into the 6.9-inch slot of both localizations |
 | The privacy-label answers as a table | You — answering the questionnaire and publishing the label |
 | Review notes and the Full Access rationale | You — App Review Information, and the reviewer credentials, which are not in this repo |
@@ -80,10 +80,13 @@ gh workflow run "iOS store submission" -f version=1.12 -f build=23 -f dry_run=tr
 
 **The workflow pushes:**
 
-- **What's New**, both locales, from the `## What's New — {version}` section of
-  `metadata/en-US.md` and `metadata/zh-Hant.md`. It refuses to run if either
-  section is missing, so a version cannot go to review carrying the previous
-  release's notes.
+- **What's New**, both locales, generated from the
+  [`announcements/`](../../announcements/README.md) note whose `ships.ios` is
+  exactly this version (`scripts/rnk/rnk.mjs text … --format appstore`). It
+  refuses to run if there is no such note, so a version cannot go to review
+  carrying the previous release's notes. The `## What's New — {version}`
+  sections still in `metadata/*.md` are history only: submission no longer
+  reads them, and new versions should not add one.
 - **The 6.9-inch screenshot set**, both locales, from `screenshots/{locale}/` in
   filename order. It deletes and rebuilds the slot rather than adding to it,
   because a screenshot cannot be swapped in place.

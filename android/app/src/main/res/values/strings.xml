@@ -587,6 +587,13 @@
          the sheet speaks whatever language these resources resolved to. -->
     <string name="whats_new_also">Also</string>
     <string name="whats_new_copy_language">en</string>
+    <!-- Settings › What's New: every release's notes and the feature guide (ui/ReleaseNotesPage.kt). -->
+    <string name="release_notes_title">What\'s New</string>
+    <string name="release_notes_tab_updates">What\'s New</string>
+    <string name="release_notes_tab_guide">Feature guide</string>
+    <string name="release_notes_how_to">How to</string>
+    <string name="release_notes_empty_updates">No release notes for this version yet.</string>
+    <string name="release_notes_empty_guide">This version has no feature guide.</string>
 
     <!-- The recording's report face and the study pipeline (study/StudyPass): the
          generation chip, its menu, the sections and the delivery scorecard. The

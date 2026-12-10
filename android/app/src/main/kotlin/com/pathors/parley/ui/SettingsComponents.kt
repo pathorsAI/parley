@@ -150,25 +150,7 @@ internal fun SettingsSubPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier.weight(1f),
-            )
-            // As wide as the back button, so the title sits in the middle.
-            Spacer(Modifier.size(48.dp))
-        }
+        SettingsSubPageTopBar(title, onBack)
 
         Column(
             modifier = Modifier
@@ -178,6 +160,34 @@ internal fun SettingsSubPage(
             verticalArrangement = Arrangement.spacedBy(SettingsMetrics.GroupSpacing),
             content = content,
         )
+    }
+}
+
+/**
+ * A second page's small top bar: a back arrow and the page's name, centred.
+ * [SettingsSubPage] draws it over scrolling groups; a page with a layout of
+ * its own (Settings › What's New, with its tabs) draws it directly.
+ */
+@Composable
+internal fun SettingsSubPageTopBar(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        // As wide as the back button, so the title sits in the middle.
+        Spacer(Modifier.size(48.dp))
     }
 }
 

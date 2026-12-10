@@ -40,7 +40,8 @@ export type SettingsCategory =
   | "evaluations"
   | "mcp"
   | "extensions"
-  | "usage";
+  | "usage"
+  | "whatsNew";
 
 /** Which node of the one tree the library route is showing. */
 export type LibrarySelection =

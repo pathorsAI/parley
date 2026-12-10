@@ -1,0 +1,27 @@
+{
+  "id": "hand-to-your-ai",
+  "type": "feature",
+  "order": 40,
+  "copy": {
+    "zh-Hant": {
+      "area": "分享",
+      "title": "交給你的 AI",
+      "body": "把會議交給你平常用的 AI 接著做事：寫跟進信、整理待辦、比較幾場會議講過的事。可以複製一場的逐字稿，也可以讓 AI 直接讀你所有的會議。",
+      "steps": [
+        "打開一場錄音，複製逐字稿或用分享，貼進 ChatGPT、Claude 等 AI。",
+        "想讓 AI 直接讀所有會議，在設定的「連接 AI」把 Parley 加進 Claude。",
+        "之後直接問它，例如「上週跟客戶談了哪些待辦？」"
+      ]
+    },
+    "en": {
+      "area": "Sharing",
+      "title": "Hand it to your AI",
+      "body": "Give a meeting to the AI you already use and let it carry on: a follow-up email, a to-do list, what several meetings said about one topic. Copy one transcript, or let the AI read all of your meetings.",
+      "steps": [
+        "Open a recording, then copy the transcript or share it into ChatGPT, Claude or another AI.",
+        "To let the AI read every meeting, add Parley to Claude under Connect AI in Settings.",
+        "Then just ask, for example: what did we agree with the client last week?"
+      ]
+    }
+  }
+}

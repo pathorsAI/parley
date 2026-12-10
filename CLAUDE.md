@@ -44,7 +44,7 @@ A release with an empty body is not done. Whoever cuts the tag writes the notes,
 | Release | Tag | Notes go in |
 |---|---|---|
 | Desktop | `v*.*.*` | `.github/release-notes/v<version>.md` — `bun run release … --message` / `--notes-file` writes it |
-| Android | `android-v*` | `.github/release-notes/android-v<version>.md` for GitHub, **and** `android/play/whatsnew/` for Play |
-| iOS | `ios-v*` | `## What's New — <version>` in `ios/AppStore/metadata/en-US.md` and `zh-Hant.md` (the store submission refuses to run without it); no GitHub release is made |
+| Android | `android-v*` | A note in `announcements/` with `ships.android` equal to the version — Play's "What's new" is generated from it, and so is the GitHub release body unless a hand-written `.github/release-notes/android-v<version>.md` overrides it |
+| iOS | `ios-v*` | A note in `announcements/` with `ships.ios` equal to the version — the App Store "What's New" is generated from it (the store submission refuses to run without it); no GitHub release is made |
 
-Say what a user notices first, then what changed underneath. A list of PR titles is not release notes, and neither is "Release v1.2.3". Both release workflows fail before building when the notes are missing or blank, so an empty release now costs a failed run rather than a silent gap on the Releases page.
+Say what a user notices first, then what changed underneath. A list of PR titles is not release notes, and neither is "Release v1.2.3". The mobile notes follow `announcements/README.md` and are the same copy the apps show after an update. Both release workflows fail before building when the notes are missing or blank, so an empty release now costs a failed run rather than a silent gap on the Releases page.

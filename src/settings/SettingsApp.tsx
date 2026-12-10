@@ -9,7 +9,6 @@ import { useStore } from "../lib/store";
 import { useI18n } from "../i18n";
 import { CLOUD_ENABLED } from "../lib/flags";
 import { useThemePreference } from "../lib/theme";
-import { ReleaseNotesDialog } from "../components/ReleaseNotesDialog";
 import { Toaster } from "@/components/ui/sonner";
 import {
   useAppInfo,
@@ -19,7 +18,6 @@ import {
   useMeetingRecording,
   useMicTest,
   usePendingInvites,
-  useReleaseNotes,
   useSettingsCategory,
   useUpdateCheck,
 } from "./hooks";
@@ -34,6 +32,7 @@ import { EvaluationsCategory } from "./categories/EvaluationsCategory";
 import { McpCategory } from "./categories/McpCategory";
 import { UsageCategory } from "./categories/UsageCategory";
 import { ExtensionsCategory } from "./categories/ExtensionsCategory";
+import { WhatsNewCategory } from "./categories/WhatsNewCategory";
 
 /**
  * Settings — its own OS window (`#settings`), opened from any window via
@@ -79,17 +78,10 @@ export function SettingsApp() {
   const recording = useMeetingRecording();
   const { testing, toggleTest } = useMicTest(recording, settings.inputDevice, t);
   const update = useUpdateCheck(t);
-  const notes = useReleaseNotes(t);
 
   return (
     <div className="flex h-screen bg-background text-foreground">
       <Toaster />
-      {notes.releaseNotes && (
-        <ReleaseNotesDialog
-          notes={notes.releaseNotes}
-          onClose={notes.closeReleaseNotes}
-        />
-      )}
       {/* Left nav */}
       <nav className="flex w-48 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-muted/30 p-2">
         <div className="px-2 pb-2 pt-1 text-sm font-semibold tracking-tight">{t("common.settings")}</div>
@@ -157,8 +149,7 @@ export function SettingsApp() {
             updateChecking={update.updateChecking}
             updateMsg={update.updateMsg}
             onCheckForUpdates={update.checkForUpdates}
-            releaseNotesLoading={notes.releaseNotesLoading}
-            onShowReleaseNotes={notes.showReleaseNotes}
+            onShowReleaseNotes={() => setCat("whatsNew")}
           />
         )}
         {cat === "provider" && (
@@ -191,6 +182,7 @@ export function SettingsApp() {
         )}
         {cat === "extensions" && <ExtensionsCategory />}
         {cat === "usage" && <UsageCategory />}
+        {cat === "whatsNew" && <WhatsNewCategory appVersion={appVersion} />}
       </div>
     </div>
   );

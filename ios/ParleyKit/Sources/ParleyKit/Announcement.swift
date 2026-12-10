@@ -28,20 +28,65 @@ public struct Announcement: Codable, Equatable, Identifiable, Sendable {
     /// or absent draws no hero — the sheet is complete without one.
     public var hero: String?
     public var cta: CallToAction?
+    /// What sort of change it is. Absent means `.new`. A `.fixed` note is
+    /// listed in Settings and goes to the stores, but never pops up.
+    public var kind: AnnouncementKind?
+    /// Ids of the feature-guide entries whose steps Settings shows under this
+    /// note as "How to". An id with no entry in the folder is dropped.
+    public var features: [String]?
+    /// Screenshots and at most one video, all on `assets.pathors.com`.
+    public var media: [Media]?
+    /// `YYYY-MM-DD`, for products that ship continuously. The phone orders by
+    /// `ships.ios` and only carries this through.
+    public var published: String?
     /// Keyed by locale: `zh-Hant` and `en`, both required (the test that reads
     /// the folder enforces it).
     public var copy: [String: Copy]
 
     public init(
         id: String, ships: Ships, audience: AnnouncementAudience? = nil, hero: String? = nil,
-        cta: CallToAction? = nil, copy: [String: Copy]
+        cta: CallToAction? = nil, kind: AnnouncementKind? = nil, features: [String]? = nil,
+        media: [Media]? = nil, published: String? = nil, copy: [String: Copy]
     ) {
         self.id = id
         self.ships = ships
         self.audience = audience
         self.hero = hero
         self.cta = cta
+        self.kind = kind
+        self.features = features
+        self.media = media
+        self.published = published
         self.copy = copy
+    }
+
+    /// A screenshot or a short video attached to a note or a feature.
+    ///
+    /// Exactly one of `image` and `video` is set (`rnk validate` enforces it);
+    /// a video carries a `poster`. `alt` and `captions` are keyed by locale.
+    public struct Media: Codable, Equatable, Sendable {
+        public var image: String?
+        public var video: String?
+        public var poster: String?
+        public var alt: [String: String]?
+        public var captions: [String: String]?
+
+        public init(
+            image: String? = nil, video: String? = nil, poster: String? = nil,
+            alt: [String: String]? = nil, captions: [String: String]? = nil
+        ) {
+            self.image = image
+            self.video = video
+            self.poster = poster
+            self.alt = alt
+            self.captions = captions
+        }
+
+        /// The alt text in the UI language, resolved as `copy(forLocalization:)` is.
+        public func alt(forLocalization localization: String) -> String? {
+            guard let alt else { return nil }
+            return alt[Announcement.localeKey(forLocalization: localization)] ?? alt[Announcement.english]
+        }
     }
 
     /// The version each platform ships it in. `nil` means never shown there.
@@ -99,8 +144,49 @@ public struct Announcement: Codable, Equatable, Identifiable, Sendable {
     /// English if the file is missing the Chinese, so a half-written entry
     /// shows the wrong language rather than nothing.
     public func copy(forLocalization localization: String) -> Copy? {
-        let key = localization.hasPrefix("zh") ? Self.traditionalChinese : Self.english
-        return copy[key] ?? copy[Self.english]
+        copy[Self.localeKey(forLocalization: localization)] ?? copy[Self.english]
+    }
+
+    /// `zh-Hant` for any `zh` UI localization, `en` for everything else.
+    public static func localeKey(forLocalization localization: String) -> String {
+        localization.hasPrefix("zh") ? traditionalChinese : english
+    }
+}
+
+/// What sort of change a note describes. A string on disk, with a catch-all
+/// for a kind this build predates — which decodes, is listed, and (like an
+/// unknown audience) is never trusted with a pop-up.
+public enum AnnouncementKind: Codable, Equatable, Hashable, Sendable {
+    case new
+    case improved
+    case fixed
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "new": self = .new
+        case "improved": self = .improved
+        case "fixed": self = .fixed
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .new: return "new"
+        case .improved: return "improved"
+        case .fixed: return "fixed"
+        case .unknown(let value): return value
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }
 
@@ -185,24 +271,17 @@ public struct AppVersion: Comparable, CustomStringConvertible, Sendable {
     }
 }
 
-/// Reads an `announcements/` folder: every `*.json` in it, in file-name order.
-///
-/// The app bundles the folder as a folder reference and the tests read the
-/// repository copy through `#filePath`; both go through here so the two can
-/// never disagree about what a valid file is.
+/// The notes in an `announcements/` folder — and only the notes: the What's
+/// New gate must never see a feature-guide entry or `config.json`. A thin
+/// view over `ReleaseNotesCatalog`, kept for the callers that only want notes.
 public enum AnnouncementCatalog {
-    /// Every announcement in the folder. A file that does not decode is
-    /// skipped rather than taking the rest down with it — in a shipped build
-    /// that is one missing sheet, not a missing feature; the test over the
-    /// repository folder is what makes sure no such file is ever committed.
+    /// Every note in the folder and its subfolders. A file that does not
+    /// decode is skipped rather than taking the rest down with it — in a
+    /// shipped build that is one missing sheet, not a missing feature; the
+    /// test over the repository folder is what makes sure no such file is
+    /// ever committed.
     public static func load(directory: URL) -> [Announcement] {
-        let files =
-            (try? FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: nil)) ?? []
-        return files
-            .filter { $0.pathExtension == "json" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            .compactMap { try? decode(Data(contentsOf: $0)) }
+        ReleaseNotesCatalog.load(directory: directory).notes
     }
 
     public static func decode(_ data: Data) throws -> Announcement {

@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-whats-new-and-guide",
+  "ships": { "ios": "1.46", "android": "1.30", "desktop": "0.39.0" },
+  "kind": "new",
+  "audience": "all",
+  "copy": {
+    "zh-Hant": {
+      "badge": "新功能",
+      "title": "每次更新了什麼，都在設定裡",
+      "body": "設定多了「最近更新」：每一版改了什麼都列在這裡，旁邊的「功能導覽」用三、四個步驟說明錄音、歸檔、重聽和交給 AI 怎麼做。剛開始用 Parley 的前兩週，會先打開功能導覽。",
+      "also": "更新後只會跳出最新的一則，看過就不再出現；新安裝的不會跳。",
+      "button": "好"
+    },
+    "en": {
+      "badge": "New",
+      "title": "Every update, in Settings",
+      "body": "Settings now has What's New: every version's changes in one list, next to a Feature guide that walks through recording, filing, replaying and handing a meeting to your AI in a few steps. For your first two weeks with Parley, it opens on the guide.",
+      "also": "After an update only the newest note pops up, once. A fresh install never shows one.",
+      "button": "Got it"
+    }
+  }
+}

@@ -7,10 +7,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pathors.parley.feedback.Log
-import com.pathors.parley.kit.Announcement
-import com.pathors.parley.kit.AnnouncementCatalog
+import android.content.res.AssetManager
 import com.pathors.parley.kit.AnnouncementGate
 import com.pathors.parley.kit.AnnouncementState
+import com.pathors.parley.kit.FeatureGuideEntry
+import com.pathors.parley.kit.ReleaseNotesBundle
+import com.pathors.parley.kit.ReleaseNotesCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -37,15 +39,19 @@ internal val Context.parleyAnnouncementsStore: DataStore<Preferences> by
  *
  * A thin shell over [AnnouncementGate] (parleykit, where the rules are
  * unit-tested). The announcements themselves are the repository's
- * `announcements/` folder, bundled into the APK's assets at build time
- * (`copyAnnouncementAssets` in `app/build.gradle.kts`) and read once.
+ * `announcements/` folder — release notes and the feature guide — bundled into
+ * the APK's assets at build time (`copyAnnouncementAssets` in
+ * `app/build.gradle.kts`) and read once. The pop-up reads the notes; Settings ›
+ * What's New reads both ([releaseNotes]), and the getting-started checklist
+ * reads the features ([features]).
  *
  * ## Who never sees one
  *
  * A fresh install. The first launch of a build with no stored state asks
  * whether a session token is *already* stored: if so, the user signed in under
  * an earlier build and is updating; if not, every bundled announcement is marked
- * seen. The store is built with the [com.pathors.parley.AppContainer], before
+ * seen and the moment is kept as the install date, which decides the tab
+ * Settings › What's New opens on. The store is built with the [com.pathors.parley.AppContainer], before
  * anybody could finish a browser sign-in — the same trick, for the same reason,
  * as [GettingStartedStore] — so a new user's first sign-in is never mistaken
  * for an old one.
@@ -65,8 +71,8 @@ internal val Context.parleyAnnouncementsStore: DataStore<Preferences> by
 class AnnouncementStore(
     private val store: DataStore<Preferences>,
     scope: CoroutineScope,
-    /** Everything the APK carries. Read once, off the main thread. */
-    bundled: suspend () -> List<Announcement>,
+    /** Everything the APK carries, notes and features. Read once, off the main thread. */
+    bundled: suspend () -> ReleaseNotesCatalog.Contents,
     /** Whether a session token is stored right now. Asked once, at first launch. */
     hadStoredSession: suspend () -> Boolean,
     /** The running build's `versionName`. */
@@ -78,14 +84,16 @@ class AnnouncementStore(
      * the keyboard is picked up.
      */
     private val keyboardUsed: suspend () -> Boolean = { false },
+    /** Epoch ms; the install date a fresh install records. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
     private val mutex = Mutex()
 
-    private val announcements: Deferred<List<Announcement>> = scope.async {
+    private val contents: Deferred<ReleaseNotesCatalog.Contents> = scope.async {
         runCatching { bundled() }
             .onFailure { Log.w(TAG, "could not read the bundled announcements", it) }
-            .getOrDefault(emptyList())
+            .getOrDefault(ReleaseNotesCatalog.Contents())
     }
 
     /**
@@ -93,12 +101,12 @@ class AnnouncementStore(
      * write waits for it.
      */
     private val initialized: Deferred<Unit> = scope.async {
-        val all = announcements.await()
+        val all = contents.await().notes
         mutex.withLock {
             runCatching {
                 store.edit { preferences ->
                     if (preferences[STATE_KEY] == null) {
-                        preferences[STATE_KEY] = encode(AnnouncementGate.initial(all, hadStoredSession()))
+                        preferences[STATE_KEY] = encode(AnnouncementGate.initial(all, hadStoredSession(), clock()))
                     }
                 }
             }.onFailure { Log.w(TAG, "could not initialise the announcement state", it) }
@@ -118,8 +126,29 @@ class AnnouncementStore(
         val usedKeyboard = runCatching { keyboardUsed() }
             .onFailure { if (it is CancellationException) throw it }
             .getOrDefault(false)
-        return AnnouncementGate.decide(announcements.await(), state, appVersion, usedKeyboard)
+        return AnnouncementGate.decide(contents.await().notes, state, appVersion, usedKeyboard)
     }
+
+    /** What Settings › What's New draws, and the tab it opens on. */
+    data class ReleaseNotes(val bundle: ReleaseNotesBundle, val initialTab: ReleaseNotesBundle.Tab)
+
+    /**
+     * Every note this build has shipped and the feature guide, with the tab to
+     * open on ([ReleaseNotesBundle.defaultTab]: the guide for two weeks after a
+     * fresh install). A state that cannot be read opens on the list.
+     */
+    suspend fun releaseNotes(): ReleaseNotes {
+        initialized.await()
+        val all = contents.await()
+        val installedAt = mutex.withLock { read() }?.installedAt
+        return ReleaseNotes(
+            bundle = ReleaseNotesBundle.make(all.notes, all.features, appVersion),
+            initialTab = ReleaseNotesBundle.defaultTab(installedAt, clock()),
+        )
+    }
+
+    /** The bundled guide features, unsorted — the checklist looks them up by id. */
+    suspend fun features(): List<FeatureGuideEntry> = contents.await().features
 
     /** Never show [ids] on this phone again. */
     suspend fun markSeen(ids: Set<String>) {
@@ -130,7 +159,7 @@ class AnnouncementStore(
                 store.edit { preferences ->
                     val current = decode(preferences[STATE_KEY]) ?: AnnouncementState()
                     if (!current.seen.containsAll(ids)) {
-                        preferences[STATE_KEY] = encode(AnnouncementState(current.seen + ids))
+                        preferences[STATE_KEY] = encode(current.copy(seen = current.seen + ids))
                     }
                 }
             } catch (e: CancellationException) {
@@ -167,17 +196,31 @@ class AnnouncementStore(
             value?.let { runCatching { json.decodeFromString(AnnouncementState.serializer(), it) }.getOrNull() }
 
         /**
-         * The bundled `announcements/` folder. Empty if it is missing, which is
-         * a build without announcements rather than an error. Blocking I/O.
+         * The bundled `announcements/` folder, subfolders included. Empty if it
+         * is missing, which is a build without announcements rather than an
+         * error. Blocking I/O.
          */
-        fun loadBundled(context: Context): List<Announcement> {
-            val assets = context.assets
-            val names = assets.list(ASSET_FOLDER).orEmpty()
-            return AnnouncementCatalog.load(
-                names.associateWith { name ->
-                    assets.open("$ASSET_FOLDER/$name").bufferedReader().use { it.readText() }
-                },
-            )
+        fun loadBundled(context: Context): ReleaseNotesCatalog.Contents {
+            val files = mutableMapOf<String, String>()
+            collect(context.assets, ASSET_FOLDER, "", files)
+            return ReleaseNotesCatalog.load(files)
+        }
+
+        /**
+         * Android lists assets one directory at a time, and a file lists as
+         * empty — so a name with children is a folder to walk, and one without
+         * is a file. Keys are relative to [ASSET_FOLDER], `/`-separated.
+         */
+        private fun collect(assets: AssetManager, root: String, relative: String, into: MutableMap<String, String>) {
+            val dir = if (relative.isEmpty()) root else "$root/$relative"
+            for (name in assets.list(dir).orEmpty()) {
+                val path = if (relative.isEmpty()) name else "$relative/$name"
+                if (assets.list("$root/$path").orEmpty().isNotEmpty()) {
+                    collect(assets, root, path, into)
+                } else if (ReleaseNotesCatalog.isEntryPath(path)) {
+                    into[path] = assets.open("$root/$path").bufferedReader().use { it.readText() }
+                }
+            }
         }
     }
 }

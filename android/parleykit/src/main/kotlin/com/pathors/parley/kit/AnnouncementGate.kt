@@ -11,7 +11,16 @@ import kotlinx.serialization.Serializable
  * told apart because nothing downstream would treat them differently.
  */
 @Serializable
-data class AnnouncementState(val seen: Set<String> = emptySet())
+data class AnnouncementState(
+    val seen: Set<String> = emptySet(),
+    /**
+     * Epoch ms of this install's first launch, recorded only for a fresh
+     * install ([AnnouncementGate.initial]). Null for someone who updated into
+     * the build that started recording it — their install date is unknown —
+     * and for every state stored before the field existed.
+     */
+    val installedAt: Long? = null,
+)
 
 /**
  * Whether the phone shows an announcement, and which — as pure rules over
@@ -35,7 +44,11 @@ data class AnnouncementState(val seen: Set<String> = emptySet())
  *    Parley keyboard to have been used on this phone (`keyboardUsed`, which
  *    the app sets the first time its input method is shown); an audience this
  *    build does not know is unmet.
- * 4. **One sheet, the newest.** Several unseen at once — someone skipped a few
+ * 4. **Never a bug fix.** A [AnnouncementKind.Fixed] note — or a kind this
+ *    build does not know — is listed in Settings › What's New but never pops
+ *    up. It still counts as released, so something newer that does show
+ *    retires it.
+ * 5. **One sheet, the newest.** Several unseen at once — someone skipped a few
  *    releases — shows only the newest (highest `ships.android`, then the later
  *    id), and the older ones are retired alongside it.
  *
@@ -67,10 +80,15 @@ object AnnouncementGate {
      * already stored before anything in this launch could have written one —
      * an existing user updating. Anyone else is a new install and starts with
      * every bundled announcement behind them, including ones for versions later
-     * than this build.
+     * than this build — and with [now] recorded as its install date, which
+     * Settings › What's New reads ([ReleaseNotesBundle.defaultTab]).
      */
-    fun initial(bundled: List<Announcement>, hadStoredSession: Boolean): AnnouncementState =
-        if (hadStoredSession) AnnouncementState() else AnnouncementState(bundled.map { it.id }.toSet())
+    fun initial(bundled: List<Announcement>, hadStoredSession: Boolean, now: Long): AnnouncementState =
+        if (hadStoredSession) {
+            AnnouncementState()
+        } else {
+            AnnouncementState(seen = bundled.map { it.id }.toSet(), installedAt = now)
+        }
 
     /**
      * The decision for this launch.
@@ -98,6 +116,7 @@ object AnnouncementGate {
         }
 
         val newest = released
+            .filter { (item, _) -> popsUp(item.resolvedKind) }
             .filter { (item, _) -> audienceMet(item.audience ?: AnnouncementAudience.All, keyboardUsed) }
             .maxWithOrNull(compareBy<Pair<Announcement, AppVersion>> { it.second }.thenBy { it.first.id })
             ?: return Decision.NOTHING
@@ -110,6 +129,16 @@ object AnnouncementGate {
             show = newest.first,
             retire = retired.map { it.first.id }.toSet() + newest.first.id,
         )
+    }
+
+    /**
+     * Whether a note of this kind may be the pop-up: new and improved do; a
+     * fix never interrupts anyone, and a kind this build does not know is
+     * treated the same way.
+     */
+    fun popsUp(kind: AnnouncementKind): Boolean = when (kind) {
+        AnnouncementKind.New, AnnouncementKind.Improved -> true
+        AnnouncementKind.Fixed, is AnnouncementKind.Unknown -> false
     }
 
     /** iOS `audienceMet(_:keyboardUsed:)`. */
