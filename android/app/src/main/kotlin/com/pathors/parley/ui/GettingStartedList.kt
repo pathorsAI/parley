@@ -59,13 +59,19 @@ fun GettingStartedList(
     state: GettingStartedState,
     header: ChecklistHeader,
     modifier: Modifier = Modifier,
+    /**
+     * Each row's title from the guide feature it points at
+     * ([GettingStartedStep.featureId]), in the UI language. A step missing
+     * here falls back to the app's own string.
+     */
+    titles: Map<GettingStartedStep, String> = emptyMap(),
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Header(state, onDismiss = header.onDismiss)
         HeaderAction(header, Modifier.padding(bottom = 6.dp))
         GettingStartedStep.entries.forEach { step ->
             HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            StepRow(step = step, done = state[step])
+            StepRow(title = titles[step] ?: stringResource(titleOf(step)), done = state[step])
         }
     }
 }
@@ -160,7 +166,7 @@ private fun ActionButton(@StringRes label: Int, onClick: () -> Unit, modifier: M
 
 /** The mark and the words, one element to TalkBack with "Done" as its state. */
 @Composable
-private fun StepRow(step: GettingStartedStep, done: Boolean) {
+private fun StepRow(title: String, done: Boolean) {
     val doneLabel = stringResource(R.string.getting_started_done)
     Row(
         modifier = Modifier
@@ -172,7 +178,7 @@ private fun StepRow(step: GettingStartedStep, done: Boolean) {
     ) {
         CheckMark(done)
         Text(
-            text = stringResource(titleOf(step)),
+            text = title,
             style = MaterialTheme.typography.bodyMedium,
             color = if (done) {
                 MaterialTheme.colorScheme.onSurfaceVariant

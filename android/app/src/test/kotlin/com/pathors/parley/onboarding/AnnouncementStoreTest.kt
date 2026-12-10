@@ -3,6 +3,9 @@ package com.pathors.parley.onboarding
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.pathors.parley.kit.Announcement
 import com.pathors.parley.kit.AnnouncementGate
+import com.pathors.parley.kit.AnnouncementKind
+import com.pathors.parley.kit.ReleaseNotesBundle
+import com.pathors.parley.kit.ReleaseNotesCatalog
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +40,14 @@ class AnnouncementStoreTest {
 
     private val bundled = listOf(announcement(OLD, "1.15"), announcement(NEW, "1.16"))
 
-    private fun announcement(id: String, android: String): Announcement {
+    private var now = INSTALLED_AT
+
+    private fun announcement(id: String, android: String, kind: AnnouncementKind? = null): Announcement {
         val copy = Announcement.Copy(badge = "b", title = "t", body = "x", also = "a", button = "ok")
         return Announcement(
             id = id,
             ships = Announcement.Ships(android = android),
+            kind = kind,
             copy = mapOf(Announcement.ENGLISH to copy, Announcement.TRADITIONAL_CHINESE to copy),
         )
     }
@@ -53,17 +59,19 @@ class AnnouncementStoreTest {
         hadSession: Boolean,
         version: String = "1.16",
         onSessionAsked: () -> Unit = {},
+        notes: List<Announcement> = bundled,
     ): AnnouncementStore {
         val scope = CoroutineScope(Dispatchers.IO + SupervisorJob()).also { scopes += it }
         return AnnouncementStore(
             store = PreferenceDataStoreFactory.create(scope = scope, produceFile = { file }),
             scope = scope,
-            bundled = { bundled },
+            bundled = { ReleaseNotesCatalog.Contents(notes, emptyList()) },
             hadStoredSession = {
                 onSessionAsked()
                 hadSession
             },
             appVersion = version,
+            clock = { now },
         )
     }
 
@@ -131,7 +139,45 @@ class AnnouncementStoreTest {
         assertEquals(NEW, await { updated.decide() }.show?.id)
     }
 
+    @Test
+    fun `a fresh install opens What's New on the guide for two weeks, and seen keeps the date`() {
+        val file = file()
+        val store = store(file, hadSession = false)
+        assertEquals(ReleaseNotesBundle.Tab.GUIDE, await { store.releaseNotes() }.initialTab)
+
+        await { store.markSeen(setOf("something-else")) }
+        now = INSTALLED_AT + 15 * DAY_MS
+        val relaunched = relaunch(file, hadSession = true)
+
+        assertEquals(ReleaseNotesBundle.Tab.UPDATES, await { relaunched.releaseNotes() }.initialTab)
+        now = INSTALLED_AT + DAY_MS
+        assertEquals(
+            "markSeen must not drop the install date",
+            ReleaseNotesBundle.Tab.GUIDE,
+            await { relaunched.releaseNotes() }.initialTab,
+        )
+    }
+
+    @Test
+    fun `someone who updated opens What's New on the list, newest first`() {
+        val notes = await { store(file(), hadSession = true).releaseNotes() }
+
+        assertEquals(ReleaseNotesBundle.Tab.UPDATES, notes.initialTab)
+        assertEquals(listOf(NEW, OLD), notes.bundle.updates.map { it.note.id })
+    }
+
+    @Test
+    fun `a fix is listed but never pops up`() {
+        val store = store(file(), hadSession = true, notes = listOf(announcement(FIX, "1.16", AnnouncementKind.Fixed)))
+
+        assertEquals(AnnouncementGate.Decision.NOTHING, await { store.decide() })
+        assertEquals(listOf(FIX), await { store.releaseNotes() }.bundle.updates.map { it.note.id })
+    }
+
     private companion object {
+        const val INSTALLED_AT = 1_765_000_000_000L
+        const val DAY_MS = 86_400_000L
+        const val FIX = "2026-10-fix"
         const val TIMEOUT_MS = 20_000L
         const val OLD = "2026-09-old"
         const val NEW = "2026-10-new"

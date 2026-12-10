@@ -7,7 +7,6 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
-import kotlinx.serialization.json.Json
 
 /**
  * One in-app "What's New" announcement, as written in the JSON files of
@@ -33,6 +32,23 @@ data class Announcement(
      */
     val id: String,
     val ships: Ships,
+    /**
+     * What sort of change it is. Absent means [AnnouncementKind.New]. A
+     * [AnnouncementKind.Fixed] note is listed in Settings › What's New but never
+     * pops up after an update (see [AnnouncementGate]).
+     */
+    val kind: AnnouncementKind? = null,
+    /**
+     * Ids of guide features ([FeatureGuideEntry]) whose steps the list shows
+     * under this note as "How to", in this order. An id with no feature in the
+     * bundle is dropped ([ReleaseNotesBundle]).
+     */
+    val features: List<String>? = null,
+    /**
+     * The date a web product published it (`YYYY-MM-DD`). Parley's apps go by
+     * [ships]; it is decoded so the shared format round-trips.
+     */
+    val published: String? = null,
     /** Absent means [AnnouncementAudience.All]. */
     val audience: AnnouncementAudience? = null,
     /**
@@ -42,9 +58,18 @@ data class Announcement(
      */
     val hero: String? = null,
     val cta: CallToAction? = null,
+    /**
+     * Screenshots and a video at most, hosted on `assets.pathors.com`. Android
+     * has no image loader, so the list does not draw them yet; they are
+     * decoded so a file that carries them is still read.
+     */
+    val media: List<Media>? = null,
     /** Keyed by locale: `zh-Hant` and `en`, both required (the catalogue test enforces it). */
     val copy: Map<String, Copy>,
 ) {
+    /** Which kind this is, with absent read as [AnnouncementKind.New]. */
+    val resolvedKind: AnnouncementKind get() = kind ?: AnnouncementKind.New
+
     /** The version each platform ships it in. `null` means never shown there. */
     @Serializable
     data class Ships(
@@ -61,6 +86,21 @@ data class Announcement(
     data class CallToAction(
         val ios: String? = null,
         val android: String? = null,
+        val desktop: String? = null,
+        val web: String? = null,
+    )
+
+    /**
+     * One screenshot or video. [alt] and [captions] are keyed by locale like
+     * [copy]; a video carries a [poster] frame.
+     */
+    @Serializable
+    data class Media(
+        val image: String? = null,
+        val video: String? = null,
+        val poster: String? = null,
+        val alt: Map<String, String>? = null,
+        val captions: Map<String, String>? = null,
     )
 
     /** Everything the sheet says, in one language. */
@@ -143,6 +183,54 @@ sealed interface AnnouncementAudience {
 }
 
 /**
+ * What sort of change a note announces: new, improved or fixed.
+ *
+ * Like [AnnouncementAudience], a closed type with a catch-all so a kind a
+ * later format adds never fails the file. What an older build does with a kind
+ * it does not know is decided in [AnnouncementGate]: it is listed, but it does
+ * not pop up.
+ */
+@Serializable(with = AnnouncementKind.Serializer::class)
+sealed interface AnnouncementKind {
+    val rawValue: String
+
+    data object New : AnnouncementKind {
+        override val rawValue = "new"
+    }
+
+    data object Improved : AnnouncementKind {
+        override val rawValue = "improved"
+    }
+
+    /** A bug fix: listed and sent to the stores, never a pop-up. */
+    data object Fixed : AnnouncementKind {
+        override val rawValue = "fixed"
+    }
+
+    data class Unknown(override val rawValue: String) : AnnouncementKind
+
+    companion object {
+        fun of(rawValue: String): AnnouncementKind = when (rawValue) {
+            New.rawValue -> New
+            Improved.rawValue -> Improved
+            Fixed.rawValue -> Fixed
+            else -> Unknown(rawValue)
+        }
+    }
+
+    object Serializer : KSerializer<AnnouncementKind> {
+        override val descriptor: SerialDescriptor =
+            PrimitiveSerialDescriptor("AnnouncementKind", PrimitiveKind.STRING)
+
+        override fun deserialize(decoder: Decoder): AnnouncementKind = of(decoder.decodeString())
+
+        override fun serialize(encoder: Encoder, value: AnnouncementKind) {
+            encoder.encodeString(value.rawValue)
+        }
+    }
+}
+
+/**
  * A marketing version (`versionName`), compared the way people read it:
  * component by component, numerically, with missing components as zero. So
  * `1.9 < 1.10` (a string compare gets that backwards) and `1.22 == 1.22.0`.
@@ -185,26 +273,23 @@ class AppVersion private constructor(val components: List<Int>) : Comparable<App
 }
 
 /**
- * Reads an `announcements/` folder's files. The app hands it the bundled
+ * Reads an `announcements/` folder's notes. The app hands it the bundled
  * assets and the tests the repository copy; both go through here so the two can
  * never disagree about what a valid file is.
+ *
+ * The folder also holds guide features and a `config.json`; those are
+ * [ReleaseNotesCatalog]'s, and this returns the notes only.
  */
 object AnnouncementCatalog {
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     /**
-     * Every announcement among [files] (file name → contents): the `*.json`
-     * ones, in file-name order. A file that does not decode is skipped rather
-     * than taking the rest down with it — in a shipped build that is one
+     * Every note among [files] (path relative to the folder → contents): the
+     * `*.json` ones, in path order. A file that does not decode is skipped
+     * rather than taking the rest down with it — in a shipped build that is one
      * missing sheet, not a missing feature; the test over the repository
      * folder is what makes sure no such file is ever committed.
      */
-    fun load(files: Map<String, String>): List<Announcement> =
-        files.entries
-            .filter { it.key.endsWith(".json") }
-            .sortedBy { it.key }
-            .mapNotNull { runCatching { decode(it.value) }.getOrNull() }
+    fun load(files: Map<String, String>): List<Announcement> = ReleaseNotesCatalog.load(files).notes
 
-    fun decode(text: String): Announcement = json.decodeFromString(Announcement.serializer(), text)
+    fun decode(text: String): Announcement = ReleaseNotesCatalog.json.decodeFromString(Announcement.serializer(), text)
 }

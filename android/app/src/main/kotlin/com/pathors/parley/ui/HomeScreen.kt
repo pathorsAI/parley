@@ -69,6 +69,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -122,7 +123,9 @@ import com.pathors.parley.meeting.MeetingAgenda
 import com.pathors.parley.meeting.MeetingChoices
 import com.pathors.parley.meeting.MeetingService
 import com.pathors.parley.meeting.isInProgress
+import com.pathors.parley.kit.FeatureGuideEntry
 import com.pathors.parley.kit.GettingStartedState
+import com.pathors.parley.kit.GettingStartedStep
 import com.pathors.parley.kit.MeetingDraftSchedule
 import com.pathors.parley.kit.SampleManifest
 import com.pathors.parley.playback.AudioDownloadState
@@ -953,7 +956,12 @@ private class ImportNoticeText(val title: String, val orgName: String?)
  * library, no search, and then the checklist's own rule
  * ([GettingStartedState.showsInLibrary], unit-tested in parleykit).
  */
-private class ChecklistModel(val state: GettingStartedState, val header: ChecklistHeader)
+private class ChecklistModel(
+    val state: GettingStartedState,
+    val header: ChecklistHeader,
+    /** Row titles from the feature guide; see [GettingStartedList]'s `titles`. */
+    val titles: Map<GettingStartedStep, String>,
+)
 
 /** 最近錄音 with nothing in it: whether it offers the sample, and the walk-through's state. */
 private class RecentEmpty(val offersSample: Boolean, val transcribing: Boolean, val onUseSample: () -> Unit)
@@ -995,6 +1003,7 @@ private fun rememberChecklist(
     val existingUserChecked by viewModel.existingUserChecked.collectAsState()
     val walkingThrough by viewModel.walkingThrough.collectAsState()
     val language = LocalConfiguration.current.locales[0].language
+    val titles = rememberChecklistTitles()
     val current = checklist ?: return null
     if (!state.isPersonal || query.isNotBlank()) return null
     val shows = current.showsInLibrary(
@@ -1013,7 +1022,27 @@ private fun rememberChecklist(
             onContinue = { lap?.let { onContinue(it.id) } },
             onDismiss = viewModel::dismissChecklist,
         ),
+        titles = titles,
     )
+}
+
+/**
+ * The checklist's row titles, from the bundled feature guide in the UI
+ * language — the same words the guide uses for each item.
+ */
+@Composable
+private fun rememberChecklistTitles(): Map<GettingStartedStep, String> {
+    val container = rememberContainer()
+    val copyLanguage = stringResource(R.string.whats_new_copy_language)
+    val features by produceState(initialValue = emptyList<FeatureGuideEntry>(), container) {
+        value = container.announcements.features()
+    }
+    return remember(features, copyLanguage) {
+        val byId = features.associateBy { it.id }
+        GettingStartedStep.entries.mapNotNull { step ->
+            byId[step.featureId]?.copyFor(copyLanguage)?.title?.takeIf { it.isNotBlank() }?.let { step to it }
+        }.toMap()
+    }
 }
 
 /** A meeting that is still running (the user navigated home without stopping). */
@@ -1207,7 +1236,12 @@ private fun LibraryOverviewBody(
             )
             model.checklist?.let {
                 item(key = "getting-started") {
-                    GettingStartedList(state = it.state, header = it.header, modifier = Modifier.padding(bottom = 8.dp))
+                    GettingStartedList(
+                        state = it.state,
+                        header = it.header,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        titles = it.titles,
+                    )
                 }
             }
             overviewDraftSection(

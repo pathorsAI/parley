@@ -11,11 +11,18 @@ import kotlinx.serialization.Serializable
  * item `handedOff` because an MCP client's first call ticks it too; on a phone the
  * hand-off is the share sheet or the clipboard, so it is named for that.
  */
-enum class GettingStartedStep {
-    RECORDED,
-    FILED,
-    REPLAYED,
-    SHARED_TO_AI,
+enum class GettingStartedStep(
+    /**
+     * The guide feature ([FeatureGuideEntry]) that explains this item, by id —
+     * the table in `announcements/README.md`. *When* the item is done stays in
+     * code; how to do it is the shared copy.
+     */
+    val featureId: String,
+) {
+    RECORDED("record-a-meeting"),
+    FILED("file-into-folders"),
+    REPLAYED("replay-from-a-line"),
+    SHARED_TO_AI("hand-to-your-ai"),
 }
 
 /**

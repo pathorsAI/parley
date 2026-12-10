@@ -18,12 +18,14 @@ class AnnouncementGateTest {
         ios: String? = null,
         desktop: String? = null,
         audience: AnnouncementAudience? = null,
+        kind: AnnouncementKind? = null,
     ): Announcement {
         val copy = Announcement.Copy(badge = "b", title = "t", body = "x", also = "a", button = "ok")
         return Announcement(
             id = id,
             ships = Announcement.Ships(ios = ios, android = android, desktop = desktop),
             audience = audience,
+            kind = kind,
             copy = mapOf(Announcement.ENGLISH to copy, Announcement.TRADITIONAL_CHINESE to copy),
         )
     }
@@ -41,9 +43,10 @@ class AnnouncementGateTest {
     fun `a new install sees nothing and has everything marked seen`() {
         val bundled = listOf(item("a", android = "1.16"), item("b", android = "1.30"))
 
-        val state = AnnouncementGate.initial(bundled, hadStoredSession = false)
+        val state = AnnouncementGate.initial(bundled, hadStoredSession = false, now = NOW)
 
         assertEquals(setOf("a", "b"), state.seen)
+        assertEquals("a fresh install records when it was installed", NOW, state.installedAt)
         assertEquals(AnnouncementGate.Decision.NOTHING, decide(bundled, state, "1.16"))
     }
 
@@ -51,10 +54,11 @@ class AnnouncementGateTest {
     fun `an existing user upgrading is shown it`() {
         val bundled = listOf(item("a", android = "1.16"))
 
-        val state = AnnouncementGate.initial(bundled, hadStoredSession = true)
+        val state = AnnouncementGate.initial(bundled, hadStoredSession = true, now = NOW)
         val decision = decide(bundled, state, "1.16")
 
         assertEquals(emptySet<String>(), state.seen)
+        assertNull("an update's install date is unknown", state.installedAt)
         assertEquals("a", decision.show?.id)
         assertEquals(setOf("a"), decision.retire)
     }
@@ -200,6 +204,85 @@ class AnnouncementGateTest {
         assertEquals(AnnouncementGate.Decision.NOTHING, decide(listOf(decoded), appVersion = "1.0"))
     }
 
+    // kind
+
+    @Test
+    fun `a fix never pops up`() {
+        assertEquals(
+            AnnouncementGate.Decision.NOTHING,
+            decide(listOf(item("fix", android = "1.16", kind = AnnouncementKind.Fixed)), appVersion = "1.16"),
+        )
+    }
+
+    @Test
+    fun `an improvement pops up like something new`() {
+        val decision = decide(listOf(item("better", android = "1.16", kind = AnnouncementKind.Improved)), appVersion = "1.16")
+
+        assertEquals("better", decision.show?.id)
+    }
+
+    @Test
+    fun `a newer fix does not hide the newest note that may pop up`() {
+        val bundled = listOf(
+            item(OLDER_FOR_ALL, android = "1.15"),
+            item(NEWER_FIX, android = "1.16", kind = AnnouncementKind.Fixed),
+        )
+
+        val decision = decide(bundled, appVersion = "1.16")
+
+        assertEquals(OLDER_FOR_ALL, decision.show?.id)
+        assertEquals("the newer fix is not retired by an older note", setOf(OLDER_FOR_ALL), decision.retire)
+    }
+
+    @Test
+    fun `an older fix is retired when something newer shows`() {
+        val bundled = listOf(
+            item(OLDER_FIX, android = "1.15", kind = AnnouncementKind.Fixed),
+            item(NEWER_FOR_ALL, android = "1.16"),
+        )
+
+        val decision = decide(bundled, appVersion = "1.16")
+
+        assertEquals(NEWER_FOR_ALL, decision.show?.id)
+        assertEquals(setOf(OLDER_FIX, NEWER_FOR_ALL), decision.retire)
+    }
+
+    @Test
+    fun `a kind this build does not know decodes and does not pop up`() {
+        val decoded = AnnouncementCatalog.decode(
+            """{"id":"x","ships":{"android":"1.0"},"kind":"deprecated","copy":{}}""",
+        )
+
+        assertEquals(AnnouncementKind.Unknown("deprecated"), decoded.kind)
+        assertEquals(AnnouncementGate.Decision.NOTHING, decide(listOf(decoded), appVersion = "1.0"))
+    }
+
+    @Test
+    fun `an absent kind is new`() {
+        val decoded = AnnouncementCatalog.decode("""{"id":"x","ships":{"android":"1.0"},"copy":{}}""")
+
+        assertNull(decoded.kind)
+        assertEquals(AnnouncementKind.New, decoded.resolvedKind)
+        assertEquals("x", decide(listOf(decoded), appVersion = "1.0").show?.id)
+    }
+
+    // stored state
+
+    @Test
+    fun `a state stored before the install date existed still decodes`() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+        val old = json.decodeFromString(AnnouncementState.serializer(), """{"seen":["a","b"]}""")
+
+        assertEquals(setOf("a", "b"), old.seen)
+        assertNull(old.installedAt)
+        val roundTrip = json.decodeFromString(
+            AnnouncementState.serializer(),
+            json.encodeToString(AnnouncementState.serializer(), AnnouncementState(setOf("a"), installedAt = NOW)),
+        )
+        assertEquals(NOW, roundTrip.installedAt)
+    }
+
     // seen
 
     @Test
@@ -217,7 +300,9 @@ class AnnouncementGateTest {
         val decoded = AnnouncementCatalog.decode(
             """
             {"id":"x","ships":{"ios":"1.0","watchos":"2.0"},"future":true,
-             "cta":{"ios":"parley://a","android":"parley://b","web":"https://c"},
+             "cta":{"ios":"parley://a","android":"parley://b","web":"https://c","node":"x"},
+             "media":[{"image":"https://assets.pathors.com/updates/parley/x/a.png","alt":{"en":"a"},"future":1}],
+             "features":["record-a-meeting"],"published":"2026-12-01","type":"note","product":"parley",
              "copy":{"en":{"badge":"b","title":"t","body":"x","also":"a","button":"ok"}}}
             """.trimIndent(),
         )
@@ -226,6 +311,10 @@ class AnnouncementGateTest {
         assertNull(decoded.audience)
         assertNull(decoded.hero)
         assertEquals("parley://b", decoded.cta?.android)
+        assertEquals("https://c", decoded.cta?.web)
+        assertEquals("a", decoded.media?.single()?.alt?.get("en"))
+        assertEquals(listOf("record-a-meeting"), decoded.features)
+        assertEquals("2026-12-01", decoded.published)
     }
 
     @Test
@@ -279,6 +368,9 @@ class AnnouncementGateTest {
     }
 
     private companion object {
+        const val NOW = 1_765_000_000_000L
+        const val OLDER_FIX = "2026-09-fix"
+        const val NEWER_FIX = "2026-10-fix"
         const val NEW = "2026-10-new"
         const val SAME_VERSION_LATER = "2026-10-b"
         const val SAME_VERSION_EARLIER = "2026-10-a"

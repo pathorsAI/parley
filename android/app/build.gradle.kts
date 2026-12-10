@@ -164,8 +164,10 @@ android {
 //   serves it, iOS references it from project.yml, and a copy here would go
 //   stale the next time `scripts/sample/render.ts` re-renders ~700 KB of audio.
 //   See onboarding/SampleRecordingStore.kt.
-// - `announcements/` → `announcements/`: the What's New copy, one JSON file per
-//   announcement, written once for every platform (announcements/README.md).
+// - `announcements/` → `announcements/`: release notes and the feature guide,
+//   one JSON file per entry, written once for every platform
+//   (announcements/README.md). Copied with its subfolders (`features/`); the
+//   loader skips `config.json` and `_*.json`.
 //   See onboarding/AnnouncementStore.kt.
 
 abstract class CopySharedAssets : DefaultTask() {
@@ -181,6 +183,14 @@ abstract class CopySharedAssets : DefaultTask() {
     @get:Input
     abstract val fileExtensions: SetProperty<String>
 
+    /** Whether subfolders come along, keeping their paths. */
+    @get:Input
+    abstract val recursive: Property<Boolean>
+
+    init {
+        recursive.convention(false)
+    }
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -190,10 +200,15 @@ abstract class CopySharedAssets : DefaultTask() {
         target.deleteRecursively()
         target.mkdirs()
         val wanted = fileExtensions.get()
-        source.get().asFile
-            .listFiles { file -> file.isFile && file.extension in wanted }
-            .orEmpty()
-            .forEach { it.copyTo(target.resolve(it.name), overwrite = true) }
+        val root = source.get().asFile
+        val files = if (recursive.get()) {
+            root.walkTopDown().filter { it.isFile }.toList()
+        } else {
+            root.listFiles { file -> file.isFile }.orEmpty().toList()
+        }
+        files
+            .filter { it.extension in wanted }
+            .forEach { it.copyTo(target.resolve(it.relativeTo(root).path), overwrite = true) }
     }
 }
 
@@ -207,10 +222,11 @@ val copySampleAssets = tasks.register<CopySharedAssets>("copySampleAssets") {
 
 val copyAnnouncementAssets = tasks.register<CopySharedAssets>("copyAnnouncementAssets") {
     group = "build"
-    description = "Copies announcements/ (the What's New sheets) into the APK's assets."
+    description = "Copies announcements/ (release notes and the feature guide) into the APK's assets."
     source.set(rootProject.layout.projectDirectory.dir("../announcements"))
     assetFolder.set("announcements")
     fileExtensions.set(setOf("json"))
+    recursive.set(true)
 }
 
 androidComponents {
