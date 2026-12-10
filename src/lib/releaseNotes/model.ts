@@ -37,12 +37,13 @@ export interface FeatureCopy {
   area?: string;
 }
 
-export type Kind = "new" | "improved" | "fixed";
+/** `new` (the default), `improved` or `fixed`; a later build may add more, so any string. */
+export type Kind = string;
 
 export interface Note {
   id: string;
   ships: Partial<Record<"ios" | "android" | "desktop", string | null>>;
-  kind?: Kind | string;
+  kind?: Kind;
   features?: string[];
   audience?: string;
   media?: Media[];
@@ -147,13 +148,18 @@ export interface AnnouncementState {
 }
 
 /**
- * The state the first launch of a build with announcements starts from. An
- * existing user (`existingUser`: they had finished onboarding before this state
- * existed) has seen nothing. Anyone else is a fresh install: every bundled note
- * is already behind them, and the moment is kept as their install date.
+ * The state the first launch of a build with announcements starts from.
+ *
+ * An existing user updating into this has seen nothing yet. A fresh install has
+ * every bundled note behind it already, and keeps the moment as its install
+ * date (which decides the default tab, see `defaultTab`).
  */
-export function initialState(notes: readonly Note[], existingUser: boolean, now: number): AnnouncementState {
-  return existingUser ? { seen: [] } : { seen: notes.map((n) => n.id), installedAt: now };
+export function existingUserState(): AnnouncementState {
+  return { seen: [] };
+}
+
+export function freshInstallState(notes: readonly Note[], now: number): AnnouncementState {
+  return { seen: notes.map((n) => n.id), installedAt: now };
 }
 
 export interface Decision {

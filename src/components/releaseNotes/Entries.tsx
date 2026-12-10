@@ -8,31 +8,36 @@ import type { Feature, ListedNote, Locale, Media, Note } from "../../lib/release
  * the next by whitespace and a hairline drawn by the list that holds it.
  */
 
+function MediaItem({ item, locale }: Readonly<{ item: Media; locale: Locale }>) {
+  if (item.video) {
+    const captions = item.captions?.[locale];
+    return (
+      <video
+        src={item.video}
+        poster={item.poster}
+        controls
+        preload="none"
+        className="w-full rounded-lg border"
+        aria-label={item.alt?.[locale]}
+      >
+        {/* Captions are optional in the format; a track without a src is ignored. */}
+        <track kind="captions" src={captions} srcLang={locale} default={!!captions} />
+      </video>
+    );
+  }
+  if (item.image) {
+    return <img src={item.image} alt={item.alt?.[locale] ?? ""} loading="lazy" className="w-full rounded-lg border" />;
+  }
+  return null;
+}
+
 export function MediaList({ media, locale }: Readonly<{ media?: Media[]; locale: Locale }>) {
   if (!media?.length) return null;
   return (
     <div className="flex flex-col gap-3">
-      {media.map((m) =>
-        m.video ? (
-          <video
-            key={m.video}
-            src={m.video}
-            poster={m.poster}
-            controls
-            preload="none"
-            className="w-full rounded-lg border"
-            aria-label={m.alt?.[locale]}
-          />
-        ) : m.image ? (
-          <img
-            key={m.image}
-            src={m.image}
-            alt={m.alt?.[locale] ?? ""}
-            loading="lazy"
-            className="w-full rounded-lg border"
-          />
-        ) : null,
-      )}
+      {media.map((m) => (
+        <MediaItem key={m.video ?? m.image} item={m} locale={locale} />
+      ))}
     </div>
   );
 }

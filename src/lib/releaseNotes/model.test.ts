@@ -6,7 +6,8 @@ import {
   compareVersions,
   decide,
   defaultTab,
-  initialState,
+  existingUserState,
+  freshInstallState,
   settingsBundle,
   splitEntries,
   type Feature,
@@ -91,13 +92,13 @@ describe("decide", () => {
   });
 });
 
-describe("initialState", () => {
+describe("first-launch state", () => {
   it("marks everything seen and records the install for a fresh install", () => {
-    expect(initialState([note("2026-01-a", "0.1.0")], false, 42)).toEqual({ seen: ["2026-01-a"], installedAt: 42 });
+    expect(freshInstallState([note("2026-01-a", "0.1.0")], 42)).toEqual({ seen: ["2026-01-a"], installedAt: 42 });
   });
 
   it("leaves an existing user with nothing seen and no install date", () => {
-    expect(initialState([note("2026-01-a", "0.1.0")], true, 42)).toEqual({ seen: [] });
+    expect(existingUserState()).toEqual({ seen: [] });
   });
 });
 

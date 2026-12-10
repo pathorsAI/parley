@@ -3,7 +3,7 @@
  * window of the app shares, so the main window's pop-up and the Settings
  * window's list agree on it. Losing it costs one pop-up, at worst.
  */
-import { initialState, type AnnouncementState, type Note } from "./model";
+import { existingUserState, freshInstallState, type AnnouncementState, type Note } from "./model";
 
 const STATE_KEY = "parley.announcements.v1";
 // Written by builds that showed GitHub release notes after an update. Its
@@ -47,7 +47,7 @@ export function loadAnnouncementState(notes: readonly Note[], onboarded: boolean
   if (stored) return stored;
   const s = storage();
   const ranBefore = onboarded || !!s?.getItem(LEGACY_SEEN_KEY) || !!s?.getItem(LEGACY_PENDING_KEY);
-  const state = initialState(notes, ranBefore, now);
+  const state = ranBefore ? existingUserState() : freshInstallState(notes, now);
   saveAnnouncementState(state);
   s?.removeItem(LEGACY_SEEN_KEY);
   s?.removeItem(LEGACY_PENDING_KEY);

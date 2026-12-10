@@ -185,8 +185,8 @@ fun AccountSheet(
         BackHandler(enabled = shownPage != null) { page = null }
 
         val user = account.user
-        if (shownPage == SheetPage.ACCOUNT && user != null) {
-            AccountPage(
+        when {
+            shownPage == SheetPage.ACCOUNT && user != null -> AccountPage(
                 user = user,
                 account = account,
                 orgs = library.orgs,
@@ -200,12 +200,9 @@ fun AccountSheet(
                     confirmingDelete = true
                 },
             )
-        } else if (shownPage == SheetPage.CONNECT_AI) {
-            ConnectAiPage(onBack = { page = null })
-        } else if (shownPage == SheetPage.WHATS_NEW) {
-            ReleaseNotesPage(onBack = { page = null })
-        } else {
-            MainPage(
+            shownPage == SheetPage.CONNECT_AI -> ConnectAiPage(onBack = { page = null })
+            shownPage == SheetPage.WHATS_NEW -> ReleaseNotesPage(onBack = { page = null })
+            else -> MainPage(
                 model = MainPageModel(account, library.orgs, destination, library.pending.size, library.uploading),
                 actions = MainPageActions(
                     onOpenAccount = { page = SheetPage.ACCOUNT },

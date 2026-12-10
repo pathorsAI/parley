@@ -6,6 +6,10 @@ import org.junit.Test
 
 /** Settings › What's New: which notes it lists, in what order, and which tab it opens on. */
 class ReleaseNotesBundleTest {
+    private companion object {
+        const val NOTE_A = "2026-01-a"
+    }
+
 
     private fun note(id: String, android: String?, features: List<String>? = null, kind: AnnouncementKind? = null) =
         Announcement(
@@ -48,17 +52,17 @@ class ReleaseNotesBundleTest {
     @Test
     fun `versions sort numerically`() {
         val bundle = ReleaseNotesBundle.make(
-            listOf(note("2026-01-a", "1.9"), note("2026-01-b", "1.10")),
+            listOf(note(NOTE_A, "1.9"), note("2026-01-b", "1.10")),
             emptyList(),
             "2.0",
         )
 
-        assertEquals(listOf("2026-01-b", "2026-01-a"), bundle.updates.map { it.note.id })
+        assertEquals(listOf("2026-01-b", NOTE_A), bundle.updates.map { it.note.id })
     }
 
     @Test
     fun `an unreadable version lists no notes but still has the guide`() {
-        val bundle = ReleaseNotesBundle.make(listOf(note("2026-01-a", "1.0")), listOf(feature("f")), "")
+        val bundle = ReleaseNotesBundle.make(listOf(note(NOTE_A, "1.0")), listOf(feature("f")), "")
 
         assertTrue(bundle.updates.isEmpty())
         assertEquals(listOf("f"), bundle.guide.map { it.id })
