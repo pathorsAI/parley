@@ -41,6 +41,7 @@ export const NAV: readonly NavEntry[] = [
   { kind: "panel", id: "mcp", labelKey: "settings.nav.mcp", keywordsKey: "settings.kw.mcp" },
   { kind: "panel", id: "extensions", labelKey: "settings.nav.extensions", keywordsKey: "settings.kw.extensions" },
   { kind: "panel", id: "usage", labelKey: "settings.nav.usage", keywordsKey: "settings.kw.usage" },
+  { kind: "panel", id: "whatsNew", labelKey: "settings.nav.whatsNew", keywordsKey: "settings.kw.whatsNew" },
 ];
 
 /** The nav panel a `#settings/<category>` deep-link hash asks for, if valid. */

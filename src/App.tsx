@@ -9,7 +9,7 @@ import { useMainWindowRepair } from "./lib/meeting/floatingWindow";
 import { initMeetingWindowHost } from "./lib/meeting/meetingWindow";
 import { Onboarding } from "./components/Onboarding";
 import { AnalysisErrorDialog } from "./components/AnalysisErrorDialog";
-import { ReleaseNotesDialog } from "./components/ReleaseNotesDialog";
+import { WhatsNewDialog } from "./components/WhatsNewDialog";
 import { toast } from "sonner";
 import { Toaster } from "./components/ui/sonner";
 import { IngestWizard } from "./components/IngestWizard";
@@ -57,12 +57,9 @@ import { initMeetingReminder } from "./lib/meeting/reminder";
 import { initMeetingDetect } from "./lib/meeting/detectPrompt";
 import { listenForSystemWake } from "./lib/meeting/sleepWake";
 import { checkForUpdate } from "./lib/update";
-import {
-  getPendingInstalledReleaseNotes,
-  markReleaseNotesSeen,
-  resolveInstalledReleaseNotes,
-  type ReleaseNotes,
-} from "./lib/releaseNotes";
+import { catalog } from "./lib/releaseNotes/catalog";
+import { decide, type Decision } from "./lib/releaseNotes/model";
+import { loadAnnouncementState, markAnnouncementsSeen } from "./lib/releaseNotes/state";
 import { refreshSession } from "./lib/cloud/client";
 import { ensureDevSession } from "./lib/cloud/devSession";
 import { startDevControl } from "./lib/devControl";
@@ -186,7 +183,7 @@ const App = () => {
   // tauri.macos.conf.json). The root stays transparent so the rail can let it
   // through; the titlebar and the route pane paint their own opaque page.
   const vibrant = isTauri() && isMac();
-  const [releaseNotes, setReleaseNotes] = useState<ReleaseNotes | null>(null);
+  const [whatsNew, setWhatsNew] = useState<Decision | null>(null);
 
   useEffect(() => {
     // StrictMode (dev) double-invokes this effect (mount→cleanup→mount) and Vite
@@ -305,17 +302,16 @@ const App = () => {
 
   useEffect(() => {
     if (!isTauri()) return;
+    // The bundled notes (announcements/): after an update, the newest one this
+    // version ships, once. A fresh install starts with all of them behind it;
+    // "onboarded" before the state existed means an existing user updating.
     getVersion()
-      .then(async (version) => {
-        const pending = getPendingInstalledReleaseNotes(version);
-        if (!pending) return;
-        const notes = await resolveInstalledReleaseNotes(pending);
-        // Nothing to say for this version: count it as seen instead of opening
-        // an empty dialog (and asking again on every launch).
-        if (notes) setReleaseNotes(notes);
-        else markReleaseNotesSeen(version);
+      .then((version) => {
+        const state = loadAnnouncementState(catalog.notes, useStore.getState().settings.onboarded);
+        const decision = decide(catalog.notes, state, version);
+        if (decision.show) setWhatsNew(decision);
       })
-      .catch((error) => log.warn("update: installed release notes lookup failed", { error: String(error) }));
+      .catch((error) => log.warn("whats-new: lookup failed", { error: String(error) }));
   }, []);
 
   // Trial builds only: a local test harness can start and end meetings.
@@ -510,12 +506,12 @@ const App = () => {
     >
       {!onboarded && <Onboarding />}
       <AnalysisErrorDialog />
-      {releaseNotes && (
-        <ReleaseNotesDialog
-          notes={releaseNotes}
+      {whatsNew?.show && (
+        <WhatsNewDialog
+          note={whatsNew.show}
           onClose={() => {
-            markReleaseNotesSeen(releaseNotes.version);
-            setReleaseNotes(null);
+            markAnnouncementsSeen(whatsNew.retire);
+            setWhatsNew(null);
           }}
         />
       )}

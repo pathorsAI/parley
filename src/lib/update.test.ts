@@ -19,7 +19,6 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => m.invok
 vi.mock("sonner", () => ({ toast: m.toast }));
 vi.mock("./tauriEvents", () => ({ isTauri: () => true }));
 vi.mock("./store", () => ({ useStore: { getState: () => ({ settings: { language: "en" } }) } }));
-vi.mock("./releaseNotes", () => ({ rememberPendingReleaseNotes: vi.fn() }));
 vi.mock("./log", () => ({
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   attachConsoleOnce: vi.fn(),
