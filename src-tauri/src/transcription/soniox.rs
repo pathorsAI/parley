@@ -13,8 +13,8 @@ use super::batch::{
     PollPolicy, ReplaySegment, RunToken, TranscriptionResult,
 };
 use super::common::{
-    clean_vocabulary, drive_session, ensure_crypto_provider, note_connected, with_connect_timeout,
-    LevelMeter, SegmentBuilder, Timeline, TranscribeConfig, LEVEL_EVENT,
+    clean_vocabulary, connect_with_headers, drive_session, note_connected, LevelMeter,
+    SegmentBuilder, Timeline, TranscribeConfig, LEVEL_EVENT,
 };
 use super::error::SttError;
 use super::ws::{self, Next, OnClose, Pump, Ws, WsRead, WsWrite};
@@ -32,7 +32,6 @@ const TOKEN_FIN: &str = "<fin>";
 
 #[derive(Serialize)]
 struct SonioxConfig<'a> {
-    api_key: &'a str,
     model: &'a str,
     audio_format: &'a str,
     sample_rate: u32,
@@ -87,35 +86,34 @@ struct SonioxResponse {
     tokens: Vec<SonioxToken>,
     #[serde(default)]
     error_code: Option<i64>,
+    /// E.g. `unauthenticated` (401) or `invalid_request` (400).
+    #[serde(default)]
+    error_type: Option<String>,
     #[serde(default)]
     error_message: Option<String>,
     #[serde(default)]
     finished: bool,
 }
 
-/// Open the session's socket, straight to Soniox with the user's own key (it
-/// rides in the config frame). Bounded by `common::CONNECT_TIMEOUT`.
-async fn open_socket() -> Result<Ws> {
-    ensure_crypto_provider();
-    let (ws, _) = with_connect_timeout(async {
-        tokio_tungstenite::connect_async(SONIOX_WS_URL)
-            .await
-            .map_err(|e| {
-                let message = format!("connect failed: {e}");
-                // A refused upgrade carries the status that says why.
-                match &e {
-                    tokio_tungstenite::tungstenite::Error::Http(resp) => {
-                        SttError::from_status(resp.status().as_u16(), message)
-                    }
-                    _ => anyhow!(message),
-                }
-            })
-    })
-    .await?;
-    Ok(ws)
+/// The upgrade headers that authenticate a session with the user's own key.
+/// Soniox refuses, from 2027-01-15, a realtime connection whose key is not
+/// sent with the connection itself; a key in the config frame is deprecated.
+/// A native client sends it as a Bearer `Authorization` header — never also
+/// as a `Sec-WebSocket-Protocol` entry (the browser form), Soniox wants one.
+fn auth_headers(api_key: &str) -> [(&'static str, String); 1] {
+    [("Authorization", format!("Bearer {api_key}"))]
 }
 
-/// The opening config frame Soniox expects.
+/// Open the session's socket, straight to Soniox with the user's own key on
+/// the upgrade request. Bounded by `common::CONNECT_TIMEOUT`; a refused
+/// upgrade keeps its HTTP status (see `connect_with_headers`). A rejected key
+/// mostly arrives later, as an error frame (see `on_payload`).
+async fn open_socket(api_key: &str) -> Result<Ws> {
+    connect_with_headers(SONIOX_WS_URL, &auth_headers(api_key)).await
+}
+
+/// The opening config frame Soniox expects. It carries no key: that rides on
+/// the upgrade request (`auth_headers`).
 fn wire_config(config: &TranscribeConfig) -> SonioxConfig<'_> {
     let language_hints = if config.language_hints.is_empty() {
         None
@@ -123,7 +121,6 @@ fn wire_config(config: &TranscribeConfig) -> SonioxConfig<'_> {
         Some(config.language_hints.clone())
     };
     SonioxConfig {
-        api_key: &config.api_key,
         model: &config.model,
         audio_format: "pcm_s16le",
         sample_rate: TARGET_SAMPLE_RATE,
@@ -247,7 +244,14 @@ fn on_payload(builder: &mut SegmentBuilder, source: &str, payload: &str) -> Resu
     if let Some(code) = resp.error_code {
         let detail = resp.error_message.unwrap_or_default();
         eprintln!("[soniox:{source}] error {code}: {detail}");
-        return Err(anyhow!("server error {code}: {detail}"));
+        let message = format!("server error {code}: {detail}");
+        // With the key on the upgrade request, Soniox still opens the socket
+        // and refuses a bad key in a 401 `unauthenticated` frame: structure it
+        // as a key problem rather than leave it to the text classifier.
+        if code == 401 || resp.error_type.as_deref() == Some("unauthenticated") {
+            return Err(SttError::from_status(401, message));
+        }
+        return Err(anyhow!(message));
     }
 
     // Decided before the tokens are applied, but acted on after: the
@@ -579,7 +583,7 @@ pub async fn run_session(
     pcm_rx: UnboundedReceiver<Vec<i16>>,
 ) -> Result<()> {
     let connecting = std::time::Instant::now();
-    let ws = open_socket().await?;
+    let ws = open_socket(&config.api_key).await?;
     let (mut write, read) = ws.split();
 
     write
@@ -636,11 +640,36 @@ mod tests {
     }
 
     #[test]
-    fn frame_carries_the_key_and_cleaned_terms() {
+    fn frame_carries_cleaned_terms_but_never_the_key() {
         let cfg = config(&[" 名字 ", "Parley", "Parley"]);
         let frame = serde_json::to_value(wire_config(&cfg)).unwrap();
-        assert_eq!(frame["api_key"], json!("sk-test"));
+        assert!(frame.get("api_key").is_none());
+        assert!(!frame.to_string().contains("sk-test"));
         assert_eq!(frame["context"]["terms"], json!(["名字", "Parley"]));
+    }
+
+    #[test]
+    fn the_handshake_carries_the_key_as_a_bearer_header_only() {
+        let req = crate::transcription::common::ws_request(SONIOX_WS_URL, &auth_headers("sk-test"))
+            .unwrap();
+        assert_eq!(req.headers()["Authorization"], "Bearer sk-test");
+        assert!(req.headers().get("Sec-WebSocket-Protocol").is_none());
+    }
+
+    #[test]
+    fn an_unauthenticated_frame_is_a_key_error() {
+        let (_, steps) = feed(&[
+            r#"{"error_code":401,"error_type":"unauthenticated","error_message":"Missing or invalid API key."}"#,
+        ]);
+        let err = steps[0].as_ref().unwrap_err();
+        assert_eq!(
+            crate::transcription::error::session_error_code(err, false),
+            "key"
+        );
+        assert_eq!(
+            err.to_string(),
+            "server error 401: Missing or invalid API key."
+        );
     }
 
     fn response(raw: serde_json::Value) -> SonioxResponse {
