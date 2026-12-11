@@ -11,7 +11,7 @@ vi.mock("../log", () => ({
   attachConsoleOnce: vi.fn(),
 }));
 
-import { runVoiceDiarize } from "./diarize";
+import { applyVoiceSpeakers, clusterVoices, runVoiceDiarize } from "./diarize";
 import { useStore } from "../store";
 import { seg, replaySession } from "../test/fixtures";
 
@@ -111,5 +111,52 @@ describe("runVoiceDiarize (application use-case: map IPC result onto the store)"
     useStore.getState().enterReplay(replaySession([]));
     await expect(runVoiceDiarize({ numSpeakers: null })).rejects.toThrow(/no transcript/i);
     expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+// The store-free core the headless MCP import runs (no recording is loaded).
+describe("clusterVoices + applyVoiceSpeakers", () => {
+  it("clusters a transcript that lives only in memory, leaving the store alone", async () => {
+    const before = useStore.getState().segments;
+    const segs = [
+      seg({ id: "b", source: "them", speaker: 1, startMs: 1000, endMs: 2000, text: "two" }),
+      seg({ id: "a", source: "them", speaker: 1, startMs: 0, endMs: 1000, text: "one" }),
+      seg({ id: "blank", source: "them", speaker: 1, startMs: 2000, endMs: 2500, text: " " }),
+    ];
+    invoke.mockResolvedValue([
+      { id: "a", speaker: 1, confidence: 1 },
+      { id: "b", speaker: 2, confidence: 1 },
+    ]);
+
+    const map = await clusterVoices({ audioPath: "/abs/upload.mp4", segments: segs, numSpeakers: null });
+
+    // Sorted by time, blank lines left out; no trim and no offset by default.
+    expect(invoke).toHaveBeenCalledWith("diarize_audio", {
+      audioPath: "/abs/upload.mp4",
+      segments: [
+        { id: "a", startMs: 0, endMs: 1000 },
+        { id: "b", startMs: 1000, endMs: 2000 },
+      ],
+      numSpeakers: null,
+    });
+    expect(map.total).toBe(2);
+    expect(map.speakers).toBe(2);
+    expect(applyVoiceSpeakers(segs, map.idToSpeaker).map((s) => [s.id, s.speaker])).toEqual([
+      ["b", 2],
+      ["a", 1],
+      ["blank", 1],
+    ]);
+    expect(useStore.getState().segments).toBe(before);
+  });
+
+  it("shifts spans by the offset onto the original file", async () => {
+    invoke.mockResolvedValue([]);
+    await clusterVoices({
+      audioPath: "/abs/upload.mp4",
+      segments: [seg({ id: "a", startMs: 100, endMs: 200, text: "hi" })],
+      numSpeakers: 3,
+      offsetMs: 5000,
+    });
+    expect(invoke.mock.calls[0][1]).toMatchObject({ segments: [{ id: "a", startMs: 5100, endMs: 5200 }], numSpeakers: 3 });
   });
 });

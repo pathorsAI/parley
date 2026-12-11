@@ -9,6 +9,7 @@ mod app_context;
 mod dictionary;
 mod drafts;
 mod folders;
+mod imports;
 mod live;
 mod orgs;
 mod recordings;
@@ -21,6 +22,7 @@ pub(super) const DOMAINS: &[Domain] = &[
     live::DOMAIN,
     recordings::DOMAIN,
     folders::DOMAIN,
+    imports::DOMAIN,
     orgs::DOMAIN,
     drafts::DOMAIN,
 ];

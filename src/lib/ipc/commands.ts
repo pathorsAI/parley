@@ -243,6 +243,8 @@ export interface AudioProbe {
   durationMs: number | null;
   compressible: boolean;
   bytes: number;
+  /** The file's mtime (epoch ms), when the filesystem reports one. */
+  modifiedMs?: number | null;
 }
 export const probeUploadAudio = (args: { path: string }) => invoke<AudioProbe>("probe_upload_audio", args);
 /** Compress a long recording into `parts` equal Opus temp files, in order. */

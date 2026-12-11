@@ -327,6 +327,15 @@ pub struct AudioProbe {
     pub compressible: bool,
     /// The file's size on disk.
     pub bytes: u64,
+    /// The file's mtime in epoch ms (the headless import's default date);
+    /// `None` when the filesystem doesn't report one.
+    pub modified_ms: Option<u64>,
+}
+
+/// A file's mtime in epoch ms, when the platform reports one.
+fn modified_ms(meta: &std::fs::Metadata) -> Option<u64> {
+    let since = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }
 
 /// Read `input`'s duration and codec support from its headers, without
@@ -334,9 +343,9 @@ pub struct AudioProbe {
 /// from symphonia's track parameters. A container symphonia can't read
 /// (webm, wma) is reported as not compressible with an unknown duration.
 pub fn probe_audio(input: &Path) -> Result<AudioProbe> {
-    let bytes = std::fs::metadata(input)
-        .with_context(|| format!("stat {}", input.display()))?
-        .len();
+    let meta = std::fs::metadata(input).with_context(|| format!("stat {}", input.display()))?;
+    let bytes = meta.len();
+    let modified_ms = modified_ms(&meta);
     let head = read_head(input)?;
     if let Some(at) = opus_head_at(&head) {
         let pre_skip = head
@@ -347,6 +356,7 @@ pub fn probe_audio(input: &Path) -> Result<AudioProbe> {
                 .map(|g| g.saturating_sub(u64::from(pre_skip)) * 1000 / 48_000),
             compressible: true,
             bytes,
+            modified_ms,
         });
     }
     let Ok((format, _decoder, track_id)) = open_symphonia(input) else {
@@ -354,6 +364,7 @@ pub fn probe_audio(input: &Path) -> Result<AudioProbe> {
             duration_ms: None,
             compressible: false,
             bytes,
+            modified_ms,
         });
     };
     let duration_ms = format
@@ -375,6 +386,7 @@ pub fn probe_audio(input: &Path) -> Result<AudioProbe> {
         duration_ms,
         compressible: true,
         bytes,
+        modified_ms,
     })
 }
 
@@ -1256,6 +1268,10 @@ mod tests {
         assert_eq!(p.duration_ms, Some(4_000));
         assert!(p.compressible);
         assert_eq!(p.bytes, std::fs::metadata(&wav).unwrap().len());
+        // The headless import dates a recording by its mtime when nothing better.
+        let mtime = std::fs::metadata(&wav).unwrap().modified().unwrap();
+        let mtime_ms = mtime.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        assert_eq!(p.modified_ms.map(u128::from), Some(mtime_ms));
 
         let ogg = compress_for_upload(&wav).unwrap();
         let p = probe_audio(&ogg).unwrap();
@@ -1271,6 +1287,8 @@ mod tests {
         let p = probe_audio(&junk).unwrap();
         assert_eq!(p.duration_ms, None);
         assert!(!p.compressible);
+        assert!(p.modified_ms.is_some());
+        assert!(probe_audio(Path::new("/nonexistent/parley-probe.mp4")).is_err());
         for f in [&wav, &ogg, &junk] {
             let _ = std::fs::remove_file(f);
         }

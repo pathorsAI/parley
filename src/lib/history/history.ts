@@ -884,6 +884,70 @@ export async function saveTranscriptToHistory(save: TranscriptImportSave): Promi
   return entry.id;
 }
 
+/** What the headless audio import (MCP `import_recording`) saves. */
+export interface RecordingImportSave {
+  title: string;
+  /** The picked file; the save compresses its audio into the entry folder. */
+  audioPath: string;
+  segments: TranscriptSegment[];
+  speakerNames: Record<string, string>;
+  durationMs: number;
+  createdAt: number;
+  speechRateHz: number | null;
+  folderId: string | null;
+  /** The caller gave the title. The filing pass would rename the recording
+   *  with its own suggestion, so it is skipped: the entry is saved as already
+   *  filed (`filingSuggested`), the way an answered suggestion is. */
+  named: boolean;
+}
+
+/**
+ * The entry a headless audio import saves: transcribed and voice-diarized, not
+ * analyzed yet (the import runs analysis.entryAnalysis over it next). Pure +
+ * exported for testing.
+ */
+export function recordingImportEntry(id: string, save: RecordingImportSave): HistoryEntry {
+  return {
+    id,
+    title: save.title,
+    source: "upload",
+    createdAt: save.createdAt,
+    durationMs: save.durationMs,
+    segments: save.segments,
+    speakerNames: save.speakerNames,
+    findings: [],
+    actionItems: [],
+    analyzed: false,
+    meetingContext: "",
+    meetingBatna: "",
+    meetingTarget: "",
+    meetingFloor: "",
+    speechRateHz: save.speechRateHz,
+    audio: "audio.ogg",
+    folderId: save.folderId,
+    ...(save.named ? { filingSuggested: true } : {}),
+  };
+}
+
+/**
+ * Save an audio import made WITHOUT the ingest wizard (the MCP door) as a normal
+ * upload entry, audio compressed into the entry folder like
+ * {@link saveUploadToHistory}. Unlike that save it never touches the main
+ * window's store — no snapshot, no loaded-entry pointer — so an agent importing
+ * a recording can't disturb whatever the user has open, or inherit its meeting
+ * context: the destination is the EXPLICIT `save.folderId`. Queues the same
+ * background filing pass, unless the caller named the recording. Returns the
+ * new entry id.
+ */
+export async function saveRecordingImportToHistory(save: RecordingImportSave): Promise<string | null> {
+  if (!isTauri()) return null;
+  const entry = recordingImportEntry(crypto.randomUUID(), save);
+  await persist(entry, save.audioPath, /* compress */ true);
+  await emitHistoryUpdated(entry.id).catch(() => {});
+  if (!save.named) queueFilingAfterSave(entry.id);
+  return entry.id;
+}
+
 /**
  * Lay a store snapshot over the saved entry for {@link updateHistoryEntry}.
  * Pure + exported for testing.

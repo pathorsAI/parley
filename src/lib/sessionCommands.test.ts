@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useStore } from "./store";
 import { applyRpcCommand } from "./sessionCommands";
+import { translate } from "../i18n/messages";
 
 const INITIAL = useStore.getState();
 
@@ -154,5 +155,33 @@ describe("delete_meeting_draft", () => {
     expect(await applyRpcCommand("delete_meeting_draft", { id: made.id })).toEqual({ id: made.id, deleted: true });
     expect(useStore.getState().drafts).toEqual([]);
     await expect(applyRpcCommand("delete_meeting_draft", { id: made.id })).rejects.toThrow("no meeting draft with id");
+  });
+});
+
+// Everything checkable up front fails the call at once, before a job exists.
+describe("import_recording", () => {
+  it("points a .txt at import_transcript and refuses other file types by extension", async () => {
+    await expect(applyRpcCommand("import_recording", { path: "/recordings/notes.txt" })).rejects.toThrow(
+      /import_transcript/,
+    );
+    await expect(applyRpcCommand("import_recording", { path: "/recordings/deck.pdf" })).rejects.toThrow(
+      /unsupported file type "\.pdf"/,
+    );
+    await expect(applyRpcCommand("import_recording", { path: "call.mp4" })).rejects.toThrow(/absolute/);
+  });
+
+  it("refuses without a transcription credential, with the message the UI shows", async () => {
+    useStore.setState({
+      settings: { ...useStore.getState().settings, transcriptionProvider: "soniox", sonioxApiKey: "", language: "en" },
+    });
+    await expect(applyRpcCommand("import_recording", { path: "/recordings/call.mp4" })).rejects.toThrow(
+      translate("en", "ingest.error.noSttKey"),
+    );
+  });
+});
+
+describe("get_import_status", () => {
+  it("needs a job id", async () => {
+    await expect(applyRpcCommand("get_import_status", {})).rejects.toThrow("jobId is required");
   });
 });

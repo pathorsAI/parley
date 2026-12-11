@@ -45,8 +45,9 @@ export interface IngestOptions {
   recordingId?: string;
 }
 
-/** Audio extensions offered in the native file picker. */
-const AUDIO_EXTENSIONS = [
+/** Audio extensions offered in the native file picker (video containers like
+ *  mp4/webm included: only their audio track is decoded and transcribed). */
+export const AUDIO_EXTENSIONS = [
   "mp3",
   "m4a",
   "wav",
