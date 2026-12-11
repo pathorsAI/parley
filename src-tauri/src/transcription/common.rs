@@ -16,6 +16,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::handshake::client::Request as WsRequest;
 use tokio_tungstenite::tungstenite::http::header::{HeaderName, HeaderValue};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -365,13 +366,10 @@ async fn connect_within<T>(
     }
 }
 
-/// Open a WebSocket with extra request headers (provider auth lives here).
-/// Bounded by [`CONNECT_TIMEOUT`].
-pub async fn connect_with_headers(
-    url: &str,
-    headers: &[(&str, String)],
-) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>> {
-    ensure_crypto_provider();
+/// The WebSocket upgrade request for `url` with extra `headers`. Split from
+/// [`connect_with_headers`] so an adapter's handshake can be checked without
+/// a network.
+pub fn ws_request(url: &str, headers: &[(&str, String)]) -> Result<WsRequest> {
     let mut req = url
         .into_client_request()
         .map_err(|e| anyhow!("bad ws url: {e}"))?;
@@ -381,6 +379,17 @@ pub async fn connect_with_headers(
         let val = HeaderValue::from_str(v).map_err(|e| anyhow!("bad header value: {e}"))?;
         req.headers_mut().insert(name, val);
     }
+    Ok(req)
+}
+
+/// Open a WebSocket with extra request headers (provider auth lives here).
+/// Bounded by [`CONNECT_TIMEOUT`].
+pub async fn connect_with_headers(
+    url: &str,
+    headers: &[(&str, String)],
+) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>> {
+    ensure_crypto_provider();
+    let req = ws_request(url, headers)?;
     let (ws, _) = with_connect_timeout(async {
         tokio_tungstenite::connect_async(req)
             .await
