@@ -251,7 +251,49 @@ jobs:
           PARLEY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
           PARLEY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
           PARLEY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
-        run: ./gradlew bundleRelease
+          # The app request signature key (`X-Parley-Signature`, see
+          # android/parleykit AppSignature). Only this step sees it. Empty is
+          # allowed: the build then simply signs nothing, like a contributor's.
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_ANDROID }}
+          PARLEY_APP_SIGNING_KID: ${{ vars.PARLEY_APP_SIGNING_KID_ANDROID }}
+        # --no-build-cache: BuildConfig carries the masked key and its pad, and
+        # setup-java's `cache: gradle` saves ~/.gradle/caches (the local build
+        # cache included) into the Actions cache. Keep those outputs out of it.
+        run: ./gradlew bundleRelease --no-build-cache
+
+      # The key must never sit in the bundle as one plain string — it is
+      # emitted masked (app/build.gradle.kts). Unzip everything, dex included,
+      # and look for the raw value. grep -F reads it from a file so the key
+      # never appears on a command line.
+      - name: Check the signing key is not in the bundle in plain text
+        working-directory: android
+        env:
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_ANDROID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PARLEY_APP_SIGNING_KEY" ]; then
+            echo "::warning title=Unsigned requests::PARLEY_APP_SIGNING_KEY_ANDROID is not set; this build sends no X-Parley-Signature."
+            exit 0
+          fi
+          aab="app/build/outputs/bundle/release/app-release.aab"
+          dir="$RUNNER_TEMP/aab-scan"
+          rm -rf "$dir" && mkdir -p "$dir"
+          unzip -q "$aab" -d "$dir"
+          # Base modules nest further zips (none today); open any that appear.
+          find "$dir" -type f \( -name '*.zip' -o -name '*.apk' -o -name '*.jar' \) | while read -r z; do
+            unzip -q -o "$z" -d "$z.d" || true
+          done
+          printf '%s' "$PARLEY_APP_SIGNING_KEY" > "$RUNNER_TEMP/aab-scan.key"
+          found=0
+          if grep -rqaF -f "$RUNNER_TEMP/aab-scan.key" "$dir" app/build/outputs/mapping/release/mapping.txt; then
+            found=1
+          fi
+          rm -rf "$dir" "$RUNNER_TEMP/aab-scan.key"
+          if [ "$found" -ne 0 ]; then
+            echo "::error title=Signing key leaked::The raw app signing key appears in the bundle or mapping.txt. Do not publish this build."
+            exit 1
+          fi
+          echo "The raw signing key does not appear in the bundle."
 
       # `signingConfig` is null when the credentials are absent and the build
       # then emits an unsigned bundle rather than failing (that fallback exists

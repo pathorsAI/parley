@@ -28,7 +28,9 @@ import com.pathors.parley.kit.BatchJobStore
 import com.pathors.parley.kit.FileDictionarySyncStorage
 import com.pathors.parley.kit.LexiconStore
 import com.pathors.parley.kit.BatchTranscriber
+import com.pathors.parley.kit.AppSignature
 import com.pathors.parley.kit.ParleyClientHeader
+import com.pathors.parley.kit.SttRelayClient
 import com.pathors.parley.library.FolderColorStore
 import com.pathors.parley.library.SaveLocationStore
 import com.pathors.parley.library.StartedDrafts
@@ -101,6 +103,18 @@ class ParleyApplication : Application() {
             platform = ParleyClientHeader.ANDROID,
             versionName = BuildConfig.VERSION_NAME,
             build = BuildConfig.VERSION_CODE.toString(),
+        )
+        // `X-Parley-Signature` on every request to the Parley cloud, from the
+        // key a release build carries (masked). Builds without one — debug,
+        // CI, forks — get empty fields, a provider that yields null, and
+        // requests exactly as before.
+        AppSignature.install(
+            keyProvider = AppSignature.maskedKey(
+                kid = BuildConfig.APP_SIGNING_KID,
+                padHex = BuildConfig.APP_SIGNING_PAD,
+                maskedHex = BuildConfig.APP_SIGNING_MASKED,
+            ),
+            cloudUrls = listOf(CloudClient.DEFAULT_BASE_URL, SttRelayClient.DEFAULT_RELAY_URL),
         )
         container = AppContainer(this)
         // Rather than a bare drain: see [AppContainer.adoptOrphanedRecordings]
