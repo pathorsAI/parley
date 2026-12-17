@@ -78,6 +78,33 @@ function matchCounter(matchIdx: number, total: number): string {
   return `${current}/${total}`;
 }
 
+/** The open recording has a summary, action items or findings that were made
+ *  before its transcript was last edited. */
+function outputsMadeBeforeLastEdit(s: ReturnType<typeof useStore.getState>): boolean {
+  if (!s.replay || s.transcriptEditedId !== s.replay.id) return false;
+  return !!s.brief || s.actionItems.length > 0 || s.findings.length > 0;
+}
+
+/** True for about two seconds, once, the first time `due` holds. */
+function useFirstLinePulse(due: boolean): boolean {
+  const [pulsing, setPulsing] = useState(false);
+  const pulsed = useRef(false);
+  useEffect(() => {
+    if (!due || pulsed.current) return;
+    setPulsing(true);
+    // Spent only once it has run its course (a StrictMode re-mount restarts it).
+    const id = setTimeout(() => {
+      pulsed.current = true;
+      setPulsing(false);
+    }, FIRST_LINE_PULSE_MS);
+    return () => {
+      clearTimeout(id);
+      setPulsing(false);
+    };
+  }, [due]);
+  return pulsing;
+}
+
 export function ReplayTranscript({
   segments,
   speakerNames,
@@ -109,13 +136,7 @@ export function ReplayTranscript({
   const canReplace = useStore((s) => !preview && !s.replayReadOnly);
   // The transcript was edited after the summary / action items / findings were
   // made from it (store.transcriptEditedId) — say so, and offer the rebuild.
-  const outputsStale = useStore(
-    (s) =>
-      canReplace &&
-      !!s.replay &&
-      s.transcriptEditedId === s.replay.id &&
-      (!!s.brief || s.actionItems.length > 0 || s.findings.length > 0)
-  );
+  const outputsStale = useStore((s) => canReplace && outputsMadeBeforeLastEdit(s));
   const pipeline = useStudyPipeline();
   // Same lock as the titlebar chip's "regenerate all".
   const regenLocked = !pipeline.hasDeepKey || pipeline.diarizing;
@@ -125,21 +146,7 @@ export function ReplayTranscript({
   // While the guide bar is on its replay step, the first line pulses once, for
   // about two seconds — "this, click this" — then settles.
   const pulseDue = !preview && lap.visible && lap.phase === "replayed" && !lap.justCompleted;
-  const [pulsing, setPulsing] = useState(false);
-  const pulsed = useRef(false);
-  useEffect(() => {
-    if (!pulseDue || pulsed.current) return;
-    setPulsing(true);
-    // Spent only once it has run its course (a StrictMode re-mount restarts it).
-    const id = setTimeout(() => {
-      pulsed.current = true;
-      setPulsing(false);
-    }, FIRST_LINE_PULSE_MS);
-    return () => {
-      clearTimeout(id);
-      setPulsing(false);
-    };
-  }, [pulseDue]);
+  const pulsing = useFirstLinePulse(pulseDue);
 
   // A line click is the user's seek — it ticks the checklist (not in the wizard
   // preview) and retires the hint that taught it. Stable, so the memoized rows

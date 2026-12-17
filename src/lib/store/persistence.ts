@@ -375,6 +375,15 @@ function skipUnchangedWrites(inner: ParleyStorage | undefined): ParleyStorage | 
   };
 }
 
+/** `localStorage`, or a throw where there is none (unit tests under Node):
+ *  createJSONStorage turns the throw into "no persistence", which is what
+ *  reading `window.localStorage` there used to do. */
+function browserStorage(): Storage {
+  const storage = globalThis.localStorage;
+  if (!storage) throw new Error("localStorage is unavailable");
+  return storage;
+}
+
 /** The zustand `persist` options, unchanged since v4: one localStorage key
  *  holding settings + the cloud sign-in — transcript/eval state is per-session. */
 export const PERSIST_OPTIONS = {
@@ -382,9 +391,9 @@ export const PERSIST_OPTIONS = {
   version: PERSIST_VERSION,
   migrate: migratePersistedState,
   partialize: partializePersisted,
-  // zustand's default storage (`window.localStorage` as JSON), minus the
-  // writes that would store exactly what is already there.
-  storage: skipUnchangedWrites(createJSONStorage(() => window.localStorage)),
+  // zustand's default storage (`localStorage` as JSON), minus the writes that
+  // would store exactly what is already there.
+  storage: skipUnchangedWrites(createJSONStorage(browserStorage)),
   // Backfill any settings fields missing from older persisted state.
   merge: mergePersistedState,
 };

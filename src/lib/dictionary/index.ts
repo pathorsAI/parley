@@ -637,11 +637,12 @@ interface CompiledReplacement {
 function compileReplacements(entries: readonly DictionaryEntry[]): CompiledReplacement[] {
   return replacementPairs(entries).map(({ variant, phrase }) => {
     const ascii = ASCII_ONLY.test(variant);
+    const guardFlags = ascii ? "gi" : "g";
     return {
       phrase,
       re: ascii ? asciiVariantRe(variant) : new RegExp(escapeRegExp(variant), "g"),
       guardRe: phraseContainsVariant(phrase, variant, ascii)
-        ? new RegExp(escapeRegExp(phrase), ascii ? "gi" : "g")
+        ? new RegExp(escapeRegExp(phrase), guardFlags)
         : null,
     };
   });
