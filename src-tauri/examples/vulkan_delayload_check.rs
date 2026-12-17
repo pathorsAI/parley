@@ -8,8 +8,9 @@
 //! ```
 //!
 //! The first run takes whatever the machine has (a real loader, or none); the
-//! second forces the missing-loader path in a debug build. Either one crashing
-//! (a delay-load exception escaping ggml) fails the step. A small binary rather
+//! second forces the missing-loader path in a debug build. CI also runs the
+//! first one from a `--release` build, to prove the hooks survive LTO. Any run
+//! crashing (a delay-load exception escaping ggml) fails the step. A small binary rather
 //! than a lib unit test: it links just whisper.cpp and the hooks, with the
 //! app's linker arguments, and needs nothing else to run.
 //!

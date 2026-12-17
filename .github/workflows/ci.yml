@@ -106,8 +106,10 @@ jobs:
   rust-windows:
     name: Rust (Windows)
     runs-on: windows-latest
-    # whisper.cpp's Vulkan backend compiles a few hundred compute shaders.
-    timeout-minutes: 90
+    # whisper.cpp's Vulkan backend compiles a few hundred compute shaders, and
+    # the job builds everything twice: debug (clippy, tests, the Vulkan check)
+    # and release (thin LTO, one codegen unit). A cold cache needs the room.
+    timeout-minutes: 120
     env:
       # Same as release.yml: never tune whisper.cpp to the runner's CPU.
       GGML_NATIVE: "OFF"
@@ -264,6 +266,52 @@ jobs:
           & ./.github/scripts/check-windows-imports.ps1 -Dumpbin $dumpbin `
             src-tauri/target/x86_64-pc-windows-msvc/debug/examples/vulkan_delayload_check.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # Everything above is a debug build; the shipped app is a release build.
+      # Link it the way `tauri build` does: the release profile (thin LTO, one
+      # codegen unit) and STATIC_VCRUNTIME=true, which the Tauri CLI sets for
+      # tauri-build. This links the app binary, the library's cdylib and the
+      # Vulkan check with every C++ dependency. Not `tauri build` itself: that
+      # needs the frontend and bundles installers, neither of which changes
+      # how the binary links.
+      - name: Release build (app, cdylib, Vulkan check)
+        shell: pwsh
+        env:
+          STATIC_VCRUNTIME: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --bin parley --example vulkan_delayload_check
+          if ($LASTEXITCODE -ne 0) { throw "release build failed ($LASTEXITCODE)" }
+
+      # The delay-load hooks have to survive LTO: run the check from the
+      # release build. (Forcing the loader missing is a debug-only switch; the
+      # debug step above covers that path.)
+      - name: Delay-loaded Vulkan loader (release build)
+        shell: pwsh
+        run: |
+          & src-tauri/target/x86_64-pc-windows-msvc/release/examples/vulkan_delayload_check.exe
+          if ($LASTEXITCODE -ne 0) { throw "vulkan_delayload_check (release) failed ($LASTEXITCODE)" }
+
+      # The release binaries must not import the Visual C++ runtime DLLs, and
+      # the app must still carry the Common Controls v6 manifest that build.rs
+      # now has the linker embed (tauri-build no longer does).
+      - name: Release binaries (no Visual C++ runtime imports, Common Controls manifest)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = 'src-tauri/target/x86_64-pc-windows-msvc/release'
+          & ./.github/scripts/check-windows-imports.ps1 -Dumpbin $env:DUMPBIN `
+            "$release/parley.exe" "$release/parley_lib.dll" "$release/examples/vulkan_delayload_check.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($exe in "$release/parley.exe", "$release/examples/vulkan_delayload_check.exe") {
+            $out = Join-Path $env:RUNNER_TEMP 'extracted.manifest'
+            mt.exe -nologo "-inputresource:$exe;#1" "-out:$out"
+            if ($LASTEXITCODE -ne 0) { throw "$exe has no embedded manifest" }
+            $manifest = Get-Content -Raw $out
+            Write-Host "== $exe manifest"
+            Write-Host $manifest
+            if ($manifest -notmatch 'Microsoft\.Windows\.Common-Controls') { throw "$exe does not request Common Controls v6" }
+          }
 
       # MSBuild only says "compiler identification is unknown" when a nested
       # CMake configure fails; the reason is in its configure log.
