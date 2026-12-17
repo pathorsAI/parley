@@ -622,6 +622,19 @@ final class MeetingRecorder: ObservableObject {
                     ))
                 return
             }
+            if (error as? ParleyStreamClient.Rejected)?.isFatalForRedial == true,
+                phase == .recording || phase == .paused
+            {
+                // App signature v1: 426 (no signature) or a non-skew 403 (a key
+                // the cloud refuses) is refused identically on every redial.
+                // Stop here with the generic copy rather than redial forever.
+                DiagnosticsJournal.record("stt_handshake_refused", "live transcription refused")
+                relay = nil
+                client.cancel()
+                giveUpOnTranscription(
+                    String(localized: "Live transcription stopped — the recording is still running"))
+                return
+            }
             // The handshake failed, so this leg never carried anything: hand
             // the audio back to the hold buffer for the next one.
             audio.hold()

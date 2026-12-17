@@ -133,6 +133,9 @@ public enum MultipartUploadPlan {
     /// What a refused part or `complete` call means for the upload.
     public enum Refusal: Equatable, Sendable {
         /// 408: the part timed out on the way in. Send the same part again.
+        /// Also 403 `app_signature_skew`: the background delegate has stored
+        /// the server's clock offset (`AppSignature.adoptSkew`), and the part
+        /// request the retry builds is signed with the corrected time.
         case retryPart
         /// 404 `no_such_upload`, 400 `invalid_parts`: the server no longer has
         /// (or never had) what this state describes. Start a new upload.
@@ -147,6 +150,8 @@ public enum MultipartUploadPlan {
     public static func refusal(status: Int, message: String) -> Refusal {
         switch status {
         case 408: return .retryPart
+        case 403 where AppSignature.skewServerTime(status: status, body: Data(message.utf8)) != nil:
+            return .retryPart
         case 404 where message.contains("no_such_upload"): return .restart
         case 400 where message.contains("invalid_parts"): return .restart
         case 410: return .gone

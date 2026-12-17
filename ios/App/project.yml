@@ -20,6 +20,9 @@ targets:
     platform: iOS
     sources:
       - Parley
+      # Written by the "Generate app signing key" phase below; never committed.
+      - path: Generated/AppSigningKey.generated.swift
+        optional: true
       # The lock-screen control's intent, shared with ParleyActivities: the
       # control is declared there, and an intent that opens the app has to be
       # known to the app as well. See StartRecordingIntent.swift.
@@ -38,6 +41,26 @@ targets:
       - path: ../../announcements
         type: folder
         buildPhase: resources
+    # Parley app request signature v1: the key arrives from the environment of
+    # `xcodebuild` (PARLEY_APP_SIGNING_KEY and PARLEY_APP_SIGNING_KID, set only
+    # by the release workflow's archive) and
+    # is written, masked, into Generated/AppSigningKey.generated.swift, which
+    # this target compiles. The file is gitignored and does not exist in a
+    # fresh clone; `optional` lets XcodeGen reference it anyway, and the script
+    # phase creates it before Compile Sources. Without the variables the script
+    # writes the nil variant and the build is the same as ever. Never
+    # Info.plist: that is plaintext inside the IPA. Always run (the environment
+    # is not a file Xcode can track); the script only rewrites its output when
+    # it changed, so keyless builds do not recompile for it.
+    preBuildScripts:
+      - name: Generate app signing key
+        script: |
+          "${SRCROOT}/../scripts/gen-app-signing-key.sh" "${SRCROOT}/Generated/AppSigningKey.generated.swift"
+        inputFiles:
+          - $(SRCROOT)/../scripts/gen-app-signing-key.sh
+        outputFiles:
+          - $(SRCROOT)/Generated/AppSigningKey.generated.swift
+        basedOnDependencyAnalysis: false
     dependencies:
       - package: ParleyKit
       # Embeds the keyboard extension into the app bundle.
