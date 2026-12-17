@@ -27,6 +27,27 @@ export function useReplayPlayheadMs(): number {
   return useStore((s) => s.replayPlayheadMs);
 }
 
+/**
+ * Subscribe to a value DERIVED from the playhead (which row is active, …): the
+ * component re-renders only when that value changes, not on every ~200 ms
+ * playhead tick. Return a primitive (or a stable reference).
+ */
+export function useReplayPlayheadSelector<T>(select: (playheadMs: number) => T): T {
+  return useStore((s) => select(s.replayPlayheadMs));
+}
+
+/** The playhead right now, without subscribing — for handlers and effects. */
+export function getReplayPlayheadMs(): number {
+  return useStore.getState().replayPlayheadMs;
+}
+
+/** Call `fn` whenever the playhead moves, outside React. Returns the unsubscribe. */
+export function subscribeReplayPlayhead(fn: (playheadMs: number) => void): () => void {
+  return useStore.subscribe((s, prev) => {
+    if (s.replayPlayheadMs !== prev.replayPlayheadMs) fn(s.replayPlayheadMs);
+  });
+}
+
 export function useSetReplayPlayhead(): (ms: number) => void {
   return useStore((s) => s.setReplayPlayhead);
 }

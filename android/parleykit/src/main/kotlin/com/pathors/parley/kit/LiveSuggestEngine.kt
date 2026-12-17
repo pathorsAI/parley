@@ -164,18 +164,32 @@ class LiveSuggestEngine(
         }
         active = true
         val nowMs = input.nowMs
-        val turns = LiveSuggest.finalTurns(input.segments)
+        // The finals as turns (filter, map and sort over the whole transcript)
+        // are built only once a rule below actually reads them. This runs every
+        // second for the length of the meeting, and most ticks end at one of the
+        // cheap checks first: no card on screen, no opening agenda, no draft,
+        // a back-off, a request already out, someone mid-sentence.
+        val turns by lazy(LazyThreadSafetyMode.NONE) { LiveSuggest.finalTurns(input.segments) }
         shown?.let { card -> if (LiveSuggest.cardExpired(card, nowMs, turns)) clearCard() }
         // The opening comes first: while the agenda's first items are held on
         // screen, no suggestion competes with them.
         val agenda = input.agenda
-        val opening = LiveSuggest.openingAgenda(agenda, turns, elapsedMs = nowMs, running = true)
+        val opening = if (LiveSuggest.openingPossible(agenda, elapsedMs = nowMs, running = true)) {
+            LiveSuggest.openingAgenda(agenda, turns, elapsedMs = nowMs, running = true)
+        } else {
+            emptyList()
+        }
         val openingTexts = opening.map { it.text }
         if (openingTexts != _openingAgenda.value) _openingAgenda.value = openingTexts
         if (opening.isNotEmpty()) return
         val draft = input.draft ?: return
         if (wall < quietUntil) return
+        // [LiveSuggest.nextTrigger] never fires while a request is out or
+        // someone is mid-sentence; checked here too so neither case builds the
+        // turns just to be told no.
+        if (inFlight != null) return
         val pending = LiveSuggest.speechPending(input.segments)
+        if (pending) return
         val mode = LiveSuggest.nextTrigger(
             LiveSuggest.TriggerFacts(
                 nowMs = nowMs,

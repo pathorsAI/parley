@@ -1052,7 +1052,11 @@ class RecordingDetailViewModel(
         viewModelScope.launch {
             _state.value = UiState(loading = true)
             _state.value = try {
-                fromMeta(fetchMeta())
+                val meta = fetchMeta()
+                // Off the main dispatcher: reading the findings and action
+                // items walks the JSON, and the transcript the screen reads
+                // first is built here too (it is cached on the meta).
+                withContext(Dispatchers.Default) { fromMeta(meta).also { meta.segments } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

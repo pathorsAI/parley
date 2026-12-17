@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 import {
   ResizablePanelGroup,
@@ -18,8 +19,8 @@ import { ReplayPlayerBar } from "./ReplayPlayerBar";
 import { ReplayTranscript } from "./ReplayTranscript";
 import { ReplaySpeakerTags } from "./ReplaySpeakerTags";
 import { RetranscribeButton, RetranscribeConfirm, useRetranscribe } from "./RetranscribeButton";
-import { useReplayPlayer, type ReplayPlayer } from "./useReplayPlayer";
-import { useReplayPlayheadMs, useReplaySession, useReplayTrim } from "./spine";
+import { useReplayPlayerControls, type ReplayPlayerControls } from "./useReplayPlayer";
+import { getReplayPlayheadMs, useReplayPlayheadMs, useReplaySession, useReplayTrim } from "./spine";
 import { useCommandScope, useCommandShortcut } from "../../lib/commands/bind";
 import { seekTarget, type SeekCommandId } from "../../lib/replay/seek";
 import { safeExportFileName } from "../../lib/replay/exportName";
@@ -31,8 +32,15 @@ import { safeExportFileName } from "../../lib/replay/exportName";
  * (lib/replay/seek). Called unconditionally, once per id, from a list that is a
  * module constant, so the hook order never moves.
  */
-function useSeekCommand(id: SeekCommandId, player: ReplayPlayer, durationMs: number): void {
-  useCommandShortcut(id, () => player.seek(seekTarget(id, player.playheadMs, durationMs)));
+function useSeekCommand(id: SeekCommandId, player: ReplayPlayerControls, durationMs: number): void {
+  useCommandShortcut(id, () => player.seek(seekTarget(id, getReplayPlayheadMs(), durationMs)));
+}
+
+/** The analysis timeline with its playhead: subscribes to the playhead itself,
+ *  so the ~5×/s ticks re-render only the timeline, not the whole screen. */
+function ReplayAnalysisTimeline(props: Omit<ComponentProps<typeof AnalysisTimeline>, "playheadMs">) {
+  const playheadMs = useReplayPlayheadMs();
+  return <AnalysisTimeline {...props} playheadMs={playheadMs} />;
 }
 
 /**
@@ -47,9 +55,11 @@ export function ReplayScreen() {
   const { t } = useI18n();
 
   const session = useReplaySession();
-  const playheadMs = useReplayPlayheadMs();
   const durationMs = session?.durationMs ?? 0;
-  const player = useReplayPlayer(durationMs, session?.audioOffsetMs ?? 0, {
+  // The playhead is NOT read here: it ticks ~5×/s while playing, and only the
+  // player bar, the timeline and the transcript rows show it — each of them
+  // subscribes on its own, so this screen (and the findings panel) stays put.
+  const player = useReplayPlayerControls(durationMs, session?.audioOffsetMs ?? 0, {
     audioSrc: session?.audioSrc ?? "",
     audioPath: session?.audioPath ?? "",
   });
@@ -180,12 +190,11 @@ export function ReplayScreen() {
         }}
       />
 
-      <AnalysisTimeline
+      <ReplayAnalysisTimeline
         findings={findings}
         status={analysisStatus}
         error={analysisError}
         axisMaxMs={session.durationMs}
-        playheadMs={playheadMs}
         selectedId={selectedId}
         onSelect={(e) => selectAndSeek(e, player.seek)}
         stale={templateStale}
@@ -220,7 +229,6 @@ export function ReplayScreen() {
                 segments={segments}
                 speakerNames={speakerNames}
                 trim={trim}
-                playheadMs={playheadMs}
                 playing={player.playing}
                 onSeek={player.seek}
                 // A loaded recording with no transcript is real now: a live

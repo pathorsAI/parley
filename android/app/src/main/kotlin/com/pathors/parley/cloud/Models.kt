@@ -456,17 +456,25 @@ class RecordingMeta(val raw: JsonObject) {
     /** Personal folder this entry lives in; null = the personal root. */
     val folderId: String? get() = raw.stringOrNull("folderId")
 
+    // The derived collections below are computed once per instance rather than
+    // on every read: [raw] is an immutable JsonObject and every edit goes through
+    // a copy (`replacing`, `replacingAll`, `replacingTranscript` … each build a
+    // new RecordingMeta), so nothing can make a cached value stale. Before this,
+    // the detail screen rebuilt the whole transcript list on every
+    // recomposition, and [speakerName] rebuilt the name map once per segment.
+
     /** Speaker key (`"{source}-{speaker}"`) → display name assigned by the user. */
-    val speakerNames: Map<String, String>
-        get() = (raw["speakerNames"] as? JsonObject)
+    val speakerNames: Map<String, String> by lazy {
+        (raw["speakerNames"] as? JsonObject)
             ?.mapNotNull { (key, value) ->
                 (value as? JsonPrimitive)?.takeIf { it.isString }?.let { key to it.content }
             }
             ?.toMap()
             .orEmpty()
+    }
 
-    val segments: List<TranscriptSegmentDto>
-        get() = (raw["segments"] as? JsonArray)
+    val segments: List<TranscriptSegmentDto> by lazy {
+        (raw["segments"] as? JsonArray)
             ?.mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
                 val id = obj.stringOrNull("id") ?: return@mapNotNull null
@@ -482,6 +490,7 @@ class RecordingMeta(val raw: JsonObject) {
                 )
             }
             .orEmpty()
+    }
 
     /** The key a segment's speaker name is stored under: `"{source}-{speaker}"`. */
     fun speakerKey(segment: TranscriptSegmentDto): String = "${segment.source}-${segment.speaker}"
@@ -495,8 +504,8 @@ class RecordingMeta(val raw: JsonObject) {
         speakerNames[speakerKey(segment)]?.takeIf { it.isNotEmpty() }
 
     /** Speaker key → names the speaker had before a rename, most recent last (`speakerAliases`). */
-    val speakerAliases: Map<String, List<String>>
-        get() = (raw[SPEAKER_ALIASES] as? JsonObject)
+    val speakerAliases: Map<String, List<String>> by lazy {
+        (raw[SPEAKER_ALIASES] as? JsonObject)
             ?.mapNotNull { (key, value) ->
                 val names = (value as? JsonArray)
                     ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
@@ -505,12 +514,13 @@ class RecordingMeta(val raw: JsonObject) {
             }
             ?.toMap()
             .orEmpty()
+    }
 
     /** The speaker the user marked as themselves (`HistoryEntry.selfSpeaker`), or null. */
     val selfSpeaker: String? get() = raw.stringOrNull(SELF_SPEAKER)?.takeIf { it.isNotEmpty() }
 
     /** The transcript in ParleyKit's shape, for the pure rules (owners, delivery stats). */
-    val kitSegments: List<TranscriptSegment> get() = segments.map { it.toKitSegment() }
+    val kitSegments: List<TranscriptSegment> by lazy { segments.map { it.toKitSegment() } }
 
     /** The speakers as [ActionOwners] reads them, labelled with [strings]. */
     fun ownerSpeakers(strings: SpeakerLabel.Strings): ActionOwners.Speakers =

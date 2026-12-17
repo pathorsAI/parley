@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Timing contract of the two store → file mirrors: session.json (600 ms after
-// the last change, seeded at start, a pending write dropped on teardown) and
+// the last change to a mirrored field, at most 1.5 s after the first pending
+// one, seeded at start, a pending write dropped on teardown) and
 // templates.json (400 ms after the to-do templates change, never echoing a load
 // from the file back, a pending save still landing after teardown).
 
@@ -26,7 +27,7 @@ const focus = new Map<string, () => void>();
   removeEventListener: (n: string) => { focus.delete(n); },
 };
 
-import { useStore } from "./store";
+import { useLiveStore, useStore } from "./store";
 import { initSessionSync } from "./sessionSync";
 import { initTemplatesSync } from "./templatesSync";
 
@@ -50,9 +51,9 @@ describe("session.json mirror", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(callsOf("write_session")).toHaveLength(1);
 
-    useStore.getState().setMeetingContext("a");
+    useStore.getState().addTodo("a");
     await vi.advanceTimersByTimeAsync(300);
-    useStore.getState().setHighlightMs(4);
+    useStore.getState().setSpeakerName("mic:1", "Ann");
     await vi.advanceTimersByTimeAsync(599);
     expect(callsOf("write_session")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -63,10 +64,39 @@ describe("session.json mirror", () => {
     stop();
   });
 
+  it("ignores changes to fields the snapshot does not read", async () => {
+    const stop = initSessionSync();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(callsOf("write_session")).toHaveLength(1);
+    // Playhead ticks during a replay, prosody during a recording, unrelated prep.
+    for (let i = 1; i <= 20; i++) {
+      useStore.getState().setReplayPlayhead(i * 200);
+      useLiveStore.setState({ prosody: null });
+      useStore.getState().setMeetingContext(`c${i}`);
+      await vi.advanceTimersByTimeAsync(150);
+    }
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(callsOf("write_session")).toHaveLength(1);
+    stop();
+  });
+
+  it("still writes within 1.5 s while mirrored fields keep changing", async () => {
+    const stop = initSessionSync();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(callsOf("write_session")).toHaveLength(1);
+    // A transcript-like stream: a change every 150 ms never goes quiet for 600 ms.
+    for (let i = 0; i < 10; i++) {
+      useLiveStore.getState().addTodo(`t${i}`);
+      await vi.advanceTimersByTimeAsync(150);
+    }
+    expect(callsOf("write_session")).toHaveLength(2);
+    stop();
+  });
+
   it("teardown drops a pending write and stops listening", async () => {
     const stop = initSessionSync();
     stop();
-    useStore.getState().setMeetingContext("late");
+    useStore.getState().addTodo("late");
     await vi.advanceTimersByTimeAsync(2_000);
     expect(callsOf("write_session")).toHaveLength(0);
   });

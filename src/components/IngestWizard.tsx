@@ -548,7 +548,6 @@ export function IngestWizard() {
                     segments={segments}
                     speakerNames={speakerNames}
                     trim={trimDraft}
-                    playheadMs={player.playheadMs}
                     playing={player.playing}
                     onSeek={player.seek}
                     emptyLabel={t("replay.empty")}
