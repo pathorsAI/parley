@@ -125,6 +125,15 @@ object AppSignature {
     val clockOffsetSeconds: Long get() = offsetSeconds.get()
 
     /**
+     * Whether this build carries a usable signing key, i.e. it is an official
+     * release build. False for every contributor, CI and fork build.
+     */
+    val hasKey: Boolean get() = installedProvider?.invoke() != null
+
+    /** Whether [host] is one of the Parley cloud hosts [install] set. */
+    fun isCloudHost(host: String): Boolean = host in installedHosts
+
+    /**
      * The process-wide interceptor, reading whatever [install] set. Install it
      * on every OkHttp client that can reach the Parley cloud.
      */
