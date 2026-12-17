@@ -6,11 +6,14 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { formatClock, type ReplayTrim } from "../../lib/store";
 import { Scrubber } from "./Scrubber";
 import { TrimBar } from "./TrimBar";
-import type { ReplayPlayer } from "./useReplayPlayer";
+import type { ReplayPlayerControls } from "./useReplayPlayer";
+import { useReplayPlayheadMs } from "./spine";
 
 interface ReplayPlayerBarProps {
   durationMs: number;
-  player: ReplayPlayer;
+  /** The player's controls; the playhead itself is read here, so only this bar
+   *  (not the screen holding the player) re-renders as it moves. */
+  player: ReplayPlayerControls;
   /** No audio file on this computer: say so instead of a play button that
    *  can't do anything. */
   audioMissing?: boolean;
@@ -57,6 +60,7 @@ export function ReplayPlayerBar({
   onExport,
   labels,
 }: Readonly<ReplayPlayerBarProps>) {
+  const playheadMs = useReplayPlayheadMs();
   const [trimOpen, setTrimOpen] = useState(false);
   const [draft, setDraft] = useState<ReplayTrim | null>(null);
   const [trimming, setTrimming] = useState(false);
@@ -119,12 +123,12 @@ export function ReplayPlayerBar({
           )}
 
           <span className="w-10 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
-            {formatClock(player.playheadMs)}
+            {formatClock(playheadMs)}
           </span>
 
           <div className="min-w-0 flex-1">
             <Scrubber
-              valueMs={player.playheadMs}
+              valueMs={playheadMs}
               durationMs={durationMs}
               ariaLabel={labels.playhead}
               onScrubStart={player.beginScrub}
