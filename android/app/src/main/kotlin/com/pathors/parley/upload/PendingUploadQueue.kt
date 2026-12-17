@@ -201,12 +201,10 @@ class PendingUploadQueue(private val directory: File) {
         val staged = stagedManifestFile(pending.id)
         writeAtomically(staged, CloudJson.encodeToString(PendingUpload.serializer(), pending))
         val destination = audioFile(pending.id)
-        if (audioSource.absolutePath != destination.absolutePath) {
-            if (!audioSource.renameTo(destination)) {
-                // Different filesystem (cacheDir → filesDir on some devices): copy.
-                audioSource.copyTo(destination, overwrite = true)
-                audioSource.deleteQuietly()
-            }
+        if (audioSource.absolutePath != destination.absolutePath && !audioSource.renameTo(destination)) {
+            // Different filesystem (cacheDir → filesDir on some devices): copy.
+            audioSource.copyTo(destination, overwrite = true)
+            audioSource.deleteQuietly()
         }
         replace(staged, manifestFile(pending.id))
     }

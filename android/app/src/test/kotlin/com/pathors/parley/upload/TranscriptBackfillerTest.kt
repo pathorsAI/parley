@@ -561,7 +561,7 @@ class TranscriptBackfillerTest {
         val queue = queue("orphan")
         queue.enqueueMoving(BackfillRequest(pending = pending(GONE)), audio("a.ogg"))
         queue.audioFile(GONE).delete()
-        queue.enqueueMoving(BackfillRequest(pending = pending("rec-ok")), audio("b.ogg"))
+        queue.enqueueMoving(BackfillRequest(pending = pending(OK_ID)), audio("b.ogg"))
 
         val result = backfiller(queue, ledger("orphan-l"), FakeBatch(fullTranscript())).drain()
 
@@ -597,7 +597,7 @@ class TranscriptBackfillerTest {
     fun `a 413 drops that backfill and the ones behind it still run`() = runBlocking {
         val queue = queue("too-large")
         queue.enqueueMoving(BackfillRequest(pending = pending(BIG_ID)), audio("big.ogg"))
-        queue.enqueueMoving(BackfillRequest(pending = pending("rec-ok")), audio("ok.ogg"))
+        queue.enqueueMoving(BackfillRequest(pending = pending(OK_ID)), audio("ok.ogg"))
 
         val service = FakeBatch(fullTranscript(), refuseAsTooLarge = setOf(BIG_ID))
         val result = backfiller(queue, ledger("too-large-l"), service).drain()
@@ -623,7 +623,7 @@ class TranscriptBackfillerTest {
             BackfillRequest(pending = pending(LONG_ID).copy(durationMs = 9_000_001.0)),
             audio("long.ogg"),
         )
-        queue.enqueueMoving(BackfillRequest(pending = pending("rec-ok")), audio("ok2.ogg"))
+        queue.enqueueMoving(BackfillRequest(pending = pending(OK_ID)), audio("ok2.ogg"))
 
         val service = FakeBatch(fullTranscript())
         val backfiller = backfiller(queue, ledger("long-local-l"), service, refusals = refusals)
@@ -635,7 +635,7 @@ class TranscriptBackfillerTest {
         assertEquals(1, service.starts)
         assertFalse(queue.has(LONG_ID))
         assertEquals(BackfillStatus.RefusedTooLong, backfiller.status(LONG_ID))
-        assertEquals(BackfillStatus.None, backfiller.status("rec-ok"))
+        assertEquals(BackfillStatus.None, backfiller.status(OK_ID))
     }
 
     @Test
@@ -928,5 +928,6 @@ private class RunningProbe : BatchTranscriptionService {
     override suspend fun deleteBatchJob(id: String) = Unit
 }
 
+private const val OK_ID = "rec-ok"
 private const val BIG_ID = "rec-big"
 private const val LONG_ID = "rec-long"

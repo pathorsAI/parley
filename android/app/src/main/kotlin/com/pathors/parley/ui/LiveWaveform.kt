@@ -116,7 +116,7 @@ private class WaveformClock {
  */
 @Composable
 private fun rememberWaveformClock(level: () -> Float, active: Boolean): WaveformClock {
-    val currentLevel by rememberUpdatedState(level)
+    val currentLevel = rememberUpdatedState(level)
     val clock = remember { WaveformClock() }
     LaunchedEffect(active) {
         if (!active) {
@@ -125,7 +125,7 @@ private fun rememberWaveformClock(level: () -> Float, active: Boolean): Waveform
         }
         launch {
             while (true) {
-                clock.sample(currentLevel())
+                clock.sample(currentLevel.value())
                 delay(LiveWaveformShape.INTERVAL_MS)
             }
         }
