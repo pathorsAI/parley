@@ -160,10 +160,33 @@ windows = { version = "0.61", features = [
 whisper-rs = { version = "=0.16.0", features = ["log_backend", "vulkan"] }
 
 # knf-rs-sys (speaker-diarization fbank features) builds its C++ with CMake in
-# Debug whenever its build script has debug assertions, which links the debug
-# CRT (/MDd). whisper-rs-sys always builds Release (/MD), and MSVC refuses to
-# link the two (LNK2038 RuntimeLibrary mismatch), so Windows dev builds failed
-# to link. Rust itself links the release CRT, so build knf's C++ that way too.
-# The package override covers the package's build script as well.
+# Debug whenever its build script has debug assertions, and whisper-rs-sys
+# always in Release or RelWithDebInfo. On Windows every one of those objects
+# has to use the same C runtime as Rust, which links the static release CRT
+# there (/MT, see .cargo/config.toml): MSVC refuses a mix (LNK2038
+# RuntimeLibrary or _ITERATOR_DEBUG_LEVEL mismatch). The CMake toolchain file
+# in src-tauri/cmake/ maps every configuration to /MT, Debug included; keeping
+# knf's build script without debug assertions still builds its C++ in Release,
+# like whisper.cpp, rather than relying on that mapping for Debug, and is
+# faster. The package override covers the package's build script as well.
 [profile.dev.package.knf-rs-sys]
 debug-assertions = false
+
+# Release builds (the shipped app; `tauri build` uses this profile).
+# - lto = "thin" + codegen-units = 1: cross-crate inlining and dead-code
+#   removal for a smaller, faster binary. Cargo runs LTO for the app binary
+#   only: the lib's crate types include rlib, which cannot be LTO'd, so the
+#   lib is built as objects plus bitcode for the binary to consume, and its
+#   staticlib/cdylib outputs link without LTO. The delay-load hooks
+#   (vulkan_delayload.rs) survive LTO: they are #[no_mangle] #[used] statics,
+#   which LTO keeps as exported, used symbols, and build.rs's /INCLUDE names
+#   them to the linker (CI runs vulkan_delayload_check in --release).
+# - strip = "debuginfo": already Cargo's default when debug info is off;
+#   spelled out so a later `debug = ...` does not silently ship it.
+# - Not panic = "abort": audio/aec.rs catches panics from the echo canceller
+#   (catch_unwind) to fall back to the raw microphone. Not opt-level "s"/"z":
+#   whisper's Rust side and the audio path are hot loops, size is secondary.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

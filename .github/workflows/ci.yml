@@ -106,8 +106,10 @@ jobs:
   rust-windows:
     name: Rust (Windows)
     runs-on: windows-latest
-    # whisper.cpp's Vulkan backend compiles a few hundred compute shaders.
-    timeout-minutes: 90
+    # whisper.cpp's Vulkan backend compiles a few hundred compute shaders, and
+    # the job builds everything twice: debug (clippy, tests, the Vulkan check)
+    # and release (thin LTO, one codegen unit). A cold cache needs the room.
+    timeout-minutes: 120
     env:
       # Same as release.yml: never tune whisper.cpp to the runner's CPU.
       GGML_NATIVE: "OFF"
@@ -200,12 +202,30 @@ jobs:
       - name: Clippy (deny warnings)
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 
-      # The lib unit tests are compiled by clippy above but not run here: the
-      # test executable links and then fails to start on Windows with
-      # STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139). A test binary gets no
-      # application manifest, so it loads comctl32 v5, which lacks an entry
-      # point the Tauri dependency tree imports. Running them needs a manifest
-      # embedded for test builds in build.rs; until then they run on macOS only.
+      # Clippy compiles the tests but never runs them, and no other job runs
+      # them on Windows. The path, registry and loopback-policy unit tests have
+      # Windows branches that only mean something when they execute here.
+      # This step also proves build.rs's Common Controls v6 manifest reaches
+      # the test executable: without it the binary links, then exits with
+      # STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139) before running a single test,
+      # because the v5 comctl32.dll has no TaskDialogIndirect.
+      - name: Unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --target x86_64-pc-windows-msvc
+
+      # If the test executable fails to start again, name the entry point: list
+      # what it imports from comctl32.dll and whether a manifest is embedded.
+      - name: Show the test executable's comctl32 imports (on failure)
+        if: failure()
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "$env:CARGO_BUILD_BUILD_DIR\x86_64-pc-windows-msvc\debug" -Recurse -Filter 'parley_lib-*.exe' |
+            Sort-Object LastWriteTime | Select-Object -Last 1
+          if (-not $exe) { Write-Host 'no parley_lib test executable found'; exit 0 }
+          Write-Host "== $($exe.FullName)"
+          $imports = dumpbin /imports $exe.FullName
+          $start = ($imports | Select-String -SimpleMatch -Pattern 'COMCTL32.dll' | Select-Object -First 1).LineNumber
+          if ($start) { $imports | Select-Object -Skip ($start - 1) -First 40 } else { Write-Host 'no comctl32.dll imports' }
+          mt.exe -nologo "-inputresource:$($exe.FullName);#1" -out:con
 
       # Clippy never links, so it cannot see the one Windows-only risk of the
       # Vulkan backend: vulkan-1.dll is delay-loaded (build.rs) and a PC
@@ -226,20 +246,72 @@ jobs:
           cargo run --manifest-path src-tauri/Cargo.toml --example vulkan_delayload_check --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw "vulkan_delayload_check (no loader) failed ($LASTEXITCODE)" }
 
-      # Informational: which DLLs the example binary (same linker arguments as
-      # the app) imports, to see whether it needs the MSVC C++ runtime
-      # (MSVCP140.dll), which a clean Windows install may not have.
-      - name: DLL imports of the built example (informational)
+      # The static C/C++ runtime (.cargo/config.toml, src-tauri/cmake/): the
+      # example links whisper.cpp, kaldi-native-fbank, opus and the app library
+      # with the app's linker arguments, so if any of them still pulled in the
+      # DLL runtime, its imports would name it. A clean Windows has neither
+      # MSVCP140.dll nor VCRUNTIME140*.dll; the api-ms-win-crt-* (Universal
+      # CRT) imports are expected, Windows 10 and later ship them.
+      - name: No Visual C++ runtime DLL imports
         shell: pwsh
-        continue-on-error: true
         run: |
+          $ErrorActionPreference = 'Stop'
           $dumpbin = (Get-Command dumpbin.exe -ErrorAction SilentlyContinue).Source
           if (-not $dumpbin) {
             $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
             $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
             $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1 -ExpandProperty FullName
           }
-          & $dumpbin /dependents src-tauri/target/x86_64-pc-windows-msvc/debug/examples/vulkan_delayload_check.exe
+          "DUMPBIN=$dumpbin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & ./.github/scripts/check-windows-imports.ps1 -Dumpbin $dumpbin `
+            src-tauri/target/x86_64-pc-windows-msvc/debug/examples/vulkan_delayload_check.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # Everything above is a debug build; the shipped app is a release build.
+      # Link it the way `tauri build` does: the release profile (thin LTO, one
+      # codegen unit) and STATIC_VCRUNTIME=true, which the Tauri CLI sets for
+      # tauri-build. This links the app binary, the library's cdylib and the
+      # Vulkan check with every C++ dependency. Not `tauri build` itself: that
+      # needs the frontend and bundles installers, neither of which changes
+      # how the binary links.
+      - name: Release build (app, cdylib, Vulkan check)
+        shell: pwsh
+        env:
+          STATIC_VCRUNTIME: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --bin parley --example vulkan_delayload_check
+          if ($LASTEXITCODE -ne 0) { throw "release build failed ($LASTEXITCODE)" }
+
+      # The delay-load hooks have to survive LTO: run the check from the
+      # release build. (Forcing the loader missing is a debug-only switch; the
+      # debug step above covers that path.)
+      - name: Delay-loaded Vulkan loader (release build)
+        shell: pwsh
+        run: |
+          & src-tauri/target/x86_64-pc-windows-msvc/release/examples/vulkan_delayload_check.exe
+          if ($LASTEXITCODE -ne 0) { throw "vulkan_delayload_check (release) failed ($LASTEXITCODE)" }
+
+      # The release binaries must not import the Visual C++ runtime DLLs, and
+      # the app must still carry the Common Controls v6 manifest that build.rs
+      # now has the linker embed (tauri-build no longer does).
+      - name: Release binaries (no Visual C++ runtime imports, Common Controls manifest)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = 'src-tauri/target/x86_64-pc-windows-msvc/release'
+          & ./.github/scripts/check-windows-imports.ps1 -Dumpbin $env:DUMPBIN `
+            "$release/parley.exe" "$release/examples/vulkan_delayload_check.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($exe in "$release/parley.exe", "$release/examples/vulkan_delayload_check.exe") {
+            $out = Join-Path $env:RUNNER_TEMP 'extracted.manifest'
+            mt.exe -nologo "-inputresource:$exe;#1" "-out:$out"
+            if ($LASTEXITCODE -ne 0) { throw "$exe has no embedded manifest" }
+            $manifest = Get-Content -Raw $out
+            Write-Host "== $exe manifest"
+            Write-Host $manifest
+            if ($manifest -notmatch 'Microsoft\.Windows\.Common-Controls') { throw "$exe does not request Common Controls v6" }
+          }
 
       # MSBuild only says "compiler identification is unknown" when a nested
       # CMake configure fails; the reason is in its configure log.
