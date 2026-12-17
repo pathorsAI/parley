@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Replace, ReplaceAll, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,13 +21,16 @@ import { log } from "../../lib/log";
 import type { TranscriptSegment } from "../../lib/types";
 import { RegenAllSheet } from "../study/StudyGenerationChip";
 import { SpeakerNameInput } from "./SpeakerNameInput";
+import { useReplayPlayheadSelector } from "./spine";
 
 interface ReplayTranscriptProps {
   segments: TranscriptSegment[];
   speakerNames: Record<string, string>;
   /** Keep-window; lines outside it are greyed + struck (excluded from analysis). */
   trim: ReplayTrim | null;
-  playheadMs: number;
+  /** A fixed playhead instead of the replay's (which is read from the store):
+   *  the ingest wizard's review step passes 0 — there is no playback there. */
+  playheadMs?: number;
   /** True while audio is playing — gates auto-scroll so we don't fight the user. */
   playing: boolean;
   /** Seek to a segment's start when its row is clicked. */
@@ -37,7 +40,7 @@ interface ReplayTranscriptProps {
    *  recording whose transcript is missing. */
   emptyAction?: ReactNode;
   /** Preview (the ingest wizard): no playhead dimming — every line renders fully
-   *  "lit". The active line still highlights while audio is playing (playheadMs>0)
+   *  "lit". The active line still highlights while audio is playing (playhead>0)
    *  so the trim step's transcript follows playback. */
   preview?: boolean;
 }
@@ -47,6 +50,11 @@ interface ReplayTranscriptProps {
  * playhead is highlighted; segments that start after the playhead are greyed out
  * (the "masked future" the evals/Ask can't see). While playing, the active row
  * is kept in view; when paused we leave scroll alone so manual scrolling sticks.
+ *
+ * The playhead is read from the store here, as "which row is active" — so a
+ * playhead tick re-renders this list only when the active row changes, and
+ * then only the rows whose active / masked state changed (TranscriptRow is
+ * memoized on primitive props).
  *
  * The speaker badge that begins each speaker run doubles as a rename affordance:
  * clicking it opens an inline input (it does NOT seek — the click is stopped from
@@ -74,7 +82,7 @@ export function ReplayTranscript({
   segments,
   speakerNames,
   trim,
-  playheadMs,
+  playheadMs: fixedPlayheadMs,
   playing,
   onSeek,
   emptyLabel,
@@ -84,7 +92,6 @@ export function ReplayTranscript({
   const { t } = useI18n();
   const labelCtx = useMemo(() => labelContextOf(segments), [segments]);
   const label = (seg: TranscriptSegment) => displaySpeakerLabel(seg, speakerNames, t, labelCtx);
-  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const setSpeakerName = useStore((s) => s.setSpeakerName);
   // Bumped on every explicit seek (scrubber, timeline finding, action item) so we
   // scroll to the jumped-to line even while paused.
@@ -135,14 +142,25 @@ export function ReplayTranscript({
   }, [pulseDue]);
 
   // A line click is the user's seek — it ticks the checklist (not in the wizard
-  // preview) and retires the hint that taught it.
-  function seekToLine(ms: number) {
-    // Before the seek lands, so the scrubber has its easing on when it moves.
-    if (!preview) emitTranscriptSeek(ms);
-    onSeek(ms);
-    if (preview) return;
-    markGettingStarted("replayed");
-  }
+  // preview) and retires the hint that taught it. Stable, so the memoized rows
+  // don't re-render for a new handler.
+  const seekToLine = useCallback(
+    (ms: number) => {
+      // Before the seek lands, so the scrubber has its easing on when it moves.
+      if (!preview) emitTranscriptSeek(ms);
+      onSeek(ms);
+      if (preview) return;
+      markGettingStarted("replayed");
+    },
+    [preview, onSeek]
+  );
+  const renameSpeaker = useCallback(
+    (key: string, name: string) => {
+      setSpeakerName(key, name);
+      setEditingKey(null);
+    },
+    [setSpeakerName]
+  );
 
   // Ctrl/⌘F-style find: a floating bar over the transcript. A "match" is a LINE
   // (segment) whose text contains the query — Enter/arrows jump line-to-line and
@@ -342,27 +360,35 @@ export function ReplayTranscript({
     setMatchIdx(0);
   }, [trimmedQuery]);
 
+  /** Scroll a row (by segment id) to the middle of the list. */
+  const scrollRowIntoView = (id: string) => {
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-seg-id="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   // Bring the current match into view when the query or the position changes.
   useEffect(() => {
     if (!currentMatchId) return;
-    rowRefs.current[currentMatchId]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollRowIntoView(currentMatchId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentMatchId, matchIdx]);
 
-  // Index of the segment that "owns" the playhead: the last one started.
-  const activeId = useMemo(() => {
-    let id: string | null = null;
-    for (const r of rows) {
-      if (r.startMs <= playheadMs) id = r.id;
-      else break;
-    }
-    return id;
-  }, [rows, playheadMs]);
+  // Index of the row that "owns" the playhead: the last one started (-1 = none
+  // yet). Rows are sorted by start, so every row after it starts after the
+  // playhead — the masked future. Subscribed as this index, not as the raw
+  // playhead, so a tick that stays within the same line re-renders nothing.
+  const activeIdx = useReplayPlayheadSelector((ms) => activeIndexAt(rows, fixedPlayheadMs ?? ms));
+  // In preview the active line only lights while there is playback (playhead > 0).
+  const activeShown = useReplayPlayheadSelector((ms) => !preview || (fixedPlayheadMs ?? ms) > 0);
+  const activeId = activeIdx >= 0 ? rows[activeIdx].id : null;
 
   // Keep the active row visible while playing — unless a search is in progress,
   // so playback doesn't yank the view away from the match being inspected.
   useEffect(() => {
     if (!playing || !activeId || searching) return;
-    rowRefs.current[activeId]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollRowIntoView(activeId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, playing, searching]);
 
   // On an explicit seek (scrubber / timeline / action item), scroll to the
@@ -371,7 +397,7 @@ export function ReplayTranscript({
   // so it's never hijacked.
   useEffect(() => {
     if (!activeId) return;
-    rowRefs.current[activeId]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollRowIntoView(activeId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seekNonce]);
 
@@ -568,84 +594,33 @@ export function ReplayTranscript({
             </div>
           )}
           {rows.map((seg, i) => {
-            const masked = !preview && seg.startMs > playheadMs;
-            const trimmed = isTrimmed(seg, trim);
-            // Highlight the playing line even in preview (the wizard trim step plays
-            // audio) — but not when there's no playback (review step: playheadMs=0).
-            const active = seg.id === activeId && (!preview || playheadMs > 0);
-            const isCurrentMatch = searching && seg.id === currentMatchId;
-            const showBadge = i === 0 || label(seg) !== label(rows[i - 1]);
             const key = speakerKey(seg);
+            const segLabel = label(seg);
+            const editing = editingKey === key;
             return (
-              <div
+              <TranscriptRow
                 key={seg.id}
-                ref={(el) => {
-                  rowRefs.current[seg.id] = el;
-                }}
-                className={cn(
-                  "group flex w-full cursor-pointer select-text gap-2.5 rounded-md px-2 py-1.5 text-left text-sm leading-6 transition-colors",
-                  "hover:bg-muted/60",
-                  active && "bg-primary/10",
-                  isCurrentMatch && "ring-1 ring-warning-border",
-                  pulsing && i === 0 && "ob-soft-pulse bg-primary/10 ring-1 ring-primary/30",
-                  masked && "opacity-35",
-                  trimmed && "opacity-50"
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => seekToLine(seg.startMs)}
-                  className="mt-0.5 w-9 shrink-0 select-none text-right text-[11px] tabular-nums text-muted-foreground"
-                >
-                  {formatClock(seg.startMs)}
-                </button>
-                <div className="flex min-w-0 flex-1 flex-col items-start">
-                  {showBadge &&
-                    (editingKey === key ? (
-                      <SpeakerNameInput
-                        defaultValue={speakerNames[key] ?? ""}
-                        placeholder={localizedDefaultSpeakerLabel(seg, t, labelCtx)}
-                        onCommit={(name) => {
-                          setSpeakerName(key, name);
-                          setEditingKey(null);
-                        }}
-                        onCancel={() => setEditingKey(null)}
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        title={label(seg)}
-                        onClick={(e) => {
-                          // Don't let the rename click also seek the row.
-                          e.stopPropagation();
-                          setEditingKey(key);
-                        }}
-                        className="cursor-text text-left text-xs font-semibold text-muted-foreground hover:text-foreground"
-                      >
-                        {label(seg)}
-                      </button>
-                    ))}
-                  {/* A paragraph, not a button: WebKit will not drag-select text inside a
-                      <button>, so wrapping the line in one meant the transcript could be
-                      read but never highlighted and copied with ⌘C. Seeking by keyboard
-                      goes through the timestamp button beside it; this is strictly the
-                      pointer gesture — a primary-button release that did not end up
-                      selecting text — so highlighting a line doesn't also jump the audio. */}
-                  <p
-                    onPointerUp={(e) => {
-                      if (e.button !== 0 || isTextSelected(globalThis.getSelection())) return;
-                      seekToLine(seg.startMs);
-                    }}
-                    className={cn(
-                      "w-full min-w-0 select-text text-left",
-                      active ? "text-foreground" : "text-foreground/90",
-                      trimmed && "line-through"
-                    )}
-                  >
-                    {searching ? highlightMatches(seg.text, trimmedQuery, isCurrentMatch) : seg.text}
-                  </p>
-                </div>
-              </div>
+                seg={seg}
+                speakerKey={key}
+                label={segLabel}
+                showBadge={i === 0 || segLabel !== label(rows[i - 1])}
+                // Highlight the playing line even in preview (the wizard trim step
+                // plays audio) — but not when there's no playback (review step).
+                active={i === activeIdx && activeShown}
+                masked={!preview && i > activeIdx}
+                trimmed={isTrimmed(seg, trim)}
+                isCurrentMatch={searching && seg.id === currentMatchId}
+                pulse={pulsing && i === 0}
+                query={searching ? trimmedQuery : ""}
+                editing={editing}
+                // Only the row being renamed needs these; "" elsewhere keeps the
+                // other rows' props unchanged.
+                editDefaultValue={editing ? (speakerNames[key] ?? "") : ""}
+                editPlaceholder={editing ? localizedDefaultSpeakerLabel(seg, t, labelCtx) : ""}
+                onSeekLine={seekToLine}
+                onEditSpeaker={setEditingKey}
+                onRenameSpeaker={renameSpeaker}
+              />
             );
           })}
         </div>
@@ -654,6 +629,134 @@ export function ReplayTranscript({
     </div>
   );
 }
+
+/** Index of the last row (sorted by start) that has started at `ms`; -1 when none has. */
+function activeIndexAt(rows: readonly TranscriptSegment[], ms: number): number {
+  let idx = -1;
+  for (let i = 0; i < rows.length; i++) {
+    if (rows[i].startMs <= ms) idx = i;
+    else break;
+  }
+  return idx;
+}
+
+interface TranscriptRowProps {
+  seg: TranscriptSegment;
+  /** speakerKey(seg): what the badge renames. */
+  speakerKey: string;
+  /** The speaker's display label. */
+  label: string;
+  /** This row begins a speaker run, so it carries the (rename) badge. */
+  showBadge: boolean;
+  /** Owns the playhead. */
+  active: boolean;
+  /** Starts after the playhead (dimmed). */
+  masked: boolean;
+  /** Outside the keep-window (dimmed + struck). */
+  trimmed: boolean;
+  isCurrentMatch: boolean;
+  /** The guide bar's one-time first-line pulse. */
+  pulse: boolean;
+  /** The find query to mark in the text; "" when not searching. */
+  query: string;
+  /** The badge's inline rename input is open on this row. */
+  editing: boolean;
+  editDefaultValue: string;
+  editPlaceholder: string;
+  onSeekLine: (ms: number) => void;
+  onEditSpeaker: (key: string | null) => void;
+  onRenameSpeaker: (key: string, name: string) => void;
+}
+
+/**
+ * One transcript line. Memoized: every prop is a primitive or a stable
+ * reference (the segment object, the parent's memoized handlers), so a
+ * playhead move re-renders only the rows whose active / masked state flips.
+ */
+const TranscriptRow = memo(function TranscriptRow({
+  seg,
+  speakerKey: key,
+  label,
+  showBadge,
+  active,
+  masked,
+  trimmed,
+  isCurrentMatch,
+  pulse,
+  query,
+  editing,
+  editDefaultValue,
+  editPlaceholder,
+  onSeekLine,
+  onEditSpeaker,
+  onRenameSpeaker,
+}: Readonly<TranscriptRowProps>) {
+  return (
+    <div
+      data-seg-id={seg.id}
+      className={cn(
+        "group flex w-full cursor-pointer select-text gap-2.5 rounded-md px-2 py-1.5 text-left text-sm leading-6 transition-colors",
+        "hover:bg-muted/60",
+        active && "bg-primary/10",
+        isCurrentMatch && "ring-1 ring-warning-border",
+        pulse && "ob-soft-pulse bg-primary/10 ring-1 ring-primary/30",
+        masked && "opacity-35",
+        trimmed && "opacity-50"
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => onSeekLine(seg.startMs)}
+        className="mt-0.5 w-9 shrink-0 select-none text-right text-[11px] tabular-nums text-muted-foreground"
+      >
+        {formatClock(seg.startMs)}
+      </button>
+      <div className="flex min-w-0 flex-1 flex-col items-start">
+        {showBadge &&
+          (editing ? (
+            <SpeakerNameInput
+              defaultValue={editDefaultValue}
+              placeholder={editPlaceholder}
+              onCommit={(name) => onRenameSpeaker(key, name)}
+              onCancel={() => onEditSpeaker(null)}
+            />
+          ) : (
+            <button
+              type="button"
+              title={label}
+              onClick={(e) => {
+                // Don't let the rename click also seek the row.
+                e.stopPropagation();
+                onEditSpeaker(key);
+              }}
+              className="cursor-text text-left text-xs font-semibold text-muted-foreground hover:text-foreground"
+            >
+              {label}
+            </button>
+          ))}
+        {/* A paragraph, not a button: WebKit will not drag-select text inside a
+            <button>, so wrapping the line in one meant the transcript could be
+            read but never highlighted and copied with ⌘C. Seeking by keyboard
+            goes through the timestamp button beside it; this is strictly the
+            pointer gesture — a primary-button release that did not end up
+            selecting text — so highlighting a line doesn't also jump the audio. */}
+        <p
+          onPointerUp={(e) => {
+            if (e.button !== 0 || isTextSelected(globalThis.getSelection())) return;
+            onSeekLine(seg.startMs);
+          }}
+          className={cn(
+            "w-full min-w-0 select-text text-left",
+            active ? "text-foreground" : "text-foreground/90",
+            trimmed && "line-through"
+          )}
+        >
+          {query ? highlightMatches(seg.text, query, isCurrentMatch) : seg.text}
+        </p>
+      </div>
+    </div>
+  );
+});
 
 /** Where the floating "Replace…" sits (relative to the transcript's root) and
  *  the text it would prefill. */
