@@ -22,6 +22,10 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -79,6 +83,35 @@ data class EnqueueRequest(
     /** The meeting's agenda as ticked, when it was started from a draft. Saved into the recording's `agenda`. */
     val agenda: List<AgendaItem> = emptyList(),
 )
+
+/**
+ * What the upload queue is doing, as [MeetingUploader.activity] reports it.
+ *
+ * @param running a pass holds the queue right now.
+ * @param passes how many passes have ended since the process started — a
+ *   change is the signal to re-read the queue.
+ * @param last how the last pass ended; null before the first, and after a pass
+ *   that threw or was cancelled (which still counts in [passes]).
+ */
+data class UploadActivity(
+    val running: Boolean = false,
+    val passes: Long = 0,
+    val last: DrainResult? = null,
+) {
+    /** This activity once a pass has ended with [result] (null: it threw). */
+    fun ended(result: DrainResult?): UploadActivity =
+        UploadActivity(running = false, passes = passes + 1, last = result)
+
+    /** The last pass stopped on a 402: what is queued waits for the quota to reset. */
+    val waitingForQuota: Boolean get() = last?.quotaExhausted == true
+
+    /**
+     * The last pass changed what the cloud library shows — something reached
+     * it — or found the session gone, which the library's own load reports.
+     * Anything else changed at most the queue, which is cheaper to re-read.
+     */
+    val changedLibrary: Boolean get() = last?.let { it.uploaded > 0 || it.signedOut } == true
+}
 
 /** What one [MeetingUploader.drain] pass achieved. */
 data class DrainResult(
@@ -213,6 +246,17 @@ class MeetingUploader(
     private val audioPlan: AudioUploadPlan = AudioUploadPlan(),
 ) {
     private val drainMutex = Mutex()
+
+    private val _activity = MutableStateFlow(UploadActivity())
+
+    /**
+     * Whether a pass is running, and how the last one ended — for every pass,
+     * whoever started it (the meeting that just ended, the system job,
+     * AutoSync, "Upload now"). The library observes it: an upload a finished
+     * meeting left running in the background reports how it ended here, not
+     * to the meeting screen, which has moved on to the next meeting.
+     */
+    val activity: StateFlow<UploadActivity> = _activity.asStateFlow()
 
     /** How many recordings are waiting to reach the cloud. */
     suspend fun pendingCount(): Int = withContext(Dispatchers.IO) { queue.count() }
@@ -349,6 +393,20 @@ class MeetingUploader(
     fun pendingAudio(id: String): File? = queue.audioFile(id).takeIf { it.isFile && it.length() > 0L }
 
     private suspend fun drain(retryNow: Set<String>): DrainResult = drainMutex.withLock {
+        _activity.update { it.copy(running = true) }
+        var result: DrainResult? = null
+        try {
+            pass(retryNow).also { result = it }
+        } finally {
+            // Also when the pass threw or was cancelled: a pass that is over
+            // must not leave the library's spinner turning.
+            val finished = result
+            _activity.update { it.ended(finished) }
+        }
+    }
+
+    /** One pass over the queue; the body of [drain], under [drainMutex]. */
+    private suspend fun pass(retryNow: Set<String>): DrainResult {
         val pending = withContext(Dispatchers.IO) { queue.list() }
         val tally = DrainTally()
         val asked = pending.filter { it.id in retryNow }
@@ -365,7 +423,7 @@ class MeetingUploader(
         }
 
         val left = withContext(Dispatchers.IO) { queue.list() }
-        DrainResult(
+        return DrainResult(
             uploaded = tally.uploaded,
             remaining = left.size,
             discarded = tally.discarded,

@@ -143,7 +143,16 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val loading: Boolean = true,
         val recordings: List<RecordingSummary> = emptyList(),
         val pending: List<PendingUpload> = emptyList(),
+        /** "Upload now" or a retry asked for on this screen is running. */
         val uploading: Boolean = false,
+        /**
+         * An upload pass is running that this screen did not start — the one
+         * a finished meeting left in the background, the system job, a
+         * network coming back. See [watchUploads].
+         */
+        val syncing: Boolean = false,
+        /** The last upload pass stopped on a 402: the queue waits for the quota to reset. */
+        val waitingForQuota: Boolean = false,
         val error: HomeError? = null,
         /**
          * Recording ids with a `DELETE` in flight. A set rather than a single
@@ -182,6 +191,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         val drafts: List<CloudMeetingDraft> = emptyList(),
     ) {
         val isPersonal: Boolean get() = scopeOrgId == null
+
+        /** Some upload pass is running, this screen's or not: no second "Upload now". */
+        val uploadBusy: Boolean get() = uploading || syncing
 
         /** The organization whose library is showing, when one is. */
         val scopeOrg: CloudOrg? get() = orgs.firstOrNull { it.id == scopeOrgId }
@@ -253,6 +265,41 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     /** The import that just landed, if the library has not moved on since. */
     val importNotice: StateFlow<ImportNotice?> = container.importNotice
+
+    init {
+        watchUploads()
+    }
+
+    /**
+     * Follow every upload pass, whoever started it — above all the one a
+     * finished meeting leaves running in the background, which reports here
+     * rather than to the meeting screen (that screen has moved on to the next
+     * meeting). The header's spinner turns while a pass runs; when one ends
+     * the queue is re-read, and the cloud library too when something reached
+     * it or the session turned out to be gone. A 402 says so above the queue,
+     * where the finished meeting used to say it.
+     */
+    private fun watchUploads() {
+        viewModelScope.launch {
+            var seen = container.uploader.activity.value.passes
+            container.uploader.activity.collect { activity ->
+                _state.update {
+                    it.copy(syncing = activity.running, waitingForQuota = activity.waitingForQuota)
+                }
+                if (activity.passes == seen) return@collect
+                seen = activity.passes
+                if (DemoMode.isActive) return@collect
+                if (activity.changedLibrary) refresh() else reloadPending()
+            }
+        }
+    }
+
+    /** The queue alone, from disk — after a pass that reached nothing in the cloud. */
+    private suspend fun reloadPending() {
+        val pending = withContext(Dispatchers.IO) { container.uploadQueue.list() }
+        _state.update { it.copy(pending = pending) }
+        considerSyncPrompts(pending)
+    }
 
     /**
      * "Download" in a row's menu. Personal recordings only — the endpoint is

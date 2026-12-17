@@ -1873,7 +1873,8 @@ private fun LazyListScope.libraryHeader(
         item {
             PendingHeader(
                 count = state.pending.size,
-                uploading = state.uploading,
+                uploading = state.uploadBusy,
+                waitingForQuota = state.waitingForQuota,
                 onUpload = onUpload,
             )
         }
@@ -1881,7 +1882,7 @@ private fun LazyListScope.libraryHeader(
             Column {
                 PendingRow(
                     pending = pending,
-                    uploading = state.uploading,
+                    uploading = state.uploadBusy,
                     actions = syncPrompt,
                 )
                 // Under the row it is about: this is where sync status is
@@ -1974,28 +1975,44 @@ private fun ErrorBanner(error: HomeError) {
     )
 }
 
+/**
+ * "Waiting to upload", its count, and either the spinner of a pass under way
+ * (whoever started it) or "Upload now". With [waitingForQuota] — the last pass
+ * stopped on a 402 — a line says the queue waits for the quota to reset: the
+ * finished meeting no longer waits for its upload, so this is where that is
+ * read.
+ */
 @Composable
-private fun PendingHeader(count: Int, uploading: Boolean, onUpload: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.home_pending_header),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.width(8.dp))
-        Badge { Text(stringResource(R.string.home_pending_badge, count)) }
-        Spacer(Modifier.weight(1f))
-        if (uploading) {
-            CircularProgressIndicator(Modifier.height(18.dp))
-        } else {
-            TextButton(onClick = onUpload) {
-                Text(stringResource(R.string.home_pending_retry))
+private fun PendingHeader(count: Int, uploading: Boolean, waitingForQuota: Boolean, onUpload: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.home_pending_header),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.width(8.dp))
+            Badge { Text(stringResource(R.string.home_pending_badge, count)) }
+            Spacer(Modifier.weight(1f))
+            if (uploading) {
+                CircularProgressIndicator(Modifier.height(18.dp))
+            } else {
+                TextButton(onClick = onUpload) {
+                    Text(stringResource(R.string.home_pending_retry))
+                }
             }
+        }
+        if (waitingForQuota) {
+            Text(
+                text = stringResource(R.string.home_pending_quota),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

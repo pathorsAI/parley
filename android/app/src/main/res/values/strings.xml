@@ -42,6 +42,7 @@
     <string name="home_pending_header">Waiting to upload</string>
     <string name="home_pending_badge">%1$d</string>
     <string name="home_pending_retry">Upload now</string>
+    <string name="home_pending_quota">You\'re out of quota. These recordings are safe on this phone and upload once the quota resets.</string>
     <string name="home_pending_not_uploaded">Not uploaded (HTTP %1$d) · Tap for options</string>
     <string name="home_pending_retry_one_a11y">Options for this recording</string>
     <string name="home_pending_action_retry">Retry upload</string>
@@ -117,6 +118,7 @@
     <string name="meeting_issue_signed_out">Live transcription stopped — the recording is still running</string>
     <string name="meeting_shared_to">Synced, and shared to “%1$s”</string>
     <string name="meeting_queued_quota">You\'re out of quota. The recording is safe on this phone and will sync once the quota resets.</string>
+    <string name="meeting_uploading_background">Saved on this phone and still uploading in the background. You can start the next meeting; this one appears in the Library once it\'s in the cloud.</string>
     <string name="meeting_sync_failed">Sync failed for now. The recording is safe on this phone and will retry automatically.</string>
     <string name="meeting_upload_refused">Not uploaded — Parley Cloud didn\'t accept it. The recording is kept on this phone and retries later; tap it under “Waiting to upload” to retry now.</string>
     <string name="meeting_idle_hint">Hit record and put the phone on the table to catch the whole room.</string>

@@ -230,8 +230,17 @@ microphone lost.
 buys the app the right to hold the mic in the background — without it Android
 feeds a backgrounded app silence. It owns nothing: the session is published on
 `MeetingService.activeSession` (process-scoped) so a screen can rebind to a
-recording that started before it existed, and so the state flow keeps reporting
-`Uploading → Finished` after `stopSelf()`.
+recording that started before it existed.
+
+The session settles as soon as the recording is safe in the upload queue: it
+waits a few seconds for the upload to land (so a short meeting still opens its
+result page) and otherwise finishes as "saved, uploading in the background".
+That upload runs on the application scope, not the session's (disposed when the
+next meeting starts) and not under this service (stopped once the session
+settles); the session schedules `BackfillJob`, whose running job keeps the
+process from being frozen and which finishes the upload if the process dies.
+How it ends is reported through `MeetingUploader.activity` to the Library's
+"Waiting to upload" section, never to the meeting screen.
 
 Lifecycle: `MeetingService.start(context)` (only once RECORD_AUDIO is granted) →
 `requestStop(context)` from the stop button or the notification action →
