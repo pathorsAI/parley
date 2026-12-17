@@ -542,6 +542,8 @@ jobs:
           # which is cached too.
           if [[ -n "${CARGO_BUILD_BUILD_DIR:-}" ]]; then
             build_dir="$(cygpath -u "${CARGO_BUILD_BUILD_DIR}")"
+            # Nothing to clean when the job stopped before the first compile.
+            [[ -d "${build_dir}" ]] || exit 0
             find "${build_dir}" -maxdepth 5 -type d \( -path '*/.fingerprint/parley-*' -o -path '*/build/parley-*' \) -prune -exec rm -rf {} +
           fi
 
