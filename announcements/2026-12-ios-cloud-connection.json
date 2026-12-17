@@ -1,0 +1,24 @@
+{
+  "id": "2026-12-ios-cloud-connection",
+  "ships": {
+    "ios": "1.47"
+  },
+  "kind": "improved",
+  "audience": "all",
+  "copy": {
+    "zh-Hant": {
+      "badge": "改善",
+      "title": "與 Parley 雲端的連線更可靠",
+      "body": "這一版沒有新功能，更新了 app 與 Parley 雲端之間的連線方式，為之後的版本做準備。",
+      "also": "之後若某個版本無法繼續使用，app 會直接提示你更新。",
+      "button": "好"
+    },
+    "en": {
+      "badge": "Improved",
+      "title": "A more reliable connection to Parley Cloud",
+      "body": "No new features in this version. It updates how the app connects to Parley Cloud, in preparation for later versions.",
+      "also": "If a version can no longer be used, the app will now tell you to update.",
+      "button": "Got it"
+    }
+  }
+}

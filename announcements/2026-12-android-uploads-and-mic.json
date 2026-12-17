@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-android-uploads-and-mic",
+  "ships": { "android": "1.31" },
+  "kind": "improved",
+  "audience": "all",
+  "copy": {
+    "zh-Hant": {
+      "badge": "改善",
+      "title": "上一場還在上傳，也能開始下一場",
+      "body": "會議結束後不用等上傳完成，可以直接開始下一場，上一場會在背景繼續上傳。錄音途中麥克風被電話或其他 app 佔用時，Parley 會持續嘗試接回來，不需要重新開始。",
+      "also": "錄音中的逐字稿現在會邊錄邊存到手機，app 意外關閉也不會遺失。",
+      "button": "好"
+    },
+    "en": {
+      "badge": "Improved",
+      "title": "Start the next meeting while the last one uploads",
+      "body": "You no longer wait for an upload to finish after a meeting: start the next one and the last keeps uploading in the background. If a phone call or another app takes the microphone mid-recording, Parley keeps trying to get it back, so you don't have to start over.",
+      "also": "The live transcript is now saved to your phone as you record, so it survives the app closing unexpectedly.",
+      "button": "Got it"
+    }
+  }
+}
