@@ -154,44 +154,132 @@ object ParkedRetrySchedule {
 class PendingUploadQueue(private val directory: File) {
 
     /** The Ogg/Opus blob for [id] (may not exist yet). */
-    fun audioFile(id: String): File = File(directory, "$id.ogg")
+    fun audioFile(id: String): File = File(directory, "$id$AUDIO_SUFFIX")
 
     /** The manifest for [id] (may not exist yet). */
-    fun manifestFile(id: String): File = File(directory, "$id.json")
+    fun manifestFile(id: String): File = File(directory, "$id$MANIFEST_SUFFIX")
 
     /**
-     * Take ownership of a finished recording: move [audioSource] into the queue
-     * and write its manifest.
+     * The manifest [enqueue] writes before it moves the audio, under a name
+     * [list] does not read. See [enqueue].
+     */
+    private fun stagedManifestFile(id: String): File = File(directory, "$id$STAGED_SUFFIX")
+
+    /**
+     * Take ownership of a finished recording: write its manifest and move
+     * [audioSource] into the queue.
      *
-     * The audio is moved first and the manifest written second (atomically, via a
-     * temp file + rename), so a crash mid-enqueue leaves at worst an orphan blob —
-     * never a manifest that promises audio which is not there.
+     * ## Ordering
+     *
+     * 1. The manifest is written first, atomically, as `{id}.json.staged` —
+     *    a name [list] and [count] never read, so no drain can see it.
+     * 2. The audio is moved in as `{id}.ogg`.
+     * 3. The staged manifest is renamed to `{id}.json`: the commit.
+     *
+     * Every crash point leaves something that is found again:
+     *
+     * - before 2, the audio is still where it was (for a live meeting, the
+     *   recordings directory [com.pathors.parley.meeting.RecordingFiles]
+     *   sweeps at launch), and [recoverInterrupted] drops the stale staged
+     *   manifest;
+     * - between 2 and 3, the audio is here with its staged manifest beside
+     *   it, and [recoverInterrupted] finishes the commit — segments, title,
+     *   destination and all.
+     *
+     * The manifest is staged rather than written as `{id}.json` up front
+     * because a drain can run at any moment (it does not share a lock with
+     * this), and a drain that met a manifest whose audio had not arrived yet
+     * would discard it as "audio gone" — leaving the audio to land with no
+     * manifest at all. With staging, a visible manifest always has its audio.
+     *
+     * The old order (audio first, manifest second) orphaned the audio in this
+     * directory when the process died between the two, where nothing listed
+     * or adopted it.
      */
     fun enqueue(pending: PendingUpload, audioSource: File) {
         directory.mkdirs()
+        val staged = stagedManifestFile(pending.id)
+        writeAtomically(staged, CloudJson.encodeToString(PendingUpload.serializer(), pending))
         val destination = audioFile(pending.id)
         if (audioSource.absolutePath != destination.absolutePath) {
-            if (destination.exists()) destination.deleteQuietly()
             if (!audioSource.renameTo(destination)) {
                 // Different filesystem (cacheDir → filesDir on some devices): copy.
                 audioSource.copyTo(destination, overwrite = true)
                 audioSource.deleteQuietly()
             }
         }
-        writeManifest(pending)
+        replace(staged, manifestFile(pending.id))
     }
 
     /** Re-write a manifest in place (e.g. after re-titling a queued recording). */
     fun writeManifest(pending: PendingUpload) {
         directory.mkdirs()
-        val target = manifestFile(pending.id)
-        val temp = File(directory, "${pending.id}.json.tmp")
-        temp.writeText(CloudJson.encodeToString(PendingUpload.serializer(), pending))
-        if (target.exists()) target.deleteQuietly()
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.deleteQuietly()
+        writeAtomically(
+            manifestFile(pending.id),
+            CloudJson.encodeToString(PendingUpload.serializer(), pending),
+        )
+    }
+
+    /** [text] into [target] through a temp file, so a crash leaves the old file or the new one. */
+    private fun writeAtomically(target: File, text: String) {
+        val temp = File(directory, target.name + TEMP_SUFFIX)
+        temp.writeText(text)
+        replace(temp, target)
+    }
+
+    /**
+     * Move [from] over [to]. `rename(2)` replaces an existing target
+     * atomically on Android's filesystems, so there is no moment with neither
+     * file — which deleting the target first, as this used to, created.
+     */
+    private fun replace(from: File, to: File) {
+        if (!from.renameTo(to)) {
+            from.copyTo(to, overwrite = true)
+            from.deleteQuietly()
         }
+    }
+
+    /**
+     * Repair what an [enqueue] the process died in left behind, and return the
+     * audio nothing can claim. Only safe at launch, before anything can be
+     * enqueueing — the same constraint, and the same call site, as
+     * `RecordingFiles.adoptOrphans`.
+     *
+     * - `{id}.ogg` with no manifest but an intact staged one: the commit is
+     *   finished, and the recording is an ordinary pending upload again.
+     * - `{id}.ogg` with neither: returned, for the caller to route through
+     *   the orphan adoption a recording with no manifest gets anywhere else.
+     * - a staged manifest whose audio never arrived, and leftover temp
+     *   files: deleted (the audio is wherever the enqueue found it).
+     *
+     * Never throws for one bad file.
+     */
+    fun recoverInterrupted(): List<File> {
+        val files = directory.listFiles()?.filter { it.isFile } ?: return emptyList()
+        val orphans = mutableListOf<File>()
+        for (audio in files.filter { it.name.endsWith(AUDIO_SUFFIX) }) {
+            val id = audio.name.removeSuffix(AUDIO_SUFFIX)
+            if (manifestFile(id).isFile) continue
+            val staged = stagedManifestFile(id)
+            val pending = staged.takeIf { it.isFile }?.let { file ->
+                runCatching {
+                    CloudJson.decodeFromString(PendingUpload.serializer(), file.readText())
+                }.getOrNull()
+            }
+            val committed = pending != null && pending.id == id &&
+                runCatching { replace(staged, manifestFile(id)) }.isSuccess
+            if (!committed) {
+                staged.deleteQuietly()
+                orphans += audio
+            }
+        }
+        for (file in files) {
+            val name = file.name
+            val stale = name.endsWith(TEMP_SUFFIX) ||
+                (name.endsWith(STAGED_SUFFIX) && !audioFile(name.removeSuffix(STAGED_SUFFIX)).exists())
+            if (stale && file.exists()) file.deleteQuietly()
+        }
+        return orphans
     }
 
     /**
@@ -200,7 +288,7 @@ class PendingUploadQueue(private val directory: File) {
      * from a future version) are skipped rather than throwing.
      */
     fun list(): List<PendingUpload> =
-        (directory.listFiles { file -> file.isFile && file.name.endsWith(".json") } ?: emptyArray())
+        (directory.listFiles { file -> file.isFile && file.name.endsWith(MANIFEST_SUFFIX) } ?: emptyArray())
             .mapNotNull { file ->
                 runCatching {
                     CloudJson.decodeFromString(PendingUpload.serializer(), file.readText())
@@ -210,7 +298,7 @@ class PendingUploadQueue(private val directory: File) {
 
     /** How many recordings are still waiting. */
     fun count(): Int =
-        directory.listFiles { file -> file.isFile && file.name.endsWith(".json") }?.size ?: 0
+        directory.listFiles { file -> file.isFile && file.name.endsWith(MANIFEST_SUFFIX) }?.size ?: 0
 
     /**
      * Drop a recording from the queue — called only after a fully successful
@@ -242,6 +330,11 @@ class PendingUploadQueue(private val directory: File) {
     companion object {
         /** Same directory name as iOS: `<app files>/PendingUploads`. */
         const val DIRECTORY_NAME = "PendingUploads"
+
+        private const val AUDIO_SUFFIX = ".ogg"
+        private const val MANIFEST_SUFFIX = ".json"
+        private const val STAGED_SUFFIX = ".json.staged"
+        private const val TEMP_SUFFIX = ".tmp"
 
         fun default(context: Context): PendingUploadQueue =
             PendingUploadQueue(File(context.applicationContext.filesDir, DIRECTORY_NAME))

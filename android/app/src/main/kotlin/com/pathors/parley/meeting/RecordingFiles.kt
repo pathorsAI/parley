@@ -127,6 +127,19 @@ object RecordingFiles {
         for (directory in listOf(directory(context), legacyDirectory(context))) {
             adopted += adoptOrphansIn(directory, uploader, title)
         }
+        // And audio the upload queue itself holds without a manifest — an
+        // enqueue the process died inside before its manifest was committed
+        // (`PendingUploadQueue.enqueue`). Re-enqueued like any other orphan:
+        // under a fresh id, with a fresh manifest.
+        val queued = try {
+            uploader.recoverInterruptedEnqueues()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Log.w(TAG, "could not check the upload queue for orphaned audio", t)
+            emptyList()
+        }
+        adopted += adoptEach(queued, uploader, title)
         if (adopted > 0) Log.i(TAG, "adopted $adopted orphaned recording(s)")
         adopted
     }
@@ -153,6 +166,17 @@ object RecordingFiles {
         val files = directory.listFiles { file ->
             file.isFile && file.name.endsWith(OGG_SUFFIX)
         } ?: return 0
+        val adopted = adoptEach(files.toList(), uploader, title)
+        deleteStaleSidecars(directory)
+        return adopted
+    }
+
+    /** [adopt] each of [files], oldest first; one bad file costs only itself. */
+    private suspend fun adoptEach(
+        files: List<File>,
+        uploader: MeetingUploader,
+        title: (startedAtMs: Long) -> String,
+    ): Int {
         var adopted = 0
         for (file in files.sortedBy { it.lastModified() }) {
             try {
@@ -165,7 +189,6 @@ object RecordingFiles {
                 Log.w(TAG, "could not adopt ${file.name}", t)
             }
         }
-        deleteStaleSidecars(directory)
         return adopted
     }
 
