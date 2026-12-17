@@ -43,12 +43,31 @@ sealed interface SttRelayEvent {
      * describe the stream (`upstream_unavailable`, `idle_timeout`, …), not the
      * caller's sign-in, so they must never read as "your session is dead".
      */
-    data class Error(val message: String, val httpStatus: Int? = null) : SttRelayEvent {
+    data class Error(
+        val message: String,
+        val httpStatus: Int? = null,
+        /** The handshake was a `403 app_signature_skew` (see [AppSignature]). */
+        val signatureSkew: Boolean = false,
+    ) : SttRelayEvent {
         /** The relay refused this session's token: the caller has to sign in again. */
         val isUnauthorized: Boolean get() = httpStatus == HTTP_UNAUTHORIZED
 
+        /**
+         * The handshake was refused in a way redialling cannot fix: `426
+         * app_update_required` (this build sends no `X-Parley-Signature`) or
+         * a `403` that is not a clock-skew refusal (a wrong or revoked key,
+         * or any other forbidden). A caller that redials must stop on this,
+         * or an unsigned build redials forever once the cloud enforces
+         * signatures. A skew 403 is not fatal: the corrected clock offset is
+         * already stored, so the next ordinary redial signs correctly.
+         */
+        val isFatalHandshake: Boolean
+            get() = httpStatus == HTTP_UPGRADE_REQUIRED || (httpStatus == HTTP_FORBIDDEN && !signatureSkew)
+
         private companion object {
             const val HTTP_UNAUTHORIZED = 401
+            const val HTTP_FORBIDDEN = 403
+            const val HTTP_UPGRADE_REQUIRED = 426
         }
     }
 
@@ -172,6 +191,9 @@ class SttRelayClient(private val options: Options) : PcmSink {
             // the STT session row with the build that opened it. Here rather
             // than in [open] so no future second socket path can miss it.
             .addInterceptor(ParleyClientHeader.interceptor)
+            // `X-Parley-Signature` on the same upgrade request, for the same
+            // reason. A no-op in builds without the signing key.
+            .addInterceptor(AppSignature.interceptor)
             .build()
 
     private val eventChannel = Channel<SttRelayEvent>(Channel.UNLIMITED)
@@ -465,11 +487,14 @@ class SttRelayClient(private val options: Options) : PcmSink {
             return SttRelayEvent.Closed("close code=0 ${t.message ?: t.javaClass.simpleName}")
         }
         val message = "relay handshake failed: HTTP ${response.code} ${response.message}"
-        return if (response.code == HTTP_PAYMENT_REQUIRED) {
-            SttRelayEvent.QuotaExceeded(message)
-        } else {
-            SttRelayEvent.Error(message, httpStatus = response.code)
-        }
+        if (response.code == HTTP_PAYMENT_REQUIRED) return SttRelayEvent.QuotaExceeded(message)
+        // OkHttp hands the refused upgrade's response over still open, so its
+        // body can be peeked. The signer has normally recorded the offset
+        // already (it sees this response first); recording it again here is
+        // harmless and covers a handshake that did not go through it.
+        val serverTime = runCatching { AppSignature.skewServerTime(response) }.getOrNull()
+        serverTime?.let { AppSignature.recordServerTime(it, System.currentTimeMillis()) }
+        return SttRelayEvent.Error(message, httpStatus = response.code, signatureSkew = serverTime != null)
     }
 
     private inner class RelayListener : WebSocketListener() {

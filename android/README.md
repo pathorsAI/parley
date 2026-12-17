@@ -60,3 +60,19 @@ extra.
 
 See [RELEASING.md](RELEASING.md) for signing, Play Console setup, and the
 store-listing checklist.
+
+### App request signature
+
+Release builds from the official workflow sign every request to the Parley
+cloud (`X-Parley-Signature`, protocol v1 — `parleykit` `AppSignature`) with a
+build-time key passed as `PARLEY_APP_SIGNING_KEY` / `PARLEY_APP_SIGNING_KID`
+(GitHub secret `PARLEY_APP_SIGNING_KEY_ANDROID`, variable
+`PARLEY_APP_SIGNING_KID_ANDROID`). The key is never in the repository; it is
+compiled in masked and the workflow checks the bundle for the raw value.
+
+A build without the key — yours, a debug build, any pull-request CI job — sends
+no signature and otherwise works exactly the same. Hosted Parley may refuse
+unsigned requests (`426 app_update_required`), so a self-built app is not
+guaranteed to work against `api.parley.tw`. The key raises the cost of
+scripting the hosted API; anyone who disassembles a release APK can extract it,
+so it is not attestation.
