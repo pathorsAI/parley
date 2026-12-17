@@ -375,7 +375,7 @@ export function initMeetingWindowClient(): () => void {
         have: transcript.seq,
         head: segmentsHead?.seq,
       });
-      void emitEvent(RESYNC, {}).catch(() => {});
+      emitEvent(RESYNC, {}).catch(() => {});
     }
     applying = true;
     useStore.setState(next);

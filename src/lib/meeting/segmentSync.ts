@@ -69,32 +69,39 @@ export function encodeSegments(
   const prev = state.sent;
   if (prev === current) return { state, message: null };
 
-  const prevById = new Map<string, TranscriptSegment>();
-  for (const s of prev) prevById.set(s.id, s);
-  const currentIds = new Set<string>();
-  const upserts: TranscriptSegment[] = [];
-  for (const s of current) {
-    currentIds.add(s.id);
-    if (prevById.get(s.id) !== s) upserts.push(s);
-  }
+  const diff = diffSegments(prev, current);
   // Ids are unique in the live store (upsertSegment keys on them); should that
   // ever break, a delta keyed by id could not describe the list.
-  if (currentIds.size !== current.length) return encodeSegments(state, epoch, current, true);
-  const removed: string[] = [];
-  for (const s of prev) if (!currentIds.has(s.id)) removed.push(s.id);
-
-  // The order the receiver would arrive at without help.
-  const expected: string[] = [];
-  for (const s of prev) if (currentIds.has(s.id)) expected.push(s.id);
-  for (const s of upserts) if (!prevById.has(s.id)) expected.push(s.id);
-  const inOrder = expected.length === current.length && expected.every((id, i) => current[i].id === id);
-
+  if (!diff) return encodeSegments(state, epoch, current, true);
+  const { upserts, removed, inOrder } = diff;
   if (upserts.length === 0 && removed.length === 0 && inOrder) {
     return { state: { ...state, sent: current }, message: null };
   }
   const message: SegmentSync = { kind: "delta", epoch, seq, upserts, removed };
   if (!inOrder) message.order = current.map((s) => s.id);
   return { state: { epoch, seq, sent: current }, message };
+}
+
+/**
+ * What changed from `prev` to `current`: the segments that are new or a
+ * different object, the ids that went away, and whether applying those two in
+ * place (updates where they are, new ones appended) lands on `current`'s
+ * order. Null when `current` has a duplicate id.
+ */
+function diffSegments(
+  prev: readonly TranscriptSegment[],
+  current: readonly TranscriptSegment[],
+): { upserts: TranscriptSegment[]; removed: string[]; inOrder: boolean } | null {
+  const prevById = new Map(prev.map((s) => [s.id, s] as const));
+  const currentIds = new Set(current.map((s) => s.id));
+  if (currentIds.size !== current.length) return null;
+  const upserts = current.filter((s) => prevById.get(s.id) !== s);
+  const kept = prev.filter((s) => currentIds.has(s.id)).map((s) => s.id);
+  const removed = prev.filter((s) => !currentIds.has(s.id)).map((s) => s.id);
+  // The order the receiver would arrive at without help.
+  const expected = kept.concat(upserts.filter((s) => !prevById.has(s.id)).map((s) => s.id));
+  const inOrder = expected.length === current.length && expected.every((id, i) => current[i].id === id);
+  return { upserts, removed, inOrder };
 }
 
 /** Where the sender's sequence stands, sent with every push (even one with no
@@ -144,6 +151,50 @@ function keep(existing: TranscriptSegment | undefined, incoming: TranscriptSegme
   return existing && sameSegment(existing, incoming) ? existing : incoming;
 }
 
+/** The receiver after a message that left it holding `segments`. */
+function settle(state: SegmentReceiver, message: SegmentSync, segments: TranscriptSegment[]): ApplyResult {
+  const changed = segments.length !== state.segments.length || segments.some((s, i) => s !== state.segments[i]);
+  return {
+    ok: true,
+    state: { epoch: message.epoch, seq: message.seq, segments: changed ? segments : state.segments },
+    changed,
+  };
+}
+
+/** `held` with the delta's removals taken out and its upserts put in place or appended. */
+function mergeDelta(
+  held: readonly TranscriptSegment[],
+  upserts: readonly TranscriptSegment[],
+  removedIds: readonly string[],
+): TranscriptSegment[] {
+  const removed = new Set(removedIds);
+  const next = held.filter((s) => !removed.has(s.id));
+  const index = new Map(next.map((s, i) => [s.id, i] as const));
+  for (const s of upserts) {
+    const at = index.get(s.id);
+    if (at === undefined) {
+      index.set(s.id, next.length);
+      next.push(s);
+    } else {
+      next[at] = keep(next[at], s);
+    }
+  }
+  return next;
+}
+
+/** `segments` in the order of `order`, or null when the two do not name the same set. */
+function reorder(segments: readonly TranscriptSegment[], order: readonly string[]): TranscriptSegment[] | null {
+  if (order.length !== segments.length) return null;
+  const byId = new Map(segments.map((s) => [s.id, s] as const));
+  const ordered: TranscriptSegment[] = [];
+  for (const id of order) {
+    const s = byId.get(id);
+    if (!s) return null;
+    ordered.push(s);
+  }
+  return ordered;
+}
+
 /**
  * Apply one message. Unchanged segments keep their object identity, so the
  * transcript only re-renders the lines that changed.
@@ -153,57 +204,15 @@ export function applySegmentSync(state: SegmentReceiver, message: SegmentSync): 
     // A full list from the same sender and meeting older than what we hold
     // arrived late: what we have is newer.
     if (message.epoch === state.epoch && message.seq <= state.seq) return { ok: true, state, changed: false };
-    const byId = new Map<string, TranscriptSegment>();
-    for (const s of state.segments) byId.set(s.id, s);
     // Live ids repeat across meetings ("mix-0", …): never reuse across epochs.
-    const sameEpoch = message.epoch === state.epoch;
-    const segments = message.segments.map((s) => (sameEpoch ? keep(byId.get(s.id), s) : s));
-    const changed =
-      segments.length !== state.segments.length || segments.some((s, i) => s !== state.segments[i]);
-    return {
-      ok: true,
-      state: { epoch: message.epoch, seq: message.seq, segments: changed ? segments : state.segments },
-      changed,
-    };
+    if (message.epoch !== state.epoch) return settle(state, message, message.segments.slice());
+    const byId = new Map(state.segments.map((s) => [s.id, s] as const));
+    return settle(state, message, message.segments.map((s) => keep(byId.get(s.id), s)));
   }
 
   if (message.epoch !== state.epoch || message.seq !== state.seq + 1) return { ok: false, resync: true };
-
-  const removed = new Set(message.removed);
-  const next: TranscriptSegment[] = [];
-  const index = new Map<string, number>();
-  for (const s of state.segments) {
-    if (removed.has(s.id)) continue;
-    index.set(s.id, next.length);
-    next.push(s);
-  }
-  for (const s of message.upserts) {
-    const at = index.get(s.id);
-    if (at === undefined) {
-      index.set(s.id, next.length);
-      next.push(s);
-    } else {
-      next[at] = keep(next[at], s);
-    }
-  }
-
-  let segments = next;
-  if (message.order) {
-    if (message.order.length !== next.length) return { ok: false, resync: true };
-    const byId = new Map(next.map((s) => [s.id, s] as const));
-    const ordered: TranscriptSegment[] = [];
-    for (const id of message.order) {
-      const s = byId.get(id);
-      if (!s) return { ok: false, resync: true };
-      ordered.push(s);
-    }
-    segments = ordered;
-  }
-
-  const changed = segments.length !== state.segments.length || segments.some((s, i) => s !== state.segments[i]);
-  return {
-    ok: true,
-    state: { epoch: message.epoch, seq: message.seq, segments: changed ? segments : state.segments },
-    changed,
-  };
+  const merged = mergeDelta(state.segments, message.upserts, message.removed);
+  const segments = message.order ? reorder(merged, message.order) : merged;
+  if (!segments) return { ok: false, resync: true };
+  return settle(state, message, segments);
 }
