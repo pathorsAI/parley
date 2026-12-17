@@ -139,10 +139,44 @@ pub async fn download_verified(
         let _ = std::fs::remove_file(&part);
         return Err(e);
     }
-    std::fs::rename(&part, dest).map_err(|e| {
+    rename_with_retry(&part, dest).await.map_err(|e| {
         let _ = std::fs::remove_file(&part);
         DownloadError::Failed(format!("finalize model file: {e}"))
     })
+}
+
+/// How many times a refused rename of the verified `.part` file is retried.
+const RENAME_RETRIES: u32 = 5;
+/// Pause before each of those retries.
+const RENAME_RETRY_DELAY: Duration = Duration::from_millis(200);
+
+/// Rename the verified download into place, riding out a file that is briefly
+/// held open. On Windows an antivirus scanner commonly opens a file the moment
+/// it is closed, and a rename in that window fails with access denied or a
+/// sharing violation — which used to delete a fully downloaded, verified model.
+async fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut retries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if retries < RENAME_RETRIES && rename_may_succeed_later(&e) => {
+                retries += 1;
+                log::warn!(
+                    "model download: rename refused ({e}); retry {retries}/{RENAME_RETRIES}"
+                );
+                tokio::time::sleep(RENAME_RETRY_DELAY).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Whether a rename failure looks like another process holding the file.
+fn rename_may_succeed_later(e: &std::io::Error) -> bool {
+    // ERROR_SHARING_VIOLATION (32) / ERROR_LOCK_VIOLATION (33) on Windows; the
+    // same numbers mean something else on Unix, hence the platform check.
+    e.kind() == std::io::ErrorKind::PermissionDenied
+        || (cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)))
 }
 
 /// `download_verified`'s streaming half: write the body into `file` while
@@ -224,6 +258,20 @@ pub fn to_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_held_file_makes_the_rename_worth_retrying() {
+        use std::io::{Error, ErrorKind};
+        assert!(rename_may_succeed_later(&Error::from(
+            ErrorKind::PermissionDenied
+        )));
+        assert!(!rename_may_succeed_later(&Error::from(ErrorKind::NotFound)));
+        // 32 is ERROR_SHARING_VIOLATION on Windows but EPIPE on Unix.
+        assert_eq!(
+            rename_may_succeed_later(&Error::from_raw_os_error(32)),
+            cfg!(windows)
+        );
+    }
 
     fn scratch_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
