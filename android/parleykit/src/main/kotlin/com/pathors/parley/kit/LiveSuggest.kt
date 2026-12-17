@@ -462,12 +462,22 @@ object LiveSuggest {
      * suggestion competes with it.
      */
     fun openingAgenda(todos: List<AgendaEntry>, turns: List<Turn>, elapsedMs: Long, running: Boolean): List<AgendaEntry> {
-        if (!running || elapsedMs >= OPENING_MAX_MS) return emptyList()
+        if (!openingPossible(todos, elapsedMs, running)) return emptyList()
         val items = todos.filter { it.text.trim().isNotEmpty() }
         val open = items.filter { !it.done && !said(it, turns) }
         if (items.size - open.size >= OPENING_ITEMS) return emptyList()
         return open.take(OPENING_SHOWN)
     }
+
+    /**
+     * Whether [openingAgenda] can return anything at all, decided without the
+     * transcript: false (and so an empty opening) when the meeting is not
+     * running, is past [OPENING_MAX_MS], or has no agenda. Lets a caller skip
+     * building the turns for the commonest case — no agenda, or long past the
+     * first five minutes.
+     */
+    fun openingPossible(todos: List<AgendaEntry>, elapsedMs: Long, running: Boolean): Boolean =
+        running && elapsedMs < OPENING_MAX_MS && todos.any { it.text.trim().isNotEmpty() }
 
     /**
      * Did the user say this agenda item? One of their own lines carries enough

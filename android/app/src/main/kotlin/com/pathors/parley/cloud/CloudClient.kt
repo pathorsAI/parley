@@ -262,10 +262,19 @@ class CloudClient(
     /** `GET /recordings/{id}/meta` — the full entry JSON, unknown fields preserved. */
     suspend fun recordingMeta(id: String): RecordingMeta {
         val text = getText(url("recordings", id, "meta"))
+        return parseMeta(text)
+    }
+
+    /**
+     * An entry JSON into a [RecordingMeta], on [Dispatchers.Default]: a long
+     * meeting's meta is megabytes of segments, and the callers are screens on
+     * the main dispatcher.
+     */
+    private suspend fun parseMeta(text: String): RecordingMeta = withContext(Dispatchers.Default) {
         val element = runCatching { CloudJson.parseToJsonElement(text) }.getOrNull()
         val obj = element as? JsonObject
             ?: throw CloudException(0, "bad_meta_json", code = "bad_meta_json")
-        return RecordingMeta(obj)
+        RecordingMeta(obj)
     }
 
     /**
@@ -694,9 +703,7 @@ class CloudClient(
     /** `GET /orgs/{orgId}/recordings/{id}/meta` — an org recording's full entry. */
     suspend fun orgRecordingMeta(orgId: String, id: String): RecordingMeta {
         val text = getText(url("orgs", orgId, "recordings", id, "meta"))
-        val obj = runCatching { CloudJson.parseToJsonElement(text) }.getOrNull() as? JsonObject
-            ?: throw CloudException(0, "bad_meta_json", code = "bad_meta_json")
-        return RecordingMeta(obj)
+        return parseMeta(text)
     }
 
     /** `GET /orgs/{orgId}/folders` — the organization's folders. */

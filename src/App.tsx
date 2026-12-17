@@ -18,7 +18,7 @@ import { MeetingDraftSheet } from "./components/MeetingDraftSheet";
 import { FindingSolutionWindow } from "./components/analysis/FindingSolutionWindow";
 import { useFindingSolutionHost } from "./components/analysis/useFindingSolutionHost";
 import { DeliveryNudgeHost } from "./components/delivery/DeliveryNudgeHost";
-import { useDeliveryCoach } from "./lib/analysis/useDelivery";
+import { DeliveryCoachHost } from "./lib/analysis/useDelivery";
 import { useStore, isLiveMeetingActive } from "./lib/store";
 import {
   isTauri,
@@ -488,9 +488,6 @@ const App = () => {
   // LIVE suggestions (即時建議): the next line, from Parley Cloud, when on.
   useLiveSuggestEngine();
 
-  // LIVE delivery coach: turns the prosody stream into pace/monotone/pause nudges.
-  useDeliveryCoach();
-
   // Drive the standalone "how to reply" window (Tauri); no-op in browser dev.
   useFindingSolutionHost();
 
@@ -526,6 +523,9 @@ const App = () => {
       <TitleBar fullscreen={fullscreen} />
       <AppShell />
       <DeliveryNudgeHost />
+      {/* LIVE delivery coach: turns the prosody stream into pace/monotone/pause
+          nudges. A leaf so the ~7×/s prosody updates don't re-render App. */}
+      <DeliveryCoachHost />
     </div>
   );
 };

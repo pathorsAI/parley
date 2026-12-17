@@ -357,15 +357,10 @@ pub struct Recovered {
     pub started_at_ms: u64,
 }
 
-/// Recover every journal in `dir` except the ids in `skip` (a meeting still
-/// recording, or one whose stop is still being saved). Too-short and empty
-/// journals are deleted; the others are repaired to `out_path()` and listed.
-/// The journals themselves stay until the frontend confirms the save.
-pub fn recover_all(
-    dir: &Path,
-    skip: &[String],
-    mut out_path: impl FnMut() -> PathBuf,
-) -> Vec<Recovered> {
+/// The ids of the journals in `dir` except those in `skip` (a meeting still
+/// recording, or one whose stop is still being saved), sorted. Cheap: one
+/// directory listing, no file is opened — [`recover_journals`] does the work.
+pub fn pending_journals(dir: &Path, skip: &[String]) -> Vec<String> {
     let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -374,6 +369,18 @@ pub fn recover_all(
         .filter(|id| !skip.contains(id))
         .collect();
     ids.sort();
+    ids
+}
+
+/// Recover the journals `ids` (from [`pending_journals`]), decoding each one.
+/// Too-short and empty journals are deleted; the others are repaired to
+/// `out_path()` and listed. The journals themselves stay until the frontend
+/// confirms the save.
+pub fn recover_journals(
+    dir: &Path,
+    ids: Vec<String>,
+    mut out_path: impl FnMut() -> PathBuf,
+) -> Vec<Recovered> {
     ids.into_iter()
         .filter_map(|id| recover_one(dir, id, out_path()))
         .collect()
@@ -516,7 +523,9 @@ mod tests {
             j.close();
         }
         let n = std::cell::Cell::new(0);
-        let found = recover_all(&dir, &["live".to_string()], || {
+        let ids = pending_journals(&dir, &["live".to_string()]);
+        assert_eq!(ids, vec!["blip".to_string(), "crashed".to_string()]);
+        let found = recover_journals(&dir, ids, || {
             n.set(n.get() + 1);
             dir.join(format!("rec-{}.ogg", n.get()))
         });

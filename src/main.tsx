@@ -1,6 +1,5 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App";
 import "./index.css";
 import { attachConsoleOnce, log } from "./lib/log";
 import { initFolderRegistry } from "./lib/history/folders";
@@ -153,6 +152,12 @@ if (isTauri()) {
   });
 }
 
+// The main window's root is lazy too, like every other window's: it pulls in
+// the whole app shell, and a secondary window (the voice-typing overlay, the
+// call prompt, Settings…) should not have to parse that graph to show itself.
+// Nothing in it runs at module load that another window relies on — what every
+// window needs is set up above, in this file.
+const App = lazy(() => import("./App"));
 const SettingsApp = lazy(() =>
   import("./settings/SettingsApp").then((module) => ({ default: module.SettingsApp }))
 );

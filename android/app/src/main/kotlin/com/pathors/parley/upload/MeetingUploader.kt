@@ -336,6 +336,15 @@ class MeetingUploader(
         noteAttempt(id, null)
     }
 
+    /**
+     * Finish the enqueues the last process died in the middle of, and return
+     * the queued audio that has no manifest to upload it with — see
+     * [PendingUploadQueue.recoverInterrupted]. Launch only; the caller routes
+     * what comes back through the orphan adoption.
+     */
+    suspend fun recoverInterruptedEnqueues(): List<File> =
+        withContext(Dispatchers.IO) { queue.recoverInterrupted() }
+
     /** The queued audio for [id], when there is any, for "save or share". */
     fun pendingAudio(id: String): File? = queue.audioFile(id).takeIf { it.isFile && it.length() > 0L }
 
