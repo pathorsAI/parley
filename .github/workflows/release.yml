@@ -331,6 +331,20 @@ jobs:
           # signature expired and compose-updater died on ENOENT.
           retention-days: 7
 
+      # build.rs asks cargo to rerun when the signing key changes, and cargo
+      # keeps the variable's value in its fingerprint files; the generated
+      # (masked) key sits in the build script's output directory. Remove both
+      # before rust-cache saves target/, so the key never reaches a cache that
+      # a later run on another ref could restore. Last step on purpose: a
+      # cargo run after this would rebuild the crate without the key.
+      - name: Remove the app signing key from the build cache
+        if: always()
+        shell: bash
+        run: |
+          rm -rf src-tauri/target/aarch64-apple-darwin/release/.fingerprint/parley-* \
+                 src-tauri/target/aarch64-apple-darwin/release/build/parley-*
+          rm -rf src-tauri/target/release/.fingerprint/parley-* src-tauri/target/release/build/parley-*
+
   build-windows:
     name: Build Windows app
     # After build-macos so the two tauri-action runs never race on creating the
@@ -506,6 +520,26 @@ jobs:
           # re-running only the failed jobs of v0.37.7 a day on found the macOS
           # signature expired and compose-updater died on ENOENT.
           retention-days: 7
+
+      # build.rs asks cargo to rerun when the signing key changes, and cargo
+      # keeps the variable's value in its fingerprint files; the generated
+      # (masked) key sits in the build script's output directory. Remove both
+      # before rust-cache saves target/, so the key never reaches a cache that
+      # a later run on another ref could restore. Last step on purpose: a
+      # cargo run after this would rebuild the crate without the key.
+      - name: Remove the app signing key from the build cache
+        if: always()
+        shell: bash
+        run: |
+          rm -rf src-tauri/target/x86_64-pc-windows-msvc/release/.fingerprint/parley-* \
+                 src-tauri/target/x86_64-pc-windows-msvc/release/build/parley-*
+          rm -rf src-tauri/target/release/.fingerprint/parley-* src-tauri/target/release/build/parley-*
+          # This job keeps intermediate artifacts in a separate build dir,
+          # which is cached too.
+          if [[ -n "${CARGO_BUILD_BUILD_DIR:-}" ]]; then
+            build_dir="$(cygpath -u "${CARGO_BUILD_BUILD_DIR}")"
+            find "${build_dir}" -maxdepth 5 -type d \( -path '*/.fingerprint/parley-*' -o -path '*/build/parley-*' \) -prune -exec rm -rf {} +
+          fi
 
   compose-updater:
     # Writes downloads/latest.json with BOTH platforms. Runs last so the feed
