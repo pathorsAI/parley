@@ -405,6 +405,13 @@ class MeetingSession(
      * Committed runs and the tentative tail, keyed by segment id — the relay
      * re-emits a growing run under the same id, so this is an upsert, never an
      * append. Insertion order is transcript order.
+     *
+     * Every read and write holds the map's own monitor. Two collectors can
+     * reach [upsert] at once — a leg parked by [pause] still flushing its tail
+     * while the leg [resume] dialled delivers its first words, each on its own
+     * `Dispatchers.IO` thread — and [finalSegments] reads it from the save path
+     * meanwhile. An unsynchronized `LinkedHashMap` under that can lose a
+     * segment or throw `ConcurrentModificationException` mid-iteration.
      */
     private val byId = LinkedHashMap<String, TranscriptSegment>()
 
@@ -786,13 +793,20 @@ class MeetingSession(
     }
 
     private fun upsert(segment: TranscriptSegment) {
-        if (segment.text.isEmpty()) {
-            // An empty tail clears the tentative row.
-            byId.remove(segment.id) ?: return
-        } else {
-            byId[segment.id] = segment
+        synchronized(byId) {
+            if (segment.text.isEmpty()) {
+                // An empty tail clears the tentative row.
+                byId.remove(segment.id) ?: return
+            } else {
+                byId[segment.id] = segment
+            }
+            // Published under the lock, not after it: two legs publishing
+            // snapshots taken in one order and assigned in the other would
+            // leave the screen on the older one until the next segment. The
+            // assignment is a non-suspending O(1) write that never runs a
+            // collector inline, so holding the lock for it costs nothing.
+            _segments.value = byId.values.toList()
         }
-        _segments.value = byId.values.toList()
     }
 
     private fun startTicker() {
@@ -1133,8 +1147,10 @@ class MeetingSession(
         // recording that has already been saved.
         if (!beginFinishing()) return
         release(CaptureEnding.DISCARDED)
-        byId.clear()
-        _segments.value = emptyList()
+        synchronized(byId) {
+            byId.clear()
+            _segments.value = emptyList()
+        }
         _issue.value = null
         _state.value = MeetingState.Finished(null, pendingUpload = false, dropped = true)
     }
@@ -1174,7 +1190,7 @@ class MeetingSession(
 
     /** Finals only, tentative tail dropped — what the cloud persists. */
     private fun finalSegments(): List<TranscriptSegmentDto> =
-        byId.values
+        synchronized(byId) { byId.values.toList() }
             .filter { it.isFinal && !it.id.endsWith(MeetingUploader.TAIL_SUFFIX) }
             .map {
                 TranscriptSegmentDto(
