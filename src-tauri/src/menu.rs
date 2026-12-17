@@ -1,4 +1,11 @@
-//! The application menu bar.
+//! The application menu bar — macOS only.
+//!
+//! [`build`] is installed in lib.rs on macOS alone. Windows draws no menu bar
+//! for Parley: the main window is undecorated, and Tauri would otherwise attach
+//! this menu to every window it creates, giving the decorated secondary windows
+//! (Settings, Field Log, "How to reply") a native English File/Edit/Window/Help
+//! bar. There the webview binds every shortcut itself
+//! (`claimedByMenuBar()` in src/lib/commands/bind.ts is false off macOS).
 //!
 //! This used to be `Menu::default()` plus an appended "Diagnostics" submenu.
 //! It is spelled out by hand now for one reason: on macOS an NSMenu key
@@ -28,6 +35,7 @@
 //! bar) — see cache.rs for what each cache is and where it lives.
 
 use crate::cache::{self, CacheKind};
+#[cfg(target_os = "macos")]
 use tauri::menu::{
     AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
 };
@@ -56,8 +64,7 @@ const MAIN_WINDOW: &str = "main";
 /// A menu item that routes back to a frontend command. `scope` and `id` come
 /// from the command table; `accel` must match that row's `native` field.
 ///
-/// macOS-only, like every caller: off macOS the webview binds these chords
-/// itself and there is no menu bar to put them in.
+/// macOS-only, like the whole menu bar (see the module docs).
 #[cfg(target_os = "macos")]
 fn command_item<R: Runtime>(
     handle: &AppHandle<R>,
@@ -75,7 +82,8 @@ fn command_item<R: Runtime>(
     )
 }
 
-/// Build the app menu.
+/// Build the app menu. macOS only: lib.rs installs it there and nowhere else.
+#[cfg(target_os = "macos")]
 pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let pkg_info = handle.package_info();
     let config = handle.config();
@@ -88,31 +96,21 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     };
 
     // ── our items ───────────────────────────────────────────────────────────
-    // Everything below is macOS-only. The main window is undecorated on
-    // Windows and renders no menu bar at all, so off macOS these items would be
-    // invisible — and worse than invisible: `claimedByMenuBar()` in
-    // src/lib/commands/bind.ts returns false off macOS precisely so the webview
-    // keeps binding these chords itself. Claiming them here too would be the
-    // double fire that the `native` field exists to prevent.
-    #[cfg(target_os = "macos")]
+    // Each claims its chord from the webview (the `native` field of its row in
+    // the command table); that is only right because this menu exists on macOS
+    // alone, where `claimedByMenuBar()` in src/lib/commands/bind.ts is true.
     let settings = command_item(handle, "global", "settings.open", "Settings…", "CmdOrCtrl+,")?;
 
     // Undo / Redo are Parley's own items, not the predefined ones: the
     // predefined ones go straight to the text system, so ⌘Z could never undo
     // a transcript replace. The frontend hands a text field's undo back to
     // the system through `native_edit` (src/lib/edit/undo.ts).
-    #[cfg(target_os = "macos")]
     let undo = command_item(handle, "global", "edit.undo", "Undo", "CmdOrCtrl+Z")?;
-    #[cfg(target_os = "macos")]
     let redo = command_item(handle, "global", "edit.redo", "Redo", "Shift+CmdOrCtrl+Z")?;
 
-    #[cfg(target_os = "macos")]
     let zoom_in = command_item(handle, "global", "zoom.in", "Zoom In", "CmdOrCtrl+=")?;
-    #[cfg(target_os = "macos")]
     let zoom_out = command_item(handle, "global", "zoom.out", "Zoom Out", "CmdOrCtrl+-")?;
-    #[cfg(target_os = "macos")]
     let zoom_reset = command_item(handle, "global", "zoom.reset", "Actual Size", "CmdOrCtrl+0")?;
-    #[cfg(target_os = "macos")]
     let toggle_sidebar = command_item(
         handle,
         "main",
@@ -121,29 +119,19 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "CmdOrCtrl+B",
     )?;
 
-    #[cfg(target_os = "macos")]
     let nav_home = command_item(handle, "main", "nav.home", "Home", "CmdOrCtrl+1")?;
-    #[cfg(target_os = "macos")]
     let nav_library = command_item(handle, "main", "nav.library", "Library", "CmdOrCtrl+2")?;
     // `nav.study` in the table; "Current Recording" is what it means to a user —
     // the replay workbench for the recording that is already open.
-    #[cfg(target_os = "macos")]
     let nav_study = command_item(handle, "main", "nav.study", "Current Recording", "CmdOrCtrl+3")?;
-    #[cfg(target_os = "macos")]
     let nav_back = command_item(handle, "main", "nav.back", "Back", "CmdOrCtrl+[")?;
-    #[cfg(target_os = "macos")]
     let nav_forward = command_item(handle, "main", "nav.forward", "Forward", "CmdOrCtrl+]")?;
-    #[cfg(target_os = "macos")]
     let nav_jump = command_item(handle, "main", "nav.jumpTo", "Jump to…", "CmdOrCtrl+K")?;
 
-    #[cfg(target_os = "macos")]
     let new_draft = command_item(handle, "main", "file.newDraft", "New Meeting Draft", "CmdOrCtrl+N")?;
-    #[cfg(target_os = "macos")]
     let new_folder = command_item(handle, "main", "file.newFolder", "New Folder", "Shift+CmdOrCtrl+N")?;
 
-    #[cfg(target_os = "macos")]
     let meeting_start = command_item(handle, "main", "meeting.start", "Start Meeting", "CmdOrCtrl+R")?;
-    #[cfg(target_os = "macos")]
     let meeting_pause = command_item(
         handle,
         "main",
@@ -151,7 +139,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "Pause or Resume Recording",
         "Shift+CmdOrCtrl+P",
     )?;
-    #[cfg(target_os = "macos")]
     let meeting_mute = command_item(
         handle,
         "main",
@@ -160,7 +147,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "Shift+CmdOrCtrl+M",
     )?;
 
-    #[cfg(target_os = "macos")]
     let shortcuts = command_item(
         handle,
         "global",
@@ -174,13 +160,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     // crash-journal audio survived). Ours runs the orderly quit in quit.rs —
     // end the meeting, save it, then exit. The command table lists ⌘Q as
     // owned by the menu (`app.quit`), so the webview never binds it.
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "dragonfly",
-        target_os = "freebsd",
-        target_os = "netbsd",
-        target_os = "openbsd"
-    )))]
     let quit = MenuItem::with_id(
         handle,
         QUIT_ITEM,
@@ -250,7 +229,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &PredefinedMenuItem::minimize(handle, None)?,
             &PredefinedMenuItem::maximize(handle, None)?,
-            #[cfg(target_os = "macos")]
             &PredefinedMenuItem::separator(handle)?,
             &PredefinedMenuItem::close_window(handle, None)?,
         ],
@@ -262,9 +240,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         "Help",
         true,
         &[
-            #[cfg(not(target_os = "macos"))]
-            &PredefinedMenuItem::about(handle, None, Some(about_metadata))?,
-            #[cfg(target_os = "macos")]
             &shortcuts,
         ],
     )?;
@@ -272,7 +247,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::with_items(
         handle,
         &[
-            #[cfg(target_os = "macos")]
             &Submenu::with_items(
                 handle,
                 pkg_info.name.clone(),
@@ -291,29 +265,17 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &quit,
                 ],
             )?,
-            #[cfg(not(any(
-                target_os = "linux",
-                target_os = "dragonfly",
-                target_os = "freebsd",
-                target_os = "netbsd",
-                target_os = "openbsd"
-            )))]
             &Submenu::with_items(
                 handle,
                 "File",
                 true,
                 &[
-                    #[cfg(target_os = "macos")]
                     &new_draft,
-                    #[cfg(target_os = "macos")]
                     &new_folder,
-                    #[cfg(target_os = "macos")]
                     &PredefinedMenuItem::separator(handle)?,
                     // ⌘W lives here (and in Window) already, which is why the
                     // command table marks `window.close` as owned by the OS.
                     &PredefinedMenuItem::close_window(handle, None)?,
-                    #[cfg(not(target_os = "macos"))]
-                    &quit,
                 ],
             )?,
             &Submenu::with_items(
@@ -321,14 +283,8 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 "Edit",
                 true,
                 &[
-                    #[cfg(target_os = "macos")]
                     &undo,
-                    #[cfg(target_os = "macos")]
                     &redo,
-                    #[cfg(not(target_os = "macos"))]
-                    &PredefinedMenuItem::undo(handle, None)?,
-                    #[cfg(not(target_os = "macos"))]
-                    &PredefinedMenuItem::redo(handle, None)?,
                     &PredefinedMenuItem::separator(handle)?,
                     &PredefinedMenuItem::cut(handle, None)?,
                     &PredefinedMenuItem::copy(handle, None)?,
@@ -336,7 +292,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &PredefinedMenuItem::select_all(handle, None)?,
                 ],
             )?,
-            #[cfg(target_os = "macos")]
             &Submenu::with_items(
                 handle,
                 "View",
@@ -351,7 +306,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &PredefinedMenuItem::fullscreen(handle, None)?,
                 ],
             )?,
-            #[cfg(target_os = "macos")]
             &Submenu::with_items(
                 handle,
                 "Go",
@@ -367,7 +321,6 @@ pub fn build<R: Runtime>(handle: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &nav_jump,
                 ],
             )?,
-            #[cfg(target_os = "macos")]
             &Submenu::with_items(
                 handle,
                 "Meeting",

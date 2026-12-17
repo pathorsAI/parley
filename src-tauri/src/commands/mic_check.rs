@@ -101,6 +101,7 @@ pub async fn start_mic_check(
         MicUser::MicTest,
         Microphone {
             device_name: input_device,
+            app: None,
         },
         gate.clone(),
         MIC_CHECK_SOURCE,

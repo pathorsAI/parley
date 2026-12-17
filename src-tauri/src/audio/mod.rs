@@ -1,9 +1,9 @@
-// Platform-neutral half of the Windows loopback source (sample conversion,
-// silence padding, reopen policy) — compiled into tests everywhere so it is
-// exercised on macOS CI as well.
 pub mod aec;
 // Audio an extension streams into the meeting (extensions::live).
 pub mod external;
+// Platform-neutral half of the Windows loopback source (sample conversion,
+// silence padding) — compiled into tests everywhere so it is exercised on
+// macOS CI as well.
 #[cfg(any(target_os = "windows", test))]
 pub mod loopback;
 pub mod microphone;
@@ -13,6 +13,9 @@ pub mod microphone;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod mixer;
 pub mod prosody;
+// When to reopen a capture stream that died: the microphone everywhere and
+// the Windows loopback source.
+pub mod reopen;
 pub mod resample;
 #[cfg(target_os = "macos")]
 pub mod system_macos;

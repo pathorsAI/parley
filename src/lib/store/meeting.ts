@@ -57,6 +57,13 @@ export interface MeetingSlice {
   systemAudioWarning: boolean;
   setSystemAudioWarning: (on: boolean) => void;
 
+  /** The microphone's stream died mid-meeting and has not come back for a
+   *  few seconds (device unplugged, headset off). The backend keeps reopening
+   *  it and clears this with `microphone-restored` once it captures again, so
+   *  the banner is not dismissable. Reset on meeting start. */
+  microphoneWarning: boolean;
+  setMicrophoneWarning: (on: boolean) => void;
+
   /** The live transcript's connection, for THIS meeting (#570). A dropped
    *  transcription socket no longer ends the meeting: the backend keeps the
    *  microphone recording and redials with backoff, so a network blip is a
@@ -212,6 +219,7 @@ export const createMeetingSlice: SliceCreator<MeetingSlice> = (set) => ({
   meetingPausedTotalMs: 0,
   meetingMicMuted: false,
   systemAudioWarning: false,
+  microphoneWarning: false,
   ...CLEARED_TRANSCRIPTION_LINK,
   transcriptionDropped: false,
   silencePromptAt: null,
@@ -222,6 +230,7 @@ export const createMeetingSlice: SliceCreator<MeetingSlice> = (set) => ({
     set({ transcriptionDropped: true });
   },
   setSystemAudioWarning: (systemAudioWarning) => set({ systemAudioWarning }),
+  setMicrophoneWarning: (microphoneWarning) => set({ microphoneWarning }),
   reportTranscriptionLink: (source, linkState, reason) =>
     set((state) => foldTranscriptionLink(state, source, linkState, reason ?? null)),
   reportTranscriptionNoAudio: (source) =>
@@ -268,6 +277,7 @@ export const createMeetingSlice: SliceCreator<MeetingSlice> = (set) => ({
       liveSuggestion: null,
       liveSuggestLog: [],
       systemAudioWarning: false,
+      microphoneWarning: false,
       ...CLEARED_TRANSCRIPTION_LINK,
       transcriptionDropped: false,
       silencePromptAt: null,

@@ -202,6 +202,14 @@ export async function listenForMeetingWarning(): Promise<UnlistenFn> {
   });
   const unWarn = await listenIfTauri(MEETING_WARNING_EVENT, (event) => {
     const { code } = event.payload;
+    // The microphone's outage is a state, not a one-off: the backend keeps
+    // reopening the device and says when it is back, so it sets and clears.
+    if (code === "microphone-lost" || code === "microphone-restored") {
+      const lost = code === "microphone-lost";
+      log.warn(lost ? "meeting: microphone lost, reopening" : "meeting: microphone capturing again");
+      useLiveStore.getState().setMicrophoneWarning(lost);
+      return;
+    }
     if (code !== "system-audio-silent" && code !== "system-audio-unavailable") return;
     if (warnedSystemAudio) return;
     warnedSystemAudio = true;

@@ -239,6 +239,7 @@ fn acquire_mic(
         Begin::Started(gate) => {
             let mic = Microphone {
                 device_name: input_device,
+                app: None,
             };
             match spawn_capture(
                 coord,
