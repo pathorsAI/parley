@@ -488,12 +488,14 @@ class MeetingSession(
         bridge.attach { client }
         // Collect before connecting: open() does not wait for the handshake, and
         // a rejected one arrives as an event rather than an exception.
-        eventsJob = scope.launch { client.events.collect { onRelayEvent(client, it) } }
+        eventsJob = scope.launch { client.events.collect { onRelayEvent(client, 0, it) } }
         // `open()` rather than `connect()`: the socket does not have to be up
         // before the microphone does. Audio queued before the upgrade lands is
         // held and written in order, so the recording begins when the user
         // asked for it instead of one network round trip later.
         client.open()
+        // The handshake is watched beside the capture, never waited on by it.
+        scope.launch { awaitHandshake(client) }
 
         // stop() can win the race against everything above: the user tapped
         // Stop while we were still connecting. It has already cancelled the
@@ -528,13 +530,15 @@ class MeetingSession(
     }
 
     /**
-     * [leg] is the client that emitted [event]. Segments land from any leg, so a
-     * parked leg's flushed tail is kept; terminal events count only from the
-     * current one, or a parked leg closing after a quick resume would tear down
-     * the new leg.
+     * [leg] is the client that emitted [event], [legNumber] its number in this
+     * recording. Segments land from any leg, so a parked leg's flushed tail is
+     * kept; terminal events count only from the current one, or a parked leg
+     * closing after a quick resume would tear down the new leg.
      */
-    private fun onRelayEvent(leg: SttRelayClient, event: SttRelayEvent) {
-        if (event !is SttRelayEvent.Segment && leg !== relay) return
+    private fun onRelayEvent(leg: SttRelayClient, legNumber: Int, event: SttRelayEvent) {
+        val current = leg === relay
+        logTerminal(leg, legNumber, event, current)
+        if (event !is SttRelayEvent.Segment && !current) return
         when (event) {
             is SttRelayEvent.Segment -> {
                 upsert(event.segment)
@@ -563,6 +567,50 @@ class MeetingSession(
             // A close after `end` is the normal end of the stream.
             is SttRelayEvent.Closed -> if (!finishRequested) scheduleReconnect()
         }
+    }
+
+    /**
+     * Say who ended a leg and why. Until this the log said "relay dropped" and
+     * nothing else, which could not tell the relay closing the socket from the
+     * phone's network dropping it or the server idling it out (#838). The
+     * session id is the relay's own, so a line here can be matched to the
+     * server's log for the same stream.
+     */
+    private fun logTerminal(leg: SttRelayClient, legNumber: Int, event: SttRelayEvent, current: Boolean) {
+        val who = "leg $legNumber (session ${leg.sessionId ?: "none"}${if (current) "" else ", not current"})"
+        when (event) {
+            is SttRelayEvent.Segment -> Unit
+            is SttRelayEvent.Error ->
+                Log.w(TAG, "relay $who error: ${event.message} (http ${event.httpStatus ?: "-"})")
+            is SttRelayEvent.Closed ->
+                Log.i(TAG, "relay $who closed: ${event.reason} (finishing=$finishRequested)")
+            is SttRelayEvent.QuotaExceeded ->
+                Log.w(TAG, "relay $who out of quota: ${event.message}")
+        }
+    }
+
+    /**
+     * Wait (bounded) for [leg]'s handshake and, when it completed, tell the
+     * reconnect policy — for every leg: the first, a resume's and a
+     * reconnect's. A ladder that only heard about reconnects kept climbing
+     * across a first leg or a resumed one that had been up for an hour.
+     *
+     * `awaitOpen` resolves either way — a rejected upgrade arrives as an
+     * event, not an exception — so `isTerminated` is what tells an open socket
+     * from a refused one. The wait is bounded because a socket that never
+     * resolves at all would otherwise keep this coroutine alive for the rest
+     * of the meeting, and *that* case is not a success either: a leg nobody
+     * ever answered has proved nothing.
+     *
+     * @return whether the handshake completed and the leg is still up.
+     */
+    private suspend fun awaitHandshake(leg: SttRelayClient): Boolean {
+        val resolved = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { leg.awaitOpen(); true } ?: false
+        if (!resolved || leg.isTerminated) return false
+        // Only a handshake that actually completed starts the stability clock
+        // (the ladder resets once the leg has stayed up a while).
+        reconnect.recordSuccess()
+        return true
     }
 
     private fun newRelay(token: String, leg: Int, timeOffsetMs: Long) =
@@ -626,21 +674,7 @@ class MeetingSession(
             }
 
             val next = dialLeg(token) ?: return@launch
-
-            // Only a handshake that actually completed starts the stability
-            // clock (the ladder resets once the leg has stayed up a while).
-            // `awaitOpen` resolves either way — a rejected upgrade arrives as an
-            // event, not an exception — so `isTerminated` is what tells an open
-            // socket from a refused one. The wait is bounded because a socket
-            // that never resolves at all would otherwise keep this coroutine
-            // alive for the rest of the meeting, and *that* case is not a
-            // success either: a leg nobody ever answered has proved nothing.
-            val resolved =
-                withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { next.awaitOpen(); true } ?: false
-            if (resolved && !next.isTerminated) {
-                reconnect.recordSuccess()
-                _issue.value = null
-            }
+            if (awaitHandshake(next)) _issue.value = null
         }
     }
 
@@ -658,7 +692,7 @@ class MeetingSession(
         // microphone itself paused.
         val next = bridge.attach { offsetMs -> newRelay(token, leg, offsetMs) } ?: return null
         relay = next
-        eventsJob = scope.launch { next.events.collect { onRelayEvent(next, it) } }
+        eventsJob = scope.launch { next.events.collect { onRelayEvent(next, leg, it) } }
         next.open()
         return next
     }
@@ -913,7 +947,8 @@ class MeetingSession(
                 _issue.value = TranscriptionIssue.SIGNED_OUT
                 return@launch
             }
-            dialLeg(token)
+            val next = dialLeg(token) ?: return@launch
+            awaitHandshake(next)
         }
     }
 
