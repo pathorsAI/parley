@@ -61,6 +61,7 @@ On-device transcription (the "Local" provider) compiles [whisper.cpp](https://gi
   ```
 
   CI does the same (`.github/workflows/ci.yml`, `rust-windows`). Run cargo from PowerShell rather than Git Bash: Git Bash's `/usr/bin/link` shadows MSVC's `link.exe`.
+- **Windows builds link the C and C++ runtimes statically**, so the app starts on a PC without the Visual C++ Redistributable. `.cargo/config.toml` at the repository root sets `+crt-static` for `x86_64-pc-windows-msvc` and points whisper.cpp's and kaldi-native-fbank's CMake builds at `src-tauri/cmake/msvc-static-crt.cmake`, which compiles them `/MT` as well. Cargo only reads that file when it runs inside the repository, so start it from there (with `--manifest-path` or from `src-tauri/`). If the link fails with `LNK2038` (a `RuntimeLibrary` mismatch), one of the C/C++ libraries was still built `/MD`; CI fails a build whose binaries import `MSVCP140.dll` or `VCRUNTIME140*.dll`.
 
 The first build compiles whisper.cpp and takes a few extra minutes (on Windows longer: the Vulkan backend compiles a few hundred shaders); later builds reuse it. Release builds set `GGML_NATIVE=OFF` so the CPU code is not tuned to the build machine (a binary built with `-march=native` on a CI runner can crash on users' CPUs).
 

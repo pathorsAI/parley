@@ -244,20 +244,26 @@ jobs:
           cargo run --manifest-path src-tauri/Cargo.toml --example vulkan_delayload_check --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw "vulkan_delayload_check (no loader) failed ($LASTEXITCODE)" }
 
-      # Informational: which DLLs the example binary (same linker arguments as
-      # the app) imports, to see whether it needs the MSVC C++ runtime
-      # (MSVCP140.dll), which a clean Windows install may not have.
-      - name: DLL imports of the built example (informational)
+      # The static C/C++ runtime (.cargo/config.toml, src-tauri/cmake/): the
+      # example links whisper.cpp, kaldi-native-fbank, opus and the app library
+      # with the app's linker arguments, so if any of them still pulled in the
+      # DLL runtime, its imports would name it. A clean Windows has neither
+      # MSVCP140.dll nor VCRUNTIME140*.dll; the api-ms-win-crt-* (Universal
+      # CRT) imports are expected, Windows 10 and later ship them.
+      - name: No Visual C++ runtime DLL imports
         shell: pwsh
-        continue-on-error: true
         run: |
+          $ErrorActionPreference = 'Stop'
           $dumpbin = (Get-Command dumpbin.exe -ErrorAction SilentlyContinue).Source
           if (-not $dumpbin) {
             $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
             $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
             $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1 -ExpandProperty FullName
           }
-          & $dumpbin /dependents src-tauri/target/x86_64-pc-windows-msvc/debug/examples/vulkan_delayload_check.exe
+          "DUMPBIN=$dumpbin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          & ./.github/scripts/check-windows-imports.ps1 -Dumpbin $dumpbin `
+            src-tauri/target/x86_64-pc-windows-msvc/debug/examples/vulkan_delayload_check.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # MSBuild only says "compiler identification is unknown" when a nested
       # CMake configure fails; the reason is in its configure log.

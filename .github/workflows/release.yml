@@ -337,6 +337,10 @@ jobs:
       # the nested ExternalProject inherits the generator. Needs cl.exe on PATH
       # (the MSVC dev environment step below).
       CMAKE_GENERATOR: Ninja
+      # No env needed for the static C/C++ runtime (the app must start without
+      # the Visual C++ Redistributable): .cargo/config.toml sets it for this
+      # target and Cargo reads it from the Tauri CLI's build too. The CI
+      # rust-windows job fails a build that imports MSVCP140/VCRUNTIME140.
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4

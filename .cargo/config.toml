@@ -1,0 +1,30 @@
+# Cargo reads this file for every build started anywhere in the repository:
+# CI runs cargo from the repository root with --manifest-path, and the Tauri
+# CLI runs it from src-tauri/. A src-tauri/.cargo/config.toml would be missed
+# by the first.
+
+# Windows: link the C and C++ runtimes statically, so Parley.exe starts on a
+# PC without the Visual C++ Redistributable and cannot pick up an outdated
+# MSVCP140.dll from System32 (one older than the toolset we build with can
+# crash in std::mutex). whisper.cpp and kaldi-native-fbank are C++ compiled by
+# CMake; every object has to use the same runtime as Rust (/MT), or MSVC
+# refuses the link (LNK2038) or the exe imports the DLL runtime again. The
+# [env] entries below make those two CMake builds follow; CI checks the
+# result with dumpbin (rust-windows job in .github/workflows/ci.yml).
+#
+# The Universal CRT is not part of this: release builds link it dynamically
+# (the Tauri CLI sets STATIC_VCRUNTIME, see tauri-build), and it is part of
+# Windows 10 and later.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[env]
+# knf-rs-sys (speaker-diarization fbank features) passes this to the cmake
+# crate's static_crt(), which puts /MT in CMAKE_CXX_FLAGS. Read on Windows
+# hosts only.
+KNF_STATIC_CRT = "1"
+# The cmake crate gives this toolchain file to whisper-rs-sys's and
+# knf-rs-sys's CMake builds for this target only. It replaces the /MD that
+# CMake would otherwise append after the /MT above; see the file for why.
+# After editing it, rebuild both: `cargo clean -p whisper-rs-sys -p knf-rs-sys`.
+CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc = { value = "src-tauri/cmake/msvc-static-crt.cmake", relative = true }

@@ -47,6 +47,23 @@ fn main() {
         println!("cargo:rustc-link-arg=/MANIFESTUAC:NO");
     }
 
+    // The static C runtime (+crt-static, set for this target in
+    // .cargo/config.toml): Rust and every C/C++ library CMake or cc builds
+    // link libcmt. The one exception is audiopus_sys, which links a prebuilt
+    // opus.lib compiled /MD; its objects ask for msvcrt.lib, the import
+    // library of the DLL runtime, which would drag VCRUNTIME140.dll back in
+    // next to libcmt. Refuse it: their CRT references resolve against the
+    // static runtime instead (the linker accepts a dllimport reference to a
+    // function defined in the image, warning LNK4217). Release builds through
+    // the Tauri CLI do the same (tauri-build's STATIC_VCRUNTIME handling).
+    let crt_static = std::env::var("CARGO_CFG_TARGET_FEATURE")
+        .unwrap_or_default()
+        .split(',')
+        .any(|feature| feature == "crt-static");
+    if windows_msvc && crt_static {
+        println!("cargo:rustc-link-arg=/NODEFAULTLIB:msvcrt.lib");
+    }
+
     let attributes = tauri_build::Attributes::new()
         .windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
     if let Err(error) = tauri_build::try_build(attributes) {
