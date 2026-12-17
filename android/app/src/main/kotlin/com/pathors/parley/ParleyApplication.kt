@@ -56,6 +56,7 @@ import com.pathors.parley.playback.LocalAudioStore
 import com.pathors.parley.screenshot.DemoMode
 import com.pathors.parley.upload.AutoSync
 import com.pathors.parley.upload.BackfillJob
+import com.pathors.parley.upload.BackfillJobRetry
 import com.pathors.parley.upload.BackfillResult
 import com.pathors.parley.upload.ManualRetryLedger
 import com.pathors.parley.upload.MeetingUploader
@@ -618,26 +619,35 @@ class AppContainer(private val app: Application) {
 
     /**
      * The backfill as [BackfillJobService] runs it: drain until nothing queued
-     * is left untried. Never throws; a pass that failed waits for the next
-     * foreground, network or launch, which schedule the job again.
+     * is left untried. Never throws.
+     *
+     * @return whether work is left for a reason waiting can fix (no network, a
+     *   5xx — see [BackfillJobRetry]), which the job passes to the system as
+     *   `wantsReschedule`. Anything else waits for the next foreground,
+     *   network or launch, which schedule the job again.
      */
-    suspend fun runBackfillJob() {
-        if (DemoMode.isActive) return
-        if (auth.currentToken() == null) return
+    suspend fun runBackfillJob(): Boolean {
+        if (DemoMode.isActive) return false
+        if (auth.currentToken() == null) return false
         // Uploads first, and in the same system job: this is what drains a
         // recording that was waiting for the network after the process has
         // been frozen or killed — AutoSync only lives as long as the process.
         // An upload that lands here may also queue a backfill, which is why
         // it runs before the backfill drain and not after.
-        runCatching { uploader.drain() }
+        val upload = runCatching { uploader.drain() }
             .onFailure { if (it is CancellationException) throw it }
-        try {
-            backfiller.drainUntilSettled()
+        val backfillFailure = try {
+            backfiller.drainUntilSettled().failure
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "backfill job failed", e)
+            e
         }
+        return BackfillJobRetry.wantsReschedule(
+            uploadFailure = upload.getOrNull()?.failure ?: upload.exceptionOrNull(),
+            backfillFailure = backfillFailure,
+        )
     }
 
     /**

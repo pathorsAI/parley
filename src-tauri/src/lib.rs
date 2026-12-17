@@ -63,7 +63,7 @@ pub fn run() {
     let autostart_plugin =
         autostart_plugin.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Registered before everything else per the plugin's docs: a second
         // launch of the app (double-clicking the installed exe, taskbar pin,
         // …) focuses the running instance instead of starting another one.
@@ -121,9 +121,16 @@ pub fn run() {
         .manage(voice_typing::ClipboardState::default())
         // The "another app started a call" watcher, started and stopped by the
         // frontend per its setting — see meeting_detect.rs.
-        .manage(meeting_detect::MeetingDetectState::default())
-        // Native menu-bar "Diagnostics" submenu (View Logs + Clear Cache).
-        .menu(menu::build)
+        .manage(meeting_detect::MeetingDetectState::default());
+    // The app menu bar (menu.rs), macOS only. On Windows Tauri attaches the app
+    // menu to every window it creates, so the decorated secondary windows
+    // (Settings, Field Log, "How to reply") grew a native English
+    // File/Edit/Window/Help bar; the webview binds the shortcuts itself there.
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build);
+    builder
+        // Menu bar clicks. Registered everywhere: `menu::on_event` ignores ids
+        // it does not know, so without a menu bar it simply never matches.
         .on_menu_event(|app, event| menu::on_event(app, event.id().as_ref()))
         .setup(setup)
         .invoke_handler(tauri::generate_handler![

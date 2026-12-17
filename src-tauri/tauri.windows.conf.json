@@ -19,6 +19,11 @@
     "resources": [
       "onnxruntime/onnxruntime.dll",
       "onnxruntime/onnxruntime_providers_shared.dll"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico"
+      }
+    }
   }
 }

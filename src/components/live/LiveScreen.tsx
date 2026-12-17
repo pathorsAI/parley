@@ -7,7 +7,7 @@ import {
   ResizablePanel,
   ResizableHandle,
 } from "@/components/ui/resizable";
-import { useStore } from "../../lib/store";
+import { useStore, isMeetingActive } from "../../lib/store";
 import { isWindows } from "../../lib/platform";
 import { SILENCE_GRACE_MS, SILENCE_PROMPT_MS } from "../../lib/meeting/silenceGuard";
 import { meetingCommand } from "../../lib/meeting/meetingWindow";
@@ -51,6 +51,25 @@ function SystemAudioBanner() {
         <X className="size-3.5" />
       </button>
     </div>
+  );
+}
+
+/**
+ * The microphone's stream died mid-meeting (device unplugged, headset turned
+ * off) and has been gone for a few seconds. The backend keeps reopening it on
+ * the chosen device or the current default and clears this the moment it
+ * captures again, so — like the reconnecting banner — it is not dismissable.
+ */
+function MicrophoneLostBanner() {
+  const { t } = useI18n();
+  const show = useStore((s) => s.microphoneWarning && isMeetingActive(s.meetingStatus));
+
+  if (!show) return null;
+  return (
+    <output className="flex shrink-0 items-center gap-2 border-b border-warning-border bg-warning px-3 py-1.5 text-xs text-warning-foreground">
+      <MicOff className="size-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">{t("meeting.warning.microphoneLostBanner")}</span>
+    </output>
   );
 }
 
@@ -164,6 +183,7 @@ function SilencePromptBanner() {
 export function LiveBanners() {
   return (
     <>
+      <MicrophoneLostBanner />
       <SystemAudioBanner />
       <TranscriptionLinkBanner />
       <NoAudioBanner />

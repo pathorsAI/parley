@@ -200,6 +200,13 @@ jobs:
       - name: Clippy (deny warnings)
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 
+      # The lib unit tests are compiled by clippy above but not run here: the
+      # test executable links and then fails to start on Windows with
+      # STATUS_ENTRYPOINT_NOT_FOUND (0xc0000139). A test binary gets no
+      # application manifest, so it loads comctl32 v5, which lacks an entry
+      # point the Tauri dependency tree imports. Running them needs a manifest
+      # embedded for test builds in build.rs; until then they run on macOS only.
+
       # Clippy never links, so it cannot see the one Windows-only risk of the
       # Vulkan backend: vulkan-1.dll is delay-loaded (build.rs) and a PC
       # without it must still run whisper.cpp on the CPU (vulkan_delayload.rs).
@@ -218,6 +225,21 @@ jobs:
           $env:PARLEY_FORCE_NO_VULKAN_LOADER = '1'
           cargo run --manifest-path src-tauri/Cargo.toml --example vulkan_delayload_check --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw "vulkan_delayload_check (no loader) failed ($LASTEXITCODE)" }
+
+      # Informational: which DLLs the example binary (same linker arguments as
+      # the app) imports, to see whether it needs the MSVC C++ runtime
+      # (MSVCP140.dll), which a clean Windows install may not have.
+      - name: DLL imports of the built example (informational)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $dumpbin = (Get-Command dumpbin.exe -ErrorAction SilentlyContinue).Source
+          if (-not $dumpbin) {
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1 -ExpandProperty FullName
+          }
+          & $dumpbin /dependents src-tauri/target/x86_64-pc-windows-msvc/debug/examples/vulkan_delayload_check.exe
 
       # MSBuild only says "compiler identification is unknown" when a nested
       # CMake configure fails; the reason is in its configure log.

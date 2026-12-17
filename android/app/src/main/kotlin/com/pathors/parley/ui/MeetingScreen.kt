@@ -172,6 +172,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -554,8 +555,13 @@ private fun MeetingContent(
     val state by (session?.state ?: if (awaitingSession) NoMeeting.connecting else NoMeeting.state).collectAsState()
     val segments by (session?.segments ?: NoMeeting.segments).collectAsState()
     val issue by (session?.issue ?: NoMeeting.issue).collectAsState()
-    val level by (session?.level ?: NoMeeting.level).collectAsState()
-    val elapsed by (session?.elapsedMs ?: NoMeeting.elapsed).collectAsState()
+    // The level (10 Hz) and the clock (5 Hz) are NOT collected here: read at
+    // this level they recomposed the whole screen — dock, heading, panel —
+    // ten to fifteen times a second for the length of the meeting. They go
+    // down as flows and are read only by the leaves that draw them: the
+    // waveform, the chip's meter and the clock text (see [DockReadout]).
+    val level = session?.level ?: NoMeeting.level
+    val elapsed = session?.elapsedMs ?: NoMeeting.elapsed
     val micSilenced by (session?.micSilenced ?: NoMeeting.silenced).collectAsState()
     val micRecovery by (session?.micRecovery ?: NoMeeting.recovery).collectAsState()
     val storageLow by (session?.storageLow ?: NoMeeting.silenced).collectAsState()
@@ -600,7 +606,9 @@ private fun MeetingContent(
         if (inMeeting) {
             MeetingTopBar(segments = segments, onLibrary = onLibrary)
         } else if (segments.isEmpty()) {
-            MeetingHeading(segments = segments, dayMs = System.currentTimeMillis() - elapsed, folders = folders)
+            // Not in a meeting, so the clock is at rest and this never ticks.
+            val restingElapsed by elapsed.collectAsState()
+            MeetingHeading(segments = segments, dayMs = System.currentTimeMillis() - restingElapsed, folders = folders)
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
                 TranscriptCopy(segments)
@@ -619,12 +627,14 @@ private fun MeetingContent(
         // that just ended, and it must not scroll away with the words.
         (state as? MeetingState.Finished)?.takeUnless { endsOnResultPage(it) }?.let { finished ->
             finished.recordingId?.let { id ->
+                // Finished, so the clock has stopped.
+                val finalElapsed by elapsed.collectAsState()
                 MicRecoveryPrompt(
                     recordingId = id,
                     micRecoveries = finished.micRecoveries,
                     audioRoute = finished.audioRoute,
                     segments = segments,
-                    elapsedMs = elapsed,
+                    elapsedMs = finalElapsed,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
             }
@@ -728,11 +738,18 @@ private val PULL_LEAVE_SPEED = 1000.dp
 /** The screen follows the finger at this rate, so the pull feels held back. */
 private const val PULL_FOLLOW = 0.6f
 
-/** What the dock shows about the meeting, gathered so [Dock] takes it as one thing. */
+/**
+ * What the dock shows about the meeting, gathered so [Dock] takes it as one thing.
+ *
+ * [elapsed] and [level] are the session's flows, not their values: they change
+ * five and ten times a second, and only [ClockPill]'s text, [ChipMeter] and
+ * [LiveWaveform] read them, so only those recompose (or, for the waveform,
+ * only redraw) when they move.
+ */
 private class DockReadout(
     val state: MeetingState,
-    val elapsed: Long,
-    val level: Float,
+    val elapsed: StateFlow<Long>,
+    val level: StateFlow<Float>,
     val issue: TranscriptionIssue?,
     val micAlarming: Boolean,
     val inputRoute: String?,
@@ -1235,7 +1252,7 @@ private fun Dock(readout: DockReadout, actions: MeetingActions) {
                 // the warning strip. Before one it stays, as it was.
                 MicChip(readout)
             }
-            LiveWaveform(level = readout.level, active = readout.hearing, height = 30.dp)
+            LiveWaveform(level = { readout.level.value }, active = readout.hearing, height = 30.dp)
             OutcomeLines(readout.state)
             StartButton(busy = readout.state == MeetingState.Uploading, onStart = actions.onStart)
         }
@@ -1297,7 +1314,7 @@ private fun Dock(readout: DockReadout, actions: MeetingActions) {
                 ) {
                     ClockPill(readout)
                     LiveWaveform(
-                        level = readout.level,
+                        level = { readout.level.value },
                         active = readout.hearing,
                         height = 28.dp,
                         modifier = Modifier.weight(1f),
@@ -1312,7 +1329,7 @@ private fun Dock(readout: DockReadout, actions: MeetingActions) {
                 ) {
                     // The clock, centred over the waveform.
                     ClockPill(readout)
-                    LiveWaveform(level = readout.level, active = readout.hearing, height = 34.dp)
+                    LiveWaveform(level = { readout.level.value }, active = readout.hearing, height = 34.dp)
                     MeetingButtons(readout.state, actions)
                 }
             }
@@ -1366,12 +1383,10 @@ private fun ClockPill(readout: DockReadout) {
                 .background(if (running) ParleyTheme.colors.recording else MaterialTheme.colorScheme.outline),
         )
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = formatClock(if (readout.inMeeting) readout.elapsed else 0L),
-            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.Medium,
-            color = if (running) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+        ClockText(
+            elapsed = readout.elapsed,
+            inMeeting = readout.inMeeting,
+            running = running,
         )
         if (readout.paused) {
             Spacer(Modifier.width(8.dp))
@@ -1385,7 +1400,27 @@ private fun ClockPill(readout: DockReadout) {
     }
 }
 
+/**
+ * The clock's digits — the one part of the pill that changes while it runs,
+ * and only once a second: the session publishes every 200 ms, so the flow is
+ * cut to whole seconds before it reaches composition.
+ */
+@Composable
+private fun ClockText(elapsed: StateFlow<Long>, inMeeting: Boolean, running: Boolean) {
+    val seconds by remember(elapsed) {
+        elapsed.map { it / MS_PER_SECOND }.distinctUntilChanged()
+    }.collectAsState(initial = elapsed.value / MS_PER_SECOND)
+    Text(
+        text = formatClock(if (inMeeting) seconds * MS_PER_SECOND else 0L),
+        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+        fontWeight = FontWeight.Medium,
+        color = if (running) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+    )
+}
+
 private const val PULSE_MS = 900
+private const val MS_PER_SECOND = 1_000L
 
 /**
  * The microphone, in the spirit of the desktop's `MicChip`: whether it hears
@@ -1435,7 +1470,7 @@ private fun MicChipFace(readout: DockReadout) {
         if (readout.inMeeting && issue != null) {
             HealthBadge(issue)
         } else {
-            ChipMeter(if (readout.hearing) readout.level else 0f)
+            ChipMeter(level = readout.level, hearing = readout.hearing)
         }
         Spacer(Modifier.width(6.dp))
         Icon(
@@ -1520,8 +1555,11 @@ private fun HealthBadge(issue: TranscriptionIssue) {
  * before a meeting, or a silent room.
  */
 @Composable
-private fun ChipMeter(level: Float) {
-    val p = min(1.0, sqrt(level.toDouble()))
+private fun ChipMeter(level: StateFlow<Float>, hearing: Boolean) {
+    // Collected here, in the leaf, so the 10 Hz level recomposes three bars
+    // and not the chip, the dock or the screen around them.
+    val current by level.collectAsState()
+    val p = min(1.0, sqrt((if (hearing) current else 0f).toDouble()))
     val active = p > 0.03
     val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     Row(

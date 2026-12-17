@@ -43,17 +43,22 @@ import kotlinx.coroutines.launch
  *
  * ## Where the data comes from
  *
- * [level] is the RMS `MicCapture` already computes per 100 ms chunk. This
+ * [level] reads the RMS `MicCapture` already computes per 100 ms chunk. This
  * samples it on the same cadence rather than on every emission, because a
  * `StateFlow` swallows a repeated value and silence repeats — iOS needs a
  * separate `micSample` counter for the same reason. Between samples the field
  * glides instead of jumping a bar every 100 ms: the offset is interpolated from
  * how long ago the last sample landed, which is the only reason this needs a
  * frame clock at all, and the frame loop exists only while [active].
+ *
+ * A function rather than a value so nothing reads the level in composition:
+ * the sampler calls it from its own loop, and the only thing a new level
+ * invalidates is the draw. Passed as a value it made every caller up the tree
+ * recompose ten times a second to hand it down.
  */
 @Composable
 internal fun LiveWaveform(
-    level: Float,
+    level: () -> Float,
     active: Boolean,
     modifier: Modifier = Modifier,
     height: Dp = LiveWaveformShape.HEIGHT,
@@ -110,7 +115,7 @@ private class WaveformClock {
  * clock, both only while [active]; parks on an empty field otherwise.
  */
 @Composable
-private fun rememberWaveformClock(level: Float, active: Boolean): WaveformClock {
+private fun rememberWaveformClock(level: () -> Float, active: Boolean): WaveformClock {
     val currentLevel by rememberUpdatedState(level)
     val clock = remember { WaveformClock() }
     LaunchedEffect(active) {
@@ -120,7 +125,7 @@ private fun rememberWaveformClock(level: Float, active: Boolean): WaveformClock 
         }
         launch {
             while (true) {
-                clock.sample(currentLevel)
+                clock.sample(currentLevel())
                 delay(LiveWaveformShape.INTERVAL_MS)
             }
         }

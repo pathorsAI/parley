@@ -378,6 +378,28 @@ class LiveSuggestTest {
         assertEquals(emptyList<String>(), shown(todos = listOf(AgendaEntry("a", smallTalk, done = true))))
     }
 
+    /**
+     * The engine asks [LiveSuggest.openingPossible] before building the turns;
+     * wherever it says no, the opening must indeed be empty whatever was said.
+     */
+    @Test
+    fun `the opening is impossible exactly where it is always empty`() {
+        val said = listOf(me("你好"))
+        for (todos in listOf(agenda, emptyList(), listOf(AgendaEntry("x", "  ")))) {
+            for (elapsed in listOf(0L, L.OPENING_MAX_MS - 1, L.OPENING_MAX_MS)) {
+                for (running in listOf(true, false)) {
+                    if (!L.openingPossible(todos, elapsed, running)) {
+                        assertEquals(emptyList<String>(), shown(todos, said, elapsed, running))
+                    }
+                }
+            }
+        }
+        assertEquals(true, L.openingPossible(agenda, 0, running = true))
+        assertEquals(false, L.openingPossible(emptyList(), 0, running = true))
+        assertEquals(false, L.openingPossible(agenda, L.OPENING_MAX_MS, running = true))
+        assertEquals(false, L.openingPossible(agenda, 0, running = false))
+    }
+
     // ── brief text ───────────────────────────────────────────────────────────
 
     @Test

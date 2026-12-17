@@ -48,7 +48,8 @@ use cpal::{FromSample, SizedSample};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::loopback::{downmix_to_mono, ReopenPolicy, SilencePadder};
+use super::loopback::{downmix_to_mono, SilencePadder};
+use super::reopen::ReopenPolicy;
 use super::resample::LinearResampler;
 use super::{AudioSource, TARGET_SAMPLE_RATE};
 

@@ -77,8 +77,10 @@ class BackfillJobService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val container = parleyContainer
         work = container.appScope.launch {
-            container.runBackfillJob()
-            jobFinished(params, false)
+            // Rescheduled (with the system's backoff) only when what is left
+            // failed for a reason waiting can fix — see BackfillJobRetry.
+            val wantsReschedule = container.runBackfillJob()
+            jobFinished(params, wantsReschedule)
         }
         return true
     }
