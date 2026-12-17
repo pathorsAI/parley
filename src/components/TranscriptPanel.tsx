@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, Puzzle } from "lucide-react";
 import { useStore, speakerKey } from "../lib/store";
 import { displaySpeakerLabel, labelContextOf } from "../lib/speakers/labels";
@@ -65,7 +65,9 @@ export function TranscriptPanel({ variant = "default" }: Readonly<{ variant?: "d
     return () => clearTimeout(timer);
   }, [highlightMs, runs, setHighlightMs, programmaticScroll]);
 
-  const label = (seg: Segment) => displaySpeakerLabel(seg, names, t, labelCtx);
+  const registerRun = useCallback((id: string, el: HTMLElement | null) => {
+    runRefs.current[id] = el;
+  }, []);
 
   if (runs.length === 0) {
     return (
@@ -83,34 +85,18 @@ export function TranscriptPanel({ variant = "default" }: Readonly<{ variant?: "d
         <div className="select-text mx-auto max-w-3xl space-y-4 px-5 py-5">
           {blocks.map((block, bi) => {
             const tail = block[block.length - 1];
-            // The block holding the live (non-final) tail is the speaker talking now.
-            const live = bi === blocks.length - 1 && !tail.isFinal;
             return (
-              <div key={block[0].id}>
-                <div
-                  className={`flex items-center gap-1.5 text-xs font-semibold ${live ? "text-primary" : "text-muted-foreground"}`}
-                >
-                  {label(block[0])}
-                  <ExtensionSourceChip source={block[0].source} />
-                </div>
-                <p className={floating ? "mt-1 text-sm leading-[22px]" : "text-[15px] leading-7"}>
-                  {block.map((seg) => (
-                    <Fragment key={seg.id}>
-                      <span
-                        ref={(el) => {
-                          runRefs.current[seg.id] = el;
-                        }}
-                        className={`${seg.isFinal ? "text-foreground" : "text-muted-foreground"} ${
-                          flashId === seg.id ? "rounded bg-warning" : ""
-                        }`}
-                      >
-                        {seg.text}
-                        {!seg.isFinal && <span className="animate-pulse">▍</span>}
-                      </span>{" "}
-                    </Fragment>
-                  ))}
-                </p>
-              </div>
+              <TranscriptBlock
+                key={block[0].id}
+                block={block}
+                label={displaySpeakerLabel(block[0], names, t, labelCtx)}
+                // The block holding the live (non-final) tail is the speaker talking now.
+                live={bi === blocks.length - 1 && !tail.isFinal}
+                // Only the block holding the flashed run sees the flash change.
+                flashId={flashId !== null && block.some((r) => r.id === flashId) ? flashId : null}
+                floating={floating}
+                registerRun={registerRun}
+              />
             );
           })}
         </div>
@@ -130,6 +116,77 @@ export function TranscriptPanel({ variant = "default" }: Readonly<{ variant?: "d
     </div>
   );
 }
+
+interface TranscriptBlockProps {
+  block: readonly Segment[];
+  label: string;
+  live: boolean;
+  flashId: string | null;
+  floating: boolean;
+  registerRun: (id: string, el: HTMLElement | null) => void;
+}
+
+/**
+ * One speaker's turn. Memoised on its runs' identities (the block array itself
+ * is rebuilt on every update), so a new partial token re-renders the block it
+ * lands in and leaves the rest of a long transcript alone. The mirror into the
+ * meeting window keeps unchanged segments' identities for the same reason.
+ */
+const TranscriptBlock = memo(function TranscriptBlock({
+  block,
+  label,
+  live,
+  flashId,
+  floating,
+  registerRun,
+}: Readonly<TranscriptBlockProps>) {
+  return (
+    <div>
+      <div
+        className={`flex items-center gap-1.5 text-xs font-semibold ${live ? "text-primary" : "text-muted-foreground"}`}
+      >
+        {label}
+        <ExtensionSourceChip source={block[0].source} />
+      </div>
+      <p className={floating ? "mt-1 text-sm leading-[22px]" : "text-[15px] leading-7"}>
+        {block.map((seg) => (
+          <Fragment key={seg.id}>
+            <TranscriptRun seg={seg} flash={flashId === seg.id} registerRun={registerRun} />{" "}
+          </Fragment>
+        ))}
+      </p>
+    </div>
+  );
+}, sameBlockProps);
+
+function sameBlockProps(a: Readonly<TranscriptBlockProps>, b: Readonly<TranscriptBlockProps>): boolean {
+  return (
+    a.label === b.label &&
+    a.live === b.live &&
+    a.flashId === b.flashId &&
+    a.floating === b.floating &&
+    a.registerRun === b.registerRun &&
+    a.block.length === b.block.length &&
+    a.block.every((seg, i) => seg === b.block[i])
+  );
+}
+
+const TranscriptRun = memo(function TranscriptRun({
+  seg,
+  flash,
+  registerRun,
+}: Readonly<{ seg: Segment; flash: boolean; registerRun: (id: string, el: HTMLElement | null) => void }>) {
+  const ref = useCallback((el: HTMLElement | null) => registerRun(seg.id, el), [registerRun, seg.id]);
+  return (
+    <span
+      ref={ref}
+      className={`${seg.isFinal ? "text-foreground" : "text-muted-foreground"} ${flash ? "rounded bg-warning" : ""}`}
+    >
+      {seg.text}
+      {!seg.isFinal && <span className="animate-pulse">▍</span>}
+    </span>
+  );
+});
 
 /** On a line an extension's live source wrote: which source (or extension) it is. */
 function ExtensionSourceChip({ source }: Readonly<{ source: string }>) {
