@@ -135,6 +135,8 @@ export interface MeetingErrorPayload {
 
 export interface MeetingWarningPayload {
   /** "system-audio-silent" | "system-audio-unavailable" |
+   *  "system-audio-call-device-unavailable" (Windows: the separate output the
+   *  call plays on could not be captured) |
    *  "microphone-lost" | "microphone-restored" (the mic came back after a
    *  "microphone-lost") */
   code: string;
