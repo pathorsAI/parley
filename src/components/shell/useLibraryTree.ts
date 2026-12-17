@@ -99,6 +99,27 @@ function toMirroredFolder(f: CloudFolder): MirroredFolder {
 
 const byCreatedAt = (a: { createdAt: number }, b: { createdAt: number }) => a.createdAt - b.createdAt;
 
+/** Window focus re-reads the library (history, folders, orgs) no more often
+ *  than this. Focus is only the backstop: the cross-window events
+ *  (`history://updated`, the folders broadcast) keep it current immediately,
+ *  and during a meeting focus flips between the floating window and this one
+ *  constantly. */
+export const FOCUS_REFRESH_INTERVAL_MS = 30 * 1000;
+
+/** Whether a focus refresh last run at `lastAt` may run again now (and, when
+ *  it may, records now as its last run). */
+function focusRefreshDue(lastAt: { current: number }): boolean {
+  const now = Date.now();
+  if (now - lastAt.current < FOCUS_REFRESH_INTERVAL_MS) return false;
+  lastAt.current = now;
+  return true;
+}
+
+/** Summaries come over IPC as plain JSON, so equal JSON means equal content. */
+function sameSummaries(a: HistoryEntrySummary[], b: HistoryEntrySummary[]): boolean {
+  return a.length === b.length && JSON.stringify(a) === JSON.stringify(b);
+}
+
 export function useLibraryTree(): LibraryTree {
   const { t } = useI18n();
   // Hooks must run unconditionally; the flag just forces cloud UI off in OSS.
@@ -137,17 +158,22 @@ export function useLibraryTree(): LibraryTree {
 
   const reloadSummaries = useCallback(() => {
     listHistory()
-      .then(setSummaries)
+      // Same content → keep the old array, so nothing downstream re-renders.
+      .then((next) => setSummaries((prev) => (sameSummaries(prev, next) ? prev : next)))
       .catch((e) => log.warn("library: summary list failed", { error: String(e) }));
   }, []);
 
+  // When folders + summaries were last read by a load or a focus refresh.
+  const lastLibraryLoadRef = useRef(0);
   useEffect(() => {
+    lastLibraryLoadRef.current = Date.now();
     reloadFolders().catch((e) => log.warn("library: folder load failed", { error: String(e) }));
     reloadSummaries();
   }, [reloadFolders, reloadSummaries, signedIn]);
 
   // The registry and the recordings can both change in another window (or from
-  // a save that just landed) — re-read on the cross-window events and on focus.
+  // a save that just landed) — re-read on the cross-window events (at once) and
+  // on focus (at most every FOCUS_REFRESH_INTERVAL_MS).
   useEffect(() => {
     const unFolders = listenForFoldersUpdated(() => {
       reloadFolders().catch((e) =>
@@ -156,6 +182,7 @@ export function useLibraryTree(): LibraryTree {
     });
     const unHistory = listenForHistoryUpdated(() => reloadSummaries());
     const onFocus = () => {
+      if (!focusRefreshDue(lastLibraryLoadRef)) return;
       reloadFolders().catch(() => {});
       reloadSummaries();
     };
@@ -178,9 +205,13 @@ export function useLibraryTree(): LibraryTree {
       .catch((e) => log.warn("library: list orgs failed", { error: String(e) }));
   }, [signedIn]);
 
+  const lastOrgsLoadRef = useRef(0);
   useEffect(() => {
+    lastOrgsLoadRef.current = Date.now();
     reloadOrgs();
-    const onFocus = () => reloadOrgs();
+    const onFocus = () => {
+      if (focusRefreshDue(lastOrgsLoadRef)) reloadOrgs();
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [reloadOrgs]);
