@@ -260,6 +260,11 @@ extension BackgroundAudioUpload: URLSessionDataDelegate {
         if let status = http?.statusCode, AppSignature.adoptSkew(status: status, body: body) {
             AppLog.sync.info("upload clock skew: adopted server time offset")
         }
+        // A 426 means the cloud no longer accepts this build: the update
+        // prompt comes up. The refusal itself flows on below unchanged, so the
+        // queue keeps the upload exactly as it keeps any other refusal.
+        UpdateRequired.noteStatus(
+            url: http?.url ?? task.originalRequest?.url, status: http?.statusCode)
         let outcome = BackgroundUploadPlan.outcome(
             httpStatus: http?.statusCode, body: body,
             retryAfterHeader: http?.value(forHTTPHeaderField: "Retry-After"), error: error)

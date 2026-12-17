@@ -249,6 +249,14 @@ public actor ParleyStreamClient {
             url: comps.url!, method: "GET", bearerToken: options.bearerToken)
     }
 
+    /// The error a refused upgrade throws. A `426` from the cloud host also
+    /// raises `UpdateRequired`; the `Rejected` is the same either way.
+    static func rejection(for http: HTTPURLResponse, requestURL: URL?) -> Rejected {
+        UpdateRequired.noteStatus(url: http.url ?? requestURL, status: http.statusCode)
+        return Rejected.classify(
+            status: http.statusCode, dateHeader: http.value(forHTTPHeaderField: "Date"))
+    }
+
     /// Connect, send the `start` frame, and start the read + keepalive loops.
     ///
     /// Returns once the socket is open and `start` is on the wire; the
@@ -274,8 +282,7 @@ public actor ParleyStreamClient {
             // A refused upgrade fails the first send; the status it was
             // refused with is on the handshake's response.
             if let http = task.response as? HTTPURLResponse, http.statusCode >= 400 {
-                throw Rejected.classify(
-                    status: http.statusCode, dateHeader: http.value(forHTTPHeaderField: "Date"))
+                throw Self.rejection(for: http, requestURL: task.originalRequest?.url)
             }
             throw error
         }
