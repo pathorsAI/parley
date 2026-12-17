@@ -32,12 +32,15 @@ pub enum SttErrorKind {
     OutOfMemory,
     /// Any other on-device failure.
     Local,
-    /// Parley Cloud refused the app itself, not the session: `426
-    /// app_update_required` (no app signature) or a 403 that is not the
-    /// clock-skew refusal (`app_signature_invalid`, an unknown key). The next
-    /// handshake would be refused the same way, so it is final; it has no
-    /// message of its own and shows the generic connection error.
+    /// Parley Cloud refused the app itself, not the session, with a 403 that
+    /// is not the clock-skew refusal (`app_signature_invalid`, an unknown
+    /// key). The next handshake would be refused the same way, so it is final;
+    /// it has no message of its own and shows the generic connection error.
     AppRefused,
+    /// Parley Cloud no longer accepts this build (`426 app_update_required`).
+    /// Final like [`AppRefused`](Self::AppRefused), but the frontend answers
+    /// it with the "update required" dialog instead of an error.
+    UpdateRequired,
 }
 
 impl SttErrorKind {
@@ -55,6 +58,7 @@ impl SttErrorKind {
             (Self::Local, _) => "local",
             (Self::RegionUnsupported, _) => "region",
             (Self::AppRefused, _) => "refused",
+            (Self::UpdateRequired, _) => "update-required",
             (Self::QuotaExceeded, true) => "quota",
             (Self::Unauthorized, true) => "auth",
             (Self::Unauthorized | Self::Forbidden, false) => "key",
@@ -350,6 +354,7 @@ mod tests {
             (Local, "local", "local"),
             (RegionUnsupported, "region", "region"),
             (AppRefused, "refused", "refused"),
+            (UpdateRequired, "update-required", "update-required"),
         ];
         for (kind, byok, hosted) in table {
             assert_eq!(kind.code(false), byok, "{kind:?}");

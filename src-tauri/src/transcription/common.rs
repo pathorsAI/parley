@@ -367,19 +367,19 @@ async fn connect_within<T>(
 
 /// Open a WebSocket with extra request headers (provider auth lives here).
 /// Bounded by [`CONNECT_TIMEOUT`].
-/// A refused Parley cloud handshake no redial can fix: `426` (the app sent no
-/// signature) or a `403` that is not the clock-skew refusal (checked first by
-/// the caller) — an unsigned or wrongly keyed build must not redial forever
-/// once the cloud enforces app signatures. Any other host's statuses keep
-/// their usual meaning.
+/// A refused Parley cloud handshake no redial can fix: `426` (the cloud no
+/// longer accepts this build) or a `403` that is not the clock-skew refusal
+/// (checked first by the caller) — an unsigned or wrongly keyed build must not
+/// redial forever once the cloud enforces app signatures. Any other host's
+/// statuses keep their usual meaning.
 fn app_refusal(url: &str, status: u16) -> Option<anyhow::Error> {
-    ((status == 426 || status == 403) && crate::app_signature::is_cloud_url(url)).then(|| {
-        SttError::new(
-            SttErrorKind::AppRefused,
-            format!("connect failed: HTTP {status}"),
-        )
-        .into()
-    })
+    let kind = match status {
+        426 => SttErrorKind::UpdateRequired,
+        403 => SttErrorKind::AppRefused,
+        _ => return None,
+    };
+    crate::app_signature::is_cloud_url(url)
+        .then(|| SttError::new(kind, format!("connect failed: HTTP {status}")).into())
 }
 
 pub async fn connect_with_headers(
@@ -858,7 +858,7 @@ mod tests {
         // Unsigned build under enforce, or a wrong / revoked key: final.
         assert_eq!(
             refused_handshake(426, r#"{"error":"app_update_required"}"#, true).await,
-            ("refused", Redial::Never)
+            ("update-required", Redial::Never)
         );
         assert_eq!(
             refused_handshake(403, r#"{"error":"app_signature_invalid"}"#, true).await,

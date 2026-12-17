@@ -11,10 +11,12 @@ const m = vi.hoisted(() => ({
   check: vi.fn(),
   relaunch: vi.fn(),
   invoke: vi.fn(),
+  openUrl: vi.fn(),
   toast: Object.assign(vi.fn(), { loading: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: () => m.check() }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: () => m.relaunch() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => m.openUrl(url) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => m.invoke(...args) }));
 vi.mock("sonner", () => ({ toast: m.toast }));
 vi.mock("./tauriEvents", () => ({ isTauri: () => true }));
@@ -24,7 +26,7 @@ vi.mock("./log", () => ({
   attachConsoleOnce: vi.fn(),
 }));
 
-import { checkForUpdate } from "./update";
+import { DOWNLOAD_URL, checkForUpdate, forceUpdate } from "./update";
 
 /** An Update stand-in whose downloadAndInstall settles the way `outcome` says. */
 function fakeUpdate(outcome: "installs" | "fails") {
@@ -58,6 +60,9 @@ beforeEach(() => {
   m.toast.mockReset();
   m.toast.loading.mockReset();
   m.toast.error.mockReset();
+  m.openUrl.mockReset().mockImplementation(async (url: string) => {
+    m.calls.push(`open ${url}`);
+  });
 });
 
 describe("update & restart", () => {
@@ -114,5 +119,74 @@ describe("update & restart", () => {
     await clickUpdateAndRestart(fakeUpdate("installs"));
     await vi.waitFor(() => expect(m.calls).toContain("relaunch"));
     expect(m.calls).toEqual(["mark_show_on_next_launch", "downloadAndInstall", "relaunch"]);
+  });
+});
+
+// The "update required" dialog's button: update in place, else the download page.
+describe("forceUpdate", () => {
+  it("installs and relaunches through the updater when a build is found", async () => {
+    m.check.mockResolvedValueOnce(fakeUpdate("installs"));
+    const pcts: number[] = [];
+    expect(await forceUpdate((p) => pcts.push(p))).toBe("relaunched");
+    expect(m.calls).toEqual(["mark_show_on_next_launch", "downloadAndInstall", "relaunch"]);
+    expect(m.openUrl).not.toHaveBeenCalled();
+  });
+
+  it("reports download progress", async () => {
+    const update = fakeUpdate("installs");
+    update.downloadAndInstall.mockImplementation(async (...args: unknown[]) => {
+      const onEvent = args[0] as (e: unknown) => void;
+      onEvent({ event: "Started", data: { contentLength: 200 } });
+      onEvent({ event: "Progress", data: { chunkLength: 50 } });
+      onEvent({ event: "Progress", data: { chunkLength: 150 } });
+      onEvent({ event: "Finished" });
+    });
+    m.check.mockResolvedValueOnce(update);
+    const pcts: number[] = [];
+    await forceUpdate((p) => pcts.push(p));
+    expect(pcts).toEqual([25, 100]);
+  });
+
+  it("opens the download page when there is no update", async () => {
+    m.check.mockResolvedValueOnce(null);
+    expect(await forceUpdate(() => {})).toBe("opened");
+    expect(m.openUrl).toHaveBeenCalledWith(DOWNLOAD_URL);
+  });
+
+  it("opens the download page when the check fails", async () => {
+    m.check.mockRejectedValueOnce(new Error("offline"));
+    expect(await forceUpdate(() => {})).toBe("opened");
+    expect(m.openUrl).toHaveBeenCalledWith(DOWNLOAD_URL);
+  });
+
+  it("opens the download page when the install fails", async () => {
+    m.check.mockResolvedValueOnce(fakeUpdate("fails"));
+    expect(await forceUpdate(() => {})).toBe("opened");
+    expect(m.calls).toEqual([
+      "mark_show_on_next_launch",
+      "downloadAndInstall",
+      "clear_show_on_next_launch",
+      `open ${DOWNLOAD_URL}`,
+    ]);
+  });
+
+  it("says reopen when the install finished but the relaunch did not", async () => {
+    m.relaunch.mockRejectedValue(new Error("translocated"));
+    m.check.mockResolvedValueOnce(fakeUpdate("installs"));
+    expect(await forceUpdate(() => {})).toBe("reopen");
+    expect(m.openUrl).not.toHaveBeenCalled();
+  });
+
+  it("reports an error only when the updater and the browser both fail", async () => {
+    m.check.mockResolvedValueOnce(null);
+    m.openUrl.mockRejectedValueOnce(new Error("no browser"));
+    expect(await forceUpdate(() => {})).toBe("error");
+  });
+
+  it("never shows the update toast", async () => {
+    m.check.mockResolvedValueOnce(fakeUpdate("fails"));
+    await forceUpdate(() => {});
+    expect(m.toast).not.toHaveBeenCalled();
+    expect(m.toast.error).not.toHaveBeenCalled();
   });
 });
