@@ -553,3 +553,14 @@ export const extensionInvokeAction = (args: {
 /** Answer an `extension://import` request. */
 export const extensionReply = (args: { requestId: string; ok: boolean; data?: unknown; error?: string }) =>
   invoke<void>("extension_reply", args);
+
+// ── Parley app request signature (app_signature.rs) ──────────────────────────
+
+/** The `X-Parley-Signature` value for a request to the Parley cloud, or null
+ *  (no key in this build, or `url` is not on the cloud origin). `token` is the
+ *  bearer token, null for an anonymous request. Call through
+ *  src/lib/cloud/signature.ts. */
+export const cloudSignature = (args: { method: string; url: string; token: string | null }) =>
+  invoke<string | null>("cloud_signature", args);
+/** The cloud refused a signature for clock skew: adopt its `serverTime` (Unix seconds). */
+export const cloudNoteServerTime = (args: { serverTime: number }) => invoke<void>("cloud_note_server_time", args);

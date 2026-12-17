@@ -18,9 +18,11 @@ import Foundation
 /// There are exactly two places in this package that build a request to
 /// `api.parley.tw` — `CloudClient.makeRequest` and the relay's WebSocket
 /// handshake in `ParleyStreamClient.start` — and both get their `URLRequest` from
-/// `request(url:)`. A third call site added later that builds its own
-/// `URLRequest(url:)` would silently ship requests the server cannot attribute,
-/// so the rule for this package is: requests to the cloud start here.
+/// `request(url:method:bearerToken:configure:)`. A third call site added later
+/// that builds its own `URLRequest(url:)` would silently ship requests the
+/// server cannot attribute — and, since app signature v1, requests a hosted
+/// cloud in `enforce` mode refuses — so the rule for this package is: requests
+/// to the cloud start here, and come out of here finished and signed.
 ///
 /// The WebSocket handshake can carry headers (`URLSessionWebSocketTask` sends
 /// the request's header fields on the upgrade), so the `?client=` query
@@ -89,10 +91,29 @@ public enum ParleyClientIdentity {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
     }
 
-    /// The one way this package starts a request to the cloud. See the type doc.
-    public static func request(url: URL) -> URLRequest {
+    /// The one way this package builds a request to the cloud. See the type doc.
+    ///
+    /// Builds *and finalises*: the build header first, then `configure` (body,
+    /// content type, timeout, extra headers), then `Authorization`, and the
+    /// app signature (`AppSignature`) last of all — the signature covers the
+    /// method, the final URL and the bearer token, so nothing it covers may
+    /// change after it. Because every cloud request comes out of this one
+    /// function already signed, a new call site cannot forget to sign; a
+    /// caller that changes method, URL or token afterwards has to call
+    /// `AppSignature.sign` again (a deferred send re-signs on purpose to get a
+    /// fresher timestamp).
+    public static func request(
+        url: URL, method: String = "GET", bearerToken: String?,
+        configure: (inout URLRequest) -> Void = { _ in }
+    ) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue(current, forHTTPHeaderField: headerName)
+        request.httpMethod = method
+        configure(&request)
+        if let bearerToken {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        }
+        AppSignature.sign(&request)
         return request
     }
 }

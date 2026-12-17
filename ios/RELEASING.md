@@ -73,6 +73,22 @@ profiles and the keychain and **never touches a certificate**.
 Profiles are per-run on purpose: creating them is silent and free, and a fresh
 one can never be stale against the certificate or the bundle ids' capabilities.
 
+### The app signing key
+
+| secret / variable | what it is |
+| --- | --- |
+| `PARLEY_APP_SIGNING_KEY_IOS` (secret) | the iOS key of Parley app request signature v1, the same string the cloud holds in `APP_SIGNATURE_KEYS` |
+| `PARLEY_APP_SIGNING_KID_IOS` (variable) | its key id, `[a-z0-9-]{1,16}`, e.g. `ios-1` |
+
+The archive step passes both to `xcodebuild` as environment variables (not
+build settings, which xcodebuild prints into each script phase's log), and the
+app target's pre-build script (`ios/scripts/gen-app-signing-key.sh`) compiles
+the key in masked. An empty secret is a warning, not a failure: the build sends
+no signature. After export, a step fails the run if the raw key string appears
+anywhere in the archived `.app` or the unzipped IPA. Rotating the key means a
+new kid and key here and on the cloud; old builds keep the old kid until the
+cloud drops it.
+
 ### Both xcodebuild steps sign manually, and neither may mint anything
 
 The archive is given a generated `.xcconfig`; the export is given a generated

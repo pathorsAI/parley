@@ -140,7 +140,15 @@ final class BackgroundAudioUpload: NSObject, @unchecked Sendable {
             task = existing
             isNew = false
         } else {
-            let created = session.uploadTask(with: request, fromFile: fileURL)
+            // Re-signed here, as the task is created, rather than trusting the
+            // signature the request was built with: the cloud accepts a
+            // timestamp up to 7 days old on these two PUT routes only because a
+            // background session may send them long after this line, so the
+            // clock should start now. An attached task (above) keeps the
+            // request it was created with — the system persisted it, and it is
+            // bounded by `BackgroundUploadPlan.resourceTimeout` (48 h).
+            let created = session.uploadTask(
+                with: AppSignature.signed(request), fromFile: fileURL)
             created.taskDescription = description
             created.countOfBytesClientExpectsToSend = Int64(bytes)
             created.countOfBytesClientExpectsToReceive = 4_096
@@ -244,6 +252,14 @@ extension BackgroundAudioUpload: URLSessionDataDelegate {
         let body = bodies.removeValue(forKey: task.taskIdentifier) ?? Data()
         lock.unlock()
         let http = task.response as? HTTPURLResponse
+        // The one place a background transfer's status is seen. A clock-skew
+        // refusal (app signature v1) teaches the offset here, so the
+        // uploader's own retry — the next part, or the next pass — is signed
+        // with the server's time. The refusal itself still flows on below as
+        // an ordinary 403 (a pass-stopping status, never a sign-out).
+        if let status = http?.statusCode, AppSignature.adoptSkew(status: status, body: body) {
+            AppLog.sync.info("upload clock skew: adopted server time offset")
+        }
         let outcome = BackgroundUploadPlan.outcome(
             httpStatus: http?.statusCode, body: body,
             retryAfterHeader: http?.value(forHTTPHeaderField: "Retry-After"), error: error)

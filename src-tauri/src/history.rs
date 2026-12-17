@@ -190,12 +190,15 @@ async fn fetch_cloud_audio(url: &str, token: &str) -> Result<Vec<u8>, String> {
         .timeout(AUDIO_DOWNLOAD_TIMEOUT)
         .build()
         .map_err(|e| e.to_string())?;
-    let res = client
-        .get(url)
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+    let build = crate::transcription::parley::client_id();
+    let res = crate::app_signature::send_signed("GET", url, token, || {
+        client
+            .get(url)
+            .bearer_auth(token)
+            .header("X-Parley-Client", &build)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if !res.status().is_success() {
         return Err(format!("audio download failed: {}", res.status()));
     }
@@ -548,6 +551,33 @@ mod tests {
     }
 
     use super::{apply_rename, looks_like_audio, read_range, MAX_AUDIO_RANGE_BYTES};
+
+    #[tokio::test]
+    async fn the_cloud_audio_download_is_signed_only_with_a_key() {
+        use crate::app_signature::{test_override, test_signer, Signer};
+        use crate::test_http::serve;
+        // The mock answers as JSON, so the download itself is refused after
+        // the fact; only the requests it sent matter here.
+        let server = serve(vec![("GET /recordings/r1/audio", vec![(200, "OggS")])]).await;
+        let url = format!("{}/recordings/r1/audio", server.base);
+
+        let guard = test_override(test_signer(&server.base));
+        let _ = super::fetch_cloud_audio(&url, "tok").await;
+        drop(guard);
+        let _none = test_override(Signer::new(None, &server.base));
+        let _ = super::fetch_cloud_audio(&url, "tok").await;
+
+        let requests = server.requests();
+        let client = crate::transcription::parley::client_id();
+        assert!(requests[0]
+            .header("x-parley-signature")
+            .is_some_and(|h| h.starts_with("v1;k=desktop-test;t=")));
+        assert_eq!(requests[1].header("x-parley-signature"), None);
+        for r in &requests {
+            assert_eq!(r.header("authorization"), Some("Bearer tok"));
+            assert_eq!(r.header("x-parley-client"), Some(client.as_str()));
+        }
+    }
     use serde_json::json;
 
     #[test]

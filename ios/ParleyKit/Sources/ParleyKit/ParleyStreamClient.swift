@@ -123,14 +123,62 @@ public actor ParleyStreamClient {
     /// at once, `426` not an upgrade.
     public struct Rejected: Error, Equatable {
         public let status: Int
+        /// A `403` judged to be `app_signature_skew` (see `classify`). The
+        /// server's offset has been adopted, so one more handshake is worth
+        /// making.
+        public let isSignatureSkew: Bool
 
-        public init(status: Int) {
+        public init(status: Int, isSignatureSkew: Bool = false) {
             self.status = status
+            self.isSignatureSkew = isSignatureSkew
         }
 
         /// The account is out of transcription quota: the same refusal the
         /// in-session `quota_exceeded` is, and just as pointless to redial.
         public var isQuotaExceeded: Bool { status == 402 }
+
+        /// App signature v1: `426 app_update_required` (this build sends no
+        /// signature) and a `403` that is not clock skew (a wrong or revoked
+        /// key) are refused identically on every redial, so a caller stops
+        /// redialling and surfaces its generic connection error. Neither signs
+        /// anybody out. A skew `403` is not fatal: the offset is stored, and
+        /// the caller's normal redial goes out with the corrected time.
+        public var isFatalForRedial: Bool {
+            status == 426 || (status == 403 && !isSignatureSkew)
+        }
+
+        /// How far the server's clock may be from ours before a refused
+        /// handshake is read as clock skew. The server's window is 300 s.
+        static let skewThreshold: Int64 = 240
+
+        /// Classify a refused upgrade. `URLSessionWebSocketTask` does not
+        /// expose the refusal's body, so the JSON `serverTime` of a skew
+        /// answer cannot be read here. The response's HTTP `Date` header (set
+        /// by the server's edge on every answer) stands in: a `403` whose
+        /// `Date` is more than `skewThreshold` from our signing clock
+        /// (`AppSignature.timestamp`, offset included) is skew, and that
+        /// `Date` becomes the offset. Once adopted, the next refusal reads as
+        /// in-window, so a skew is redialled at most once before it counts as
+        /// fatal. Without a `Date` header a `403` is fatal.
+        static func classify(status: Int, dateHeader: String?, now: Date = Date()) -> Rejected {
+            guard status == 403, let dateHeader,
+                let serverDate = Self.httpDate(dateHeader)
+            else { return Rejected(status: status) }
+            let serverTime = Int64(serverDate.timeIntervalSince1970)
+            guard abs(serverTime - AppSignature.timestamp(now: now)) > skewThreshold else {
+                return Rejected(status: status)
+            }
+            AppSignature.adoptServerTime(serverTime, localNow: now)
+            return Rejected(status: status, isSignatureSkew: true)
+        }
+
+        static func httpDate(_ value: String) -> Date? {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(identifier: "GMT")
+            formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+            return formatter.date(from: value)
+        }
     }
 
     /// Chunks held between the audio thread and the socket. A tap chunk is
@@ -185,6 +233,22 @@ public actor ParleyStreamClient {
         self.sink = continuation
     }
 
+    /// The WebSocket upgrade request. The build header and the app signature
+    /// ride the upgrade like any other header — see `ParleyClientIdentity` for
+    /// why this, and not `URLRequest(url:)`, is how a request to the cloud is
+    /// started. An upgrade is a `GET` as far as the signature is concerned.
+    ///
+    /// No retry happens here; a refused handshake throws `Rejected`, whose
+    /// `isFatalForRedial` tells the caller whether its normal redial is worth
+    /// it (see `Rejected.classify` for how a skew is recognised without the
+    /// refusal's body).
+    static func handshakeRequest(_ options: Options) -> URLRequest {
+        var comps = URLComponents(url: options.streamURL, resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "feature", value: options.feature)]
+        return ParleyClientIdentity.request(
+            url: comps.url!, method: "GET", bearerToken: options.bearerToken)
+    }
+
     /// Connect, send the `start` frame, and start the read + keepalive loops.
     ///
     /// Returns once the socket is open and `start` is on the wire; the
@@ -194,15 +258,7 @@ public actor ParleyStreamClient {
     /// as an `.error` event, exactly as one later in the session would.
     public func start() async throws {
         guard !spent.withLock({ $0 }) else { throw Spent() }
-        var comps = URLComponents(url: options.streamURL, resolvingAgainstBaseURL: false)!
-        comps.queryItems = [URLQueryItem(name: "feature", value: options.feature)]
-        // The build header rides the upgrade request like any other header —
-        // see `ParleyClientIdentity` for why this, and not `URLRequest(url:)`,
-        // is how a request to the cloud is started.
-        var req = ParleyClientIdentity.request(url: comps.url!)
-        req.setValue("Bearer \(options.bearerToken)", forHTTPHeaderField: "Authorization")
-
-        let task = URLSession.shared.webSocketTask(with: req)
+        let task = URLSession.shared.webSocketTask(with: Self.handshakeRequest(options))
         self.task = task
 
         let sink = self.onEvent
@@ -217,8 +273,9 @@ public actor ParleyStreamClient {
         } catch {
             // A refused upgrade fails the first send; the status it was
             // refused with is on the handshake's response.
-            if let status = (task.response as? HTTPURLResponse)?.statusCode, status >= 400 {
-                throw Rejected(status: status)
+            if let http = task.response as? HTTPURLResponse, http.statusCode >= 400 {
+                throw Rejected.classify(
+                    status: http.statusCode, dateHeader: http.value(forHTTPHeaderField: "Date"))
             }
             throw error
         }

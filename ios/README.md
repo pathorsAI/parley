@@ -63,6 +63,20 @@ It is built from McBopomofo's MIT-licensed lexicon data — see
 doc. If Xcode ships a build without the file in `ParleyKit_ParleyKit.bundle`, the
 package graph is cached: clear the project's DerivedData and build again.
 
+### App request signature
+
+Release builds from the official release workflow sign every request to the
+Parley cloud with a build-time key (`X-Parley-Signature`, see `AppSignature` in
+ParleyKit). The key comes from `PARLEY_APP_SIGNING_KEY` / `PARLEY_APP_SIGNING_KID`
+in the environment of `xcodebuild`; `scripts/gen-app-signing-key.sh` writes it, masked,
+into `App/Generated/AppSigningKey.generated.swift`, which is gitignored.
+
+A build you make yourself has no key: it compiles, tests and runs exactly the
+same, but sends no signature, and hosted Parley may refuse its requests
+(`426 app_update_required`). The key in an official build can be extracted by
+anyone who disassembles it; the signature makes scripting the API harder, it
+does not prove a request came from an unmodified app.
+
 ## Localization
 
 The app ships in **English and Traditional Chinese**, same rule as the desktop

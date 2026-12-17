@@ -189,8 +189,25 @@ jobs:
       # commits for developers archiving on their own Macs. An xcconfig passed
       # here beats both (`man xcodebuild`), and asc_signing.py generates it with
       # a per-target lookup keyed on PRODUCT_BUNDLE_IDENTIFIER.
+      #
+      # The app signing key (Parley app request signature v1) reaches the app
+      # target's pre-build script phase (ios/scripts/gen-app-signing-key.sh),
+      # which writes it masked into a gitignored Swift file it compiles — never
+      # Info.plist, which is plaintext inside the IPA, and never the generated
+      # signing xcconfig, which is asc_signing.py's. Through the environment
+      # rather than a build setting: the script phase's log lists build
+      # settings, not the process environment. An empty secret (a
+      # fork, a repo that has not provisioned one) archives a build that sends
+      # no signature: hosted Parley in `enforce` mode would refuse it, so say
+      # so, but do not fail.
       - name: Archive
+        env:
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_IOS }}
+          PARLEY_APP_SIGNING_KID: ${{ vars.PARLEY_APP_SIGNING_KID_IOS }}
         run: |
+          if [ -z "$PARLEY_APP_SIGNING_KEY" ]; then
+            echo "::warning::PARLEY_APP_SIGNING_KEY_IOS is empty: this build sends no app signature (see ios/RELEASING.md)"
+          fi
           cd ios/App
           xcodebuild -project Parley.xcodeproj -scheme Parley \
             -configuration Release \
@@ -214,6 +231,36 @@ jobs:
             -exportOptionsPlist "${{ steps.signing.outputs.export_options }}" \
             -exportPath "$RUNNER_TEMP/export"
           ls -la "$RUNNER_TEMP/export"
+
+      # The key must reach the binary only masked (pad + key XOR pad). Look for
+      # the raw string everywhere it could leak: the archived .app and the
+      # exported IPA, unzipped — binaries, plists, resources, frameworks,
+      # extensions. The pattern goes to grep on a file descriptor, never on the
+      # command line. Skipped when there is no key.
+      - name: Check the app signing key is not in the build in plaintext
+        env:
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_IOS }}
+        run: |
+          if [ -z "$PARLEY_APP_SIGNING_KEY" ]; then
+            echo "No app signing key in this run; nothing to check."
+            exit 0
+          fi
+          ipa="$(find "$RUNNER_TEMP/export" -name '*.ipa' -maxdepth 1 | head -1)"
+          rm -rf "$RUNNER_TEMP/ipa-check"
+          mkdir -p "$RUNNER_TEMP/ipa-check"
+          ditto -x -k "$ipa" "$RUNNER_TEMP/ipa-check"
+          found=0
+          for dir in "$RUNNER_TEMP/Parley.xcarchive/Products" "$RUNNER_TEMP/ipa-check"; do
+            if grep -r -l -a -F -f <(printf '%s\n' "$PARLEY_APP_SIGNING_KEY") "$dir"; then
+              found=1
+            fi
+          done
+          rm -rf "$RUNNER_TEMP/ipa-check"
+          if [ "$found" -ne 0 ]; then
+            echo "::error::the app signing key appears in plaintext in the files listed above"
+            exit 1
+          fi
+          echo "The app signing key does not appear in plaintext in the archive or the IPA."
 
       # Uploading as its own step rather than letting the export do it: when the
       # two are one command, an upload rejection reads like an export failure.
