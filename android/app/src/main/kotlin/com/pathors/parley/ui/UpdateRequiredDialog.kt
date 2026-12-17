@@ -18,14 +18,14 @@ import com.pathors.parley.BuildConfig
 import com.pathors.parley.R
 import com.pathors.parley.kit.AppSignature
 import com.pathors.parley.kit.UpdateRequired
+import com.pathors.parley.meeting.MeetingService
 
 /**
  * The app-wide "update Parley" prompt, shown over whatever screen is up once
  * the cloud has refused this build ([UpdateRequired]).
  *
- * It only overlays the UI: a meeting in progress keeps recording (the
- * foreground notification can still pause or stop it), nobody is signed out,
- * and queued uploads stay queued. The copy deliberately says only that an
+ * It only overlays the UI and waits for a meeting in progress to end, nobody
+ * is signed out, and queued uploads stay queued. The copy deliberately says only that an
  * update is needed, never why.
  *
  * An official build (one with a signing key) cannot put it away — no
@@ -40,6 +40,11 @@ fun UpdateRequiredHost() {
     val dismissed by UpdateRequired.dismissed.collectAsState()
     val hasKey = AppSignature.hasKey
     if (!UpdateRequired.shouldShow(required, dismissed, hasKey)) return
+    // Not over a meeting in progress: in an official build the prompt cannot
+    // be put away, and it would sit on top of the Stop button. It appears as
+    // soon as the meeting ends.
+    val meeting by MeetingService.activeSession.collectAsState()
+    if (meeting != null) return
     UpdateRequiredDialog(dismissible = UpdateRequired.isDismissible(hasKey))
 }
 
