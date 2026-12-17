@@ -62,6 +62,13 @@ object RecordingFiles {
         File(directory(context), "meeting-$startedAtMs.ogg")
 
     /**
+     * Where the live transcript of the recording in [audio] is kept while it
+     * records: `<base>.segments.json` beside `<base>.ogg`. See [SegmentsSidecar].
+     */
+    fun segmentsSidecarFor(audio: File): File =
+        File(audio.parentFile, audio.name.removeSuffix(OGG_SUFFIX) + SIDECAR_SUFFIX)
+
+    /**
      * Rescue Ogg files left behind by a recording that never finished.
      *
      * Two things leave one:
@@ -78,11 +85,15 @@ object RecordingFiles {
      *    saved), which means a recording whose `uploader.enqueue` threw stays on
      *    disk with nobody to claim it. This claims it.
      *
-     * Adopted with **no transcript at all**, on purpose. The coverage check
-     * reads an empty transcript as one whole-file gap and the backfill queue
-     * transcribes every second of it — the same machinery as any other
-     * under-transcribed recording, with nothing special-cased. Mirrors iOS
-     * `App/Parley/MeetingUploader.swift:398-459`.
+     * Adopted with the live transcript the session last wrote beside it
+     * ([SegmentsSidecar]), or with **no transcript at all** when there is none
+     * (or it does not parse). Either way the coverage check measures what is
+     * there against the audio, and the backfill queue transcribes the gaps —
+     * an empty transcript reads as one whole-file gap — the same machinery as
+     * any other under-transcribed recording, with nothing special-cased. The
+     * sidecar matters most where that machinery cannot help: a recording past
+     * the hosted transcription limit, which backfill can never redo (#853).
+     * Mirrors iOS `App/Parley/MeetingUploader.swift:398-459`.
      *
      * Duration is estimated from the file size, because a file that was never
      * finished has no header to ask. Opus here is a constant
@@ -154,7 +165,25 @@ object RecordingFiles {
                 Log.w(TAG, "could not adopt ${file.name}", t)
             }
         }
+        deleteStaleSidecars(directory)
         return adopted
+    }
+
+    /**
+     * Drop transcript sidecars whose recording is gone — the audio was
+     * discarded, adopted or enqueued, and the delete that should have followed
+     * did not get to run. Nothing reads a sidecar without its audio.
+     */
+    private fun deleteStaleSidecars(directory: File) {
+        val sidecars = directory.listFiles { file ->
+            file.isFile && (file.name.endsWith(SIDECAR_SUFFIX) || file.name.endsWith("$SIDECAR_SUFFIX.tmp"))
+        } ?: return
+        for (sidecar in sidecars) {
+            val base = sidecar.name.substringBefore(SIDECAR_SUFFIX)
+            if (!File(directory, base + OGG_SUFFIX).exists() || sidecar.name.endsWith(".tmp")) {
+                sidecar.deleteQuietly()
+            }
+        }
     }
 
     private suspend fun adopt(
@@ -164,6 +193,7 @@ object RecordingFiles {
     ): Boolean {
         val estimate = estimateDurationMs(file.length())
         val startedAtMs = startedAtMsOf(file)
+        val sidecar = segmentsSidecarFor(file)
         if (estimate < MeetingUploader.MIN_LIVE_DURATION_MS) {
             // Under two seconds of audio: a tap of the record button, a file the
             // encoder opened and never wrote to, or the remains of a discard.
@@ -171,8 +201,11 @@ object RecordingFiles {
             // directory from growing a permanent tail of scraps.
             Log.i(TAG, "dropping ${file.name}: ${estimate.toLong()} ms is not a meeting")
             file.deleteQuietly()
+            sidecar.deleteQuietly()
             return false
         }
+        val segments = SegmentsSidecar.read(sidecar)
+        if (segments.isNotEmpty()) Log.i(TAG, "${file.name}: ${segments.size} segment(s) from its sidecar")
         // `enqueue` MOVES the file into the queue directory, which is what makes
         // this idempotent: a second sweep finds nothing left to adopt.
         val id = uploader.enqueue(
@@ -180,11 +213,14 @@ object RecordingFiles {
                 audio = file,
                 title = title(startedAtMs),
                 durationMs = estimate,
-                segments = emptyList(),
+                segments = segments,
                 startedAtMs = startedAtMs,
                 source = RecordingSource.LIVE,
             ),
         )
+        // The transcript is in the manifest now (or the recording was dropped
+        // as too short); the sidecar has done its job either way.
+        sidecar.deleteQuietly()
         return id != null
     }
 
@@ -218,5 +254,6 @@ object RecordingFiles {
             ?: System.currentTimeMillis()
 
     private const val OGG_SUFFIX = ".ogg"
+    private const val SIDECAR_SUFFIX = ".segments.json"
     private const val NAME_PREFIX = "meeting-"
 }

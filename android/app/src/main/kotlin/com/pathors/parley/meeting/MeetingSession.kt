@@ -365,6 +365,13 @@ class MeetingSession(
     private val bridge = RelayAudioBridge()
     private val bridgeSink = RelaySink { chunk -> bridge.send(chunk) }
     private var encoder: OggOpusEncoder? = null
+
+    /**
+     * The live transcript's finals on disk beside [encoder]'s file, so a
+     * process that dies mid-meeting does not take the transcript with it
+     * (#853). Created with the encoder; see [SegmentsSidecar].
+     */
+    @Volatile private var sidecar: SegmentsSidecar? = null
     private var captureJob: Job? = null
     private var eventsJob: Job? = null
     private var tickerJob: Job? = null
@@ -467,6 +474,12 @@ class MeetingSession(
             return
         }
         this.encoder = encoder
+        sidecar = SegmentsSidecar(
+            file = RecordingFiles.segmentsSidecarFor(encoder.file),
+            scope = scope,
+            snapshot = ::finalSegments,
+            onFailure = { Log.w(TAG, "could not write the transcript sidecar", it) },
+        )
 
         val client = newRelay(token, leg = 0, timeOffsetMs = 0)
         relay = client
@@ -525,6 +538,9 @@ class MeetingSession(
         when (event) {
             is SttRelayEvent.Segment -> {
                 upsert(event.segment)
+                // Throttled inside; the tentative tail is never persisted, so
+                // only a final is worth a write.
+                if (event.segment.isPersistedFinal()) sidecar?.changed()
                 // Words arriving are the proof a reconnect worked, even when the
                 // handshake outlived the wait in [scheduleReconnect] and so was
                 // never counted there.
@@ -847,6 +863,9 @@ class MeetingSession(
         clock = clock.paused(SystemClock.elapsedRealtime())
         publishElapsed()
         mic.pause()
+        // A pause is a natural moment to be current on disk: nothing new
+        // arrives until resume() except the parked leg's tail.
+        sidecar?.flush()
         reconnectJob?.cancel()
         reconnectJob = null
         _issue.compareAndSet(TranscriptionIssue.RECONNECTING, null)
@@ -1028,11 +1047,17 @@ class MeetingSession(
             if (saved) return@withLock
             saved = true
 
+            // The relay has flushed its tail by now: put the finished
+            // transcript on disk before anything below can be killed halfway.
+            val sidecar = this.sidecar
+            sidecar?.let { withContext(Dispatchers.IO) { it.writeNow() } }
+
             // stop() can win the race against capture() reaching the encoder, so
             // there may be nothing to finish.
             val encoder = this.encoder
             val audio = encoder?.let { withContext(Dispatchers.IO) { finishEncoder(it) } }
             if (encoder == null || audio == null) {
+                sidecar?.let { withContext(Dispatchers.IO) { it.delete() } }
                 // The meeting the name and folder were for is over: the next
                 // one must not be saved under them.
                 onChoicesSaved()
@@ -1065,10 +1090,14 @@ class MeetingSession(
                     )
                 )
             } catch (e: Throwable) {
+                // The sidecar stays: the audio is still in the recordings
+                // directory, and the next launch adopts it with this transcript.
                 onChoicesSaved()
                 _state.value = MeetingState.Failed(MeetingFailure.UPLOAD_FAILED, e.message)
                 return@withLock
             }
+            // In the queue with its transcript (or dropped as too short).
+            sidecar?.let { withContext(Dispatchers.IO) { it.delete() } }
             // Saved under them (or dropped as too short): the next meeting
             // starts unnamed and unfiled.
             onChoicesSaved()
@@ -1147,6 +1176,7 @@ class MeetingSession(
         // recording that has already been saved.
         if (!beginFinishing()) return
         release(CaptureEnding.DISCARDED)
+        runCatching { sidecar?.delete() }
         synchronized(byId) {
             byId.clear()
             _segments.value = emptyList()
@@ -1188,10 +1218,14 @@ class MeetingSession(
         }
     }
 
+    /** A final run, not the tentative tail — what the cloud persists. */
+    private fun TranscriptSegment.isPersistedFinal(): Boolean =
+        isFinal && !id.endsWith(MeetingUploader.TAIL_SUFFIX)
+
     /** Finals only, tentative tail dropped — what the cloud persists. */
     private fun finalSegments(): List<TranscriptSegmentDto> =
         synchronized(byId) { byId.values.toList() }
-            .filter { it.isFinal && !it.id.endsWith(MeetingUploader.TAIL_SUFFIX) }
+            .filter { it.isPersistedFinal() }
             .map {
                 TranscriptSegmentDto(
                     id = it.id,
