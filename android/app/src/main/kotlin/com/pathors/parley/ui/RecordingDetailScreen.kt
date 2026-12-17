@@ -205,7 +205,10 @@ fun RecordingDetailScreen(
     // What the screen renders, and therefore what "copy the transcript" means
     // here: the tentative tail a live session leaves behind never reaches this
     // screen, so it must not reach the clipboard either.
-    val readable = state.meta?.segments?.filter { it.isFinal }.orEmpty()
+    // Remembered on the meta: the filter walks the whole transcript, and this
+    // body recomposes far more often than the meta changes.
+    val loadedMeta = state.meta
+    val readable = remember(loadedMeta) { loadedMeta?.segments?.filter { it.isFinal }.orEmpty() }
     val openPicker = {
         viewModel.refreshDirectory()
         choosingFolder = true
