@@ -38,11 +38,18 @@ pub struct ReopenPolicy {
 
 impl ReopenPolicy {
     pub fn new() -> Self {
+        Self::starting_at(Duration::ZERO)
+    }
+
+    /// A policy for a capture that first becomes wanted at `now` (the Windows
+    /// loopback's second endpoint, added mid-meeting): its first try is due
+    /// at once and its outage clock starts then, not at the meeting's start.
+    pub fn starting_at(now: Duration) -> Self {
         Self {
             failures: 0,
-            retry_at: Duration::ZERO,
+            retry_at: now,
             opened_at: None,
-            down_since: Some(Duration::ZERO),
+            down_since: Some(now),
             warned: false,
         }
     }
@@ -216,6 +223,16 @@ mod tests {
         let mut r = ReopenPolicy::new();
         r.open_failed(ms(0));
         assert!(r.should_warn(ms(3_000)));
+    }
+
+    #[test]
+    fn a_capture_added_mid_meeting_counts_its_outage_from_then() {
+        let mut r = ReopenPolicy::starting_at(ms(600_000));
+        assert!(r.should_try(ms(600_000)));
+        r.open_failed(ms(600_000));
+        // Not "down since the meeting started": no warning for 3 s.
+        assert!(!r.should_warn(ms(602_999)));
+        assert!(r.should_warn(ms(603_000)));
     }
 
     #[test]

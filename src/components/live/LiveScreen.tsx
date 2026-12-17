@@ -11,7 +11,7 @@ import { useStore, isMeetingActive } from "../../lib/store";
 import { isWindows } from "../../lib/platform";
 import { SILENCE_GRACE_MS, SILENCE_PROMPT_MS } from "../../lib/meeting/silenceGuard";
 import { meetingCommand } from "../../lib/meeting/meetingWindow";
-import { useI18n } from "../../i18n";
+import { useI18n, type TranslationKey } from "../../i18n";
 import { MeetingView } from "../MeetingView";
 import { CoachFeed } from "./CoachFeed";
 import { TodosPanel } from "../sidebar/TodosPanel";
@@ -28,24 +28,36 @@ import { ExtensionLiveStrip } from "../extensions/ExtensionLiveStrip";
  * The trigger is the `meeting://warning` event on both platforms, but the
  * cause differs, and so does the sentence: on macOS it is almost always the
  * missing "System Audio Recording" grant; on Windows loopback needs no grant,
- * so the only way to get here is having no output device to capture.
+ * so the only way to get here is having no output device to capture — or,
+ * when a call plays on its own communications output (a Bluetooth headset's
+ * Hands-Free side), that output being impossible to capture.
  */
 function SystemAudioBanner() {
   const { t } = useI18n();
   const warning = useStore((s) => s.systemAudioWarning);
+  const callDeviceWarning = useStore((s) => s.systemAudioCallDeviceWarning);
   const setSystemAudioWarning = useStore((s) => s.setSystemAudioWarning);
+  const setSystemAudioCallDeviceWarning = useStore((s) => s.setSystemAudioCallDeviceWarning);
 
-  if (!warning) return null;
+  if (!warning && !callDeviceWarning) return null;
+  // Nothing captured at all outranks one output missing.
+  let message: TranslationKey = "meeting.warning.systemAudioCallDeviceBanner";
+  if (warning) {
+    message = isWindows() ? "meeting.warning.systemAudioBanner.windows" : "meeting.warning.systemAudioBanner";
+  }
   return (
     <div className="flex shrink-0 items-center gap-2 border-b border-warning-border bg-warning px-3 py-1.5 text-xs text-warning-foreground">
       <MicOff className="size-3.5 shrink-0" />
       <span className="min-w-0 flex-1">
-        {t(isWindows() ? "meeting.warning.systemAudioBanner.windows" : "meeting.warning.systemAudioBanner")}
+        {t(message)}
       </span>
       <button
         type="button"
         aria-label={t("common.dismiss")}
-        onClick={() => setSystemAudioWarning(false)}
+        onClick={() => {
+          setSystemAudioWarning(false);
+          setSystemAudioCallDeviceWarning(false);
+        }}
         className="grid size-5 shrink-0 place-items-center rounded hover:bg-warning-border/40"
       >
         <X className="size-3.5" />
