@@ -100,15 +100,60 @@ async function writeSession(): Promise<void> {
   }
 }
 
+/**
+ * Every field {@link snapshot} (and {@link mcpSession}, which picks the store)
+ * reads, by reference. Store slices are updated immutably, so an unchanged
+ * tuple means the snapshot would be the same — prosody ticks during a
+ * recording and playhead ticks during a replay don't touch any of these.
+ */
+function mirroredFields(s: ParleyState): readonly unknown[] {
+  return [
+    s.replay,
+    s.appMode,
+    s.studyTab,
+    s.loadedHistoryId,
+    s.liveMeetingId,
+    s.meetingStatus,
+    s.segments,
+    s.speakerNames,
+    s.todos,
+    s.evaluations,
+    s.findings,
+    s.brief,
+    s.actionItems,
+    s.deliveryAssessment,
+  ];
+}
+
+function sameFields(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+}
+
+/** Quiet period before a write once changes stop. */
+const WRITE_DEBOUNCE_MS = 600;
+/** A write is guaranteed this long after the first pending change, even while
+ *  the transcript keeps updating — so the mirror stays near real time. */
+const WRITE_MAX_WAIT_MS = 1500;
+
 /** Start mirroring session state to disk. Returns a teardown function. */
 export function initSessionSync(): () => void {
   if (!isTauri()) return () => {};
-  // Any change at all, in either store; debounced because transcript updates
-  // often. Seeded once on startup.
-  const debouncer = createDebouncer(600);
+  // A change to anything the snapshot reads, in either store; debounced
+  // because the transcript updates often, with a max wait so a busy meeting
+  // still gets written. Seeded once on startup.
+  const debouncer = createDebouncer(WRITE_DEBOUNCE_MS, { maxWait: WRITE_MAX_WAIT_MS });
   const schedule = () => debouncer.schedule(() => writeSession());
-  const unMain = useStore.subscribe(schedule);
-  const unLive = useLiveStore.subscribe(schedule);
+  const watch = (store: typeof useStore | typeof useLiveStore) => {
+    let last = mirroredFields(store.getState());
+    return store.subscribe((state) => {
+      const next = mirroredFields(state);
+      if (sameFields(last, next)) return;
+      last = next;
+      schedule();
+    });
+  };
+  const unMain = watch(useStore);
+  const unLive = watch(useLiveStore);
   schedule();
   return () => {
     unMain();

@@ -37,6 +37,7 @@ const MIRRORED = [
   "findings",
   "analysisStatus",
   "systemAudioWarning",
+  "microphoneWarning",
   "transcriptionLink",
   "transcriptionNoAudioSources",
   "silencePromptAt",

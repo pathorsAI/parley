@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useBumpReplaySeek, useReplayPlayheadMs, useSetReplayPlayhead } from "./spine";
+import {
+  getReplayPlayheadMs,
+  subscribeReplayPlayhead,
+  useBumpReplaySeek,
+  useReplayPlayheadMs,
+  useSetReplayPlayhead,
+} from "./spine";
 import { log } from "../../lib/log";
 import {
   createPlaybackRecovery,
@@ -47,6 +53,14 @@ export interface ReplayPlayer {
   error: PlaybackError | null;
 }
 
+/**
+ * The player without the playhead: everything {@link ReplayPlayer} has except
+ * `playheadMs`, so the component holding it does NOT re-render on every
+ * playhead tick (~5×/s while playing). Whatever shows the playhead subscribes
+ * to it itself (spine's useReplayPlayheadMs / useReplayPlayheadSelector).
+ */
+export type ReplayPlayerControls = Omit<ReplayPlayer, "playheadMs">;
+
 /** The recording the player plays. Omitted by callers that render their own
  *  <audio> and don't need the fallback (the ingest wizard). */
 export interface ReplayAudioSource {
@@ -74,8 +88,22 @@ export interface ReplayAudioSource {
  * and playback resumes if the user had asked to play.
  */
 export function useReplayPlayer(durationMs: number, offsetMs = 0, source?: ReplayAudioSource): ReplayPlayer {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const controls = useReplayPlayerControls(durationMs, offsetMs, source);
   const playheadMs = useReplayPlayheadMs();
+  return { ...controls, playheadMs };
+}
+
+/**
+ * {@link useReplayPlayer} without subscribing to the playhead (see
+ * {@link ReplayPlayerControls}): it reads the store playhead when it needs it,
+ * in handlers and in a store subscription, never during render.
+ */
+export function useReplayPlayerControls(
+  durationMs: number,
+  offsetMs = 0,
+  source?: ReplayAudioSource,
+): ReplayPlayerControls {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const setPlayhead = useSetReplayPlayhead();
   const bumpSeek = useBumpReplaySeek();
 
@@ -154,7 +182,7 @@ export function useReplayPlayer(durationMs: number, offsetMs = 0, source?: Repla
     }
     if (a.paused) {
       // Parked at the window end → restart from the window start on play.
-      if (durationMs > 0 && playheadMs >= durationMs - 50) {
+      if (durationMs > 0 && getReplayPlayheadMs() >= durationMs - 50) {
         a.currentTime = offsetMs / 1000;
         setPlayhead(0);
       }
@@ -170,7 +198,7 @@ export function useReplayPlayer(durationMs: number, offsetMs = 0, source?: Repla
       wantsPlayRef.current = false;
       a.pause();
     }
-  }, [durationMs, playheadMs, offsetMs, setPlayhead, recovery]);
+  }, [durationMs, offsetMs, setPlayhead, recovery]);
 
   const beginScrub = useCallback(() => {
     scrubbingRef.current = true;
@@ -236,29 +264,33 @@ export function useReplayPlayer(durationMs: number, offsetMs = 0, source?: Repla
   const onLoadedMetadata = useCallback(() => {
     const a = audioRef.current;
     if (!a) return;
-    a.currentTime = (playheadMs + offsetMs) / 1000;
+    a.currentTime = (getReplayPlayheadMs() + offsetMs) / 1000;
     const resume = resumeRef.current === recovery;
     resumeRef.current = null;
     if (resume) {
       a.play().catch((error) => log.error("replay: resuming on the fallback failed", { error: String(error) }));
     }
-  }, [playheadMs, offsetMs, recovery]);
+  }, [offsetMs, recovery]);
 
   // If the playhead is moved externally (e.g. a jump from elsewhere, or a trim
   // shifting the offset) while paused, keep the audio element aligned so pressing
-  // play resumes correctly.
+  // play resumes correctly. Checked now and on every playhead move — from a
+  // store subscription, so following the playhead costs no re-render.
   useEffect(() => {
-    const a = audioRef.current;
-    if (!a || scrubbingRef.current || playing) return;
-    const audioMs = a.currentTime * 1000 - offsetMs;
-    if (Math.abs(audioMs - playheadMs) > 300) {
-      a.currentTime = (playheadMs + offsetMs) / 1000;
-    }
-  }, [playheadMs, playing, offsetMs]);
+    const align = (playheadMs: number) => {
+      const a = audioRef.current;
+      if (!a || scrubbingRef.current || playing) return;
+      const audioMs = a.currentTime * 1000 - offsetMs;
+      if (Math.abs(audioMs - playheadMs) > 300) {
+        a.currentTime = (playheadMs + offsetMs) / 1000;
+      }
+    };
+    align(getReplayPlayheadMs());
+    return subscribeReplayPlayhead(align);
+  }, [playing, offsetMs]);
 
   return {
     audioRef,
-    playheadMs,
     playing,
     scrubbing,
     toggle,

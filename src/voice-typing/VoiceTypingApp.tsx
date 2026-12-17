@@ -107,8 +107,16 @@ function sendHitRects(rects: HitRect[]): void {
   );
 }
 
-/** Decay the waveform bars toward the floor (extracted to keep nesting shallow). */
+/** Every bar already rests on the floor: nothing left to decay. */
+function barsSettled(bars: readonly number[]): boolean {
+  return bars.every((b) => b <= BAR_FLOOR);
+}
+
+/** Decay the waveform bars toward the floor (extracted to keep nesting shallow).
+ *  Returns the SAME array once every bar is on the floor, so a settled
+ *  waveform costs no re-render. */
 function decayBars(bars: number[]): number[] {
+  if (barsSettled(bars)) return bars;
   return bars.map((b) => Math.max(BAR_FLOOR, b * 0.8));
 }
 
@@ -458,12 +466,15 @@ export const VoiceTypingApp = () => {
     return () => clearInterval(id);
   }, [capEndsAt, phase]);
 
-  // Let the waveform settle back to the floor when not actively listening.
+  // Let the waveform settle back to the floor when not actively listening —
+  // and stop ticking once it has: this window lives as long as the app, hidden
+  // most of the time. A new burst of bars (the next dictation) restarts it.
+  const settled = barsSettled(bars);
   useEffect(() => {
-    if (phase === "listening") return;
+    if (phase === "listening" || settled) return;
     const id = setInterval(() => setBars(decayBars), 90);
     return () => clearInterval(id);
-  }, [phase]);
+  }, [phase, settled]);
 
   // Once delivered, let the confirmation dwell, then fade the overlay out just
   // before the host orders the window hidden. Only a genuine delivery

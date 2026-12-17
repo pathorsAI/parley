@@ -13,7 +13,7 @@ import type {
   Settings,
   VoiceTypingPolishStyle,
 } from "../types";
-import { createJSONStorage } from "zustand/middleware";
+import { createJSONStorage, type PersistStorage, type StorageValue } from "zustand/middleware";
 import type { CloudAuth } from "../cloud/types";
 import { isMac } from "../platform";
 import { buildBuiltinEvalLabels, defaultEvalDefs, evalsFromDefs } from "../evaluations/presets";
@@ -324,19 +324,76 @@ export function mergePersistedState(persisted: unknown, current: ParleyState): P
   };
 }
 
+/** What the store persists: settings + the cloud sign-in — transcript/eval
+ *  state is per-session. Saved meeting drafts ride along: 即將開始 and their
+ *  reminders survive a restart. */
+function partializePersisted(state: ParleyState) {
+  return {
+    settings: state.settings,
+    cloudAuth: state.cloudAuth,
+    drafts: state.drafts,
+  };
+}
+
+type PersistedSlice = ReturnType<typeof partializePersisted>;
+
+/** The store's persist options are typed over an `unknown` persisted state
+ *  (migrate/merge take raw saved JSON), so the storages are too. */
+type ParleyStorage = PersistStorage<unknown>;
+
+/**
+ * Wrap a storage so a write whose persisted slices are all reference-equal to
+ * the last ones written is dropped. zustand-persist writes (stringifying the
+ * whole slice) on EVERY store `set` — playhead ticks every 200 ms included —
+ * though only settings / cloudAuth / drafts end up in the payload. Those slices
+ * are only ever replaced, never mutated in place, so the same references mean
+ * the same bytes. Reads and removals pass straight through.
+ */
+function skipUnchangedWrites(inner: ParleyStorage | undefined): ParleyStorage | undefined {
+  if (!inner) return undefined;
+  let last: { version: number | undefined; state: Partial<PersistedSlice> } | undefined;
+  return {
+    getItem: (name) => inner.getItem(name),
+    setItem: (name, value) => {
+      const state = (value.state ?? {}) as Partial<PersistedSlice>;
+      if (
+        last &&
+        last.version === value.version &&
+        last.state.settings === state.settings &&
+        last.state.cloudAuth === state.cloudAuth &&
+        last.state.drafts === state.drafts
+      ) {
+        return;
+      }
+      last = { version: value.version, state };
+      return inner.setItem(name, value);
+    },
+    removeItem: (name) => {
+      last = undefined;
+      return inner.removeItem(name);
+    },
+  };
+}
+
+/** `localStorage`, or a throw where there is none (unit tests under Node):
+ *  createJSONStorage turns the throw into "no persistence", which is what
+ *  reading `window.localStorage` there used to do. */
+function browserStorage(): Storage {
+  const storage = globalThis.localStorage;
+  if (!storage) throw new Error("localStorage is unavailable");
+  return storage;
+}
+
 /** The zustand `persist` options, unchanged since v4: one localStorage key
  *  holding settings + the cloud sign-in — transcript/eval state is per-session. */
 export const PERSIST_OPTIONS = {
   name: "parley-settings",
   version: PERSIST_VERSION,
   migrate: migratePersistedState,
-  // Persist settings + the cloud sign-in — transcript/eval state is per-session.
-  // Saved meeting drafts ride along: 即將開始 and their reminders survive a restart.
-  partialize: (state: ParleyState) => ({
-    settings: state.settings,
-    cloudAuth: state.cloudAuth,
-    drafts: state.drafts,
-  }),
+  partialize: partializePersisted,
+  // zustand's default storage (`localStorage` as JSON), minus the writes that
+  // would store exactly what is already there.
+  storage: skipUnchangedWrites(createJSONStorage(browserStorage)),
   // Backfill any settings fields missing from older persisted state.
   merge: mergePersistedState,
 };
@@ -352,9 +409,16 @@ export const PERSIST_OPTIONS = {
  * settings re-applies a minute, the main window's renderer pegged, its live
  * features starved). Only the main window, which owns the drafts and the
  * session, and the Settings window, which edits the settings, write.
+ *
+ * Built by hand rather than with createJSONStorage so a dropped write costs
+ * nothing: createJSONStorage would still stringify the whole slice on every
+ * store `set` before handing it to a no-op setItem.
  */
-export const READ_ONLY_STORAGE = createJSONStorage(() => ({
-  getItem: (key: string) => globalThis.localStorage.getItem(key),
+export const READ_ONLY_STORAGE: ParleyStorage = {
+  getItem: (name) => {
+    const raw = globalThis.localStorage.getItem(name);
+    return raw === null ? null : (JSON.parse(raw) as StorageValue<unknown>);
+  },
   setItem: () => {},
   removeItem: () => {},
-}));
+};

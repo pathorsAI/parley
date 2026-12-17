@@ -1462,6 +1462,8 @@ export const zhTW = {
   "meeting.warning.systemAudioBanner": "目前只錄到你的麥克風——對方的聲音不會出現在逐字稿(系統音訊未送達,通常是「系統音訊錄製」權限未授權)。",
   "meeting.warning.systemAudioBanner.windows":
     "目前只錄到你的麥克風——對方的聲音不會出現在逐字稿（擷取不到任何輸出裝置，請確認喇叭或耳機已連接）。",
+  "meeting.warning.microphoneLostBanner":
+    "麥克風中斷了，正在重新連接…你說的話暫時不會被錄到。請確認麥克風或耳機已接上，恢復後會自動繼續錄。",
   "meeting.transcription.reconnectingBanner":
     "轉錄連線中斷，正在重新連線…錄音仍在進行。短暫中斷時說的話會補進逐字稿；斷線較久的部分仍完整保留在錄音裡，只是不會出現在即時逐字稿。",
   "meeting.transcription.refusedBanner.auth":
@@ -3358,6 +3360,8 @@ export const en = {
   "meeting.warning.systemAudioBanner": "Only your mic is being recorded — the other party won't appear in the transcript (no system audio; usually the \"System Audio Recording\" permission is missing).",
   "meeting.warning.systemAudioBanner.windows":
     "Only your mic is being recorded — the other party won't appear in the transcript (no output device could be captured; check that speakers or headphones are connected).",
+  "meeting.warning.microphoneLostBanner":
+    "The microphone dropped out — reconnecting… What you say isn't being recorded right now. Check that your mic or headset is connected; recording picks up again on its own.",
   "meeting.transcription.reconnectingBanner":
     "Transcription dropped — reconnecting… The recording is still running. What's said during a short drop catches up in the transcript; a longer gap is kept in the recording but won't appear in the live transcript.",
   "meeting.transcription.refusedBanner.auth":
