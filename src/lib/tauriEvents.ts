@@ -7,6 +7,7 @@ import { isExtensionSource, type Source } from "./types";
 import { speakerKey } from "./speakers/labels";
 import { isLocalFailureCode, showLocalFailureToast } from "./transcription/localAlerts";
 import { failureMessageKey } from "./transcription/errors";
+import { markUpdateRequired, UPDATE_REQUIRED_CODE } from "./cloud/updateRequired";
 import { stopBackendMeeting } from "./meeting/controls";
 import { noteFinalSegment, noteReconnecting } from "./meeting/transcriptHealth";
 import {
@@ -119,6 +120,13 @@ export async function listenForProsody(): Promise<UnlistenFn> {
 export async function listenForMeetingError(): Promise<UnlistenFn> {
   return listenIfTauri(MEETING_ERROR_EVENT, (event) => {
     const { code } = event.payload;
+    // Parley Cloud no longer accepts this build: the update dialog says so
+    // (no toast on top), and the meeting is NOT stopped — the backend keeps
+    // recording without a transcript and the user ends it as usual.
+    if (code === UPDATE_REQUIRED_CODE) {
+      markUpdateRequired("stt");
+      return;
+    }
     // Tear the (transcript-less) meeting down so the UI leaves "recording".
     useLiveStore.getState().stopMeeting();
     void stopBackendMeeting("meeting: stop after backend error failed", { code });

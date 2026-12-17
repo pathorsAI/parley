@@ -10,6 +10,7 @@ import { initMeetingWindowHost } from "./lib/meeting/meetingWindow";
 import { Onboarding } from "./components/Onboarding";
 import { AnalysisErrorDialog } from "./components/AnalysisErrorDialog";
 import { WhatsNewDialog } from "./components/WhatsNewDialog";
+import { UpdateRequiredDialog } from "./components/UpdateRequiredDialog";
 import { toast } from "sonner";
 import { Toaster } from "./components/ui/sonner";
 import { IngestWizard } from "./components/IngestWizard";
@@ -526,6 +527,8 @@ const App = () => {
       {/* LIVE delivery coach: turns the prosody stream into pace/monotone/pause
           nudges. A leaf so the ~7×/s prosody updates don't re-render App. */}
       <DeliveryCoachHost />
+      {/* Above everything: Parley Cloud no longer accepts this build. */}
+      <UpdateRequiredDialog />
     </div>
   );
 };

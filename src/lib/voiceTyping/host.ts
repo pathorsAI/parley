@@ -102,6 +102,7 @@ import {
   type SuggestPayload,
 } from "./suggestEvents";
 import * as ipc from "../ipc/commands";
+import { markUpdateRequired, UPDATE_REQUIRED_CODE } from "../cloud/updateRequired";
 import { playVoiceTypingCue } from "../meeting/cue";
 import {
   STT_CLOSED_EVENT,
@@ -368,6 +369,9 @@ export function initVoiceTyping(): () => void {
   // it, and the delivery still pastes whatever text arrived before the death.
   track(
     listenEvent(VOICE_TYPING_ERROR_EVENT, (e) => {
+      // Parley Cloud no longer accepts this build: the main window's update
+      // dialog says so; the overlay still ends the dictation as usual.
+      if (e.payload.code === UPDATE_REQUIRED_CODE) markUpdateRequired("voice-typing");
       // A restarted dictation's session failed while it finished its flush:
       // what it had is final, and the new dictation's overlay is not its.
       if (drains.close(e.payload.session)) {
@@ -1018,7 +1022,7 @@ function enqueueDelivery(d: Delivery): Promise<void> {
 /** Failure codes a second try cannot fix: the account or key is refused, or
  *  out of credit. The recording is still kept for a retry later; it is just
  *  not sent again right now, into the same refusal. */
-const FINAL_FAILURES = new Set(["quota", "auth", "key", "unauthorized"]);
+const FINAL_FAILURES = new Set(["quota", "auth", "key", "unauthorized", UPDATE_REQUIRED_CODE]);
 
 /** Whether a stream that failed with `code` is worth sending its recording
  *  through the batch API at once. */

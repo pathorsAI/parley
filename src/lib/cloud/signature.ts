@@ -2,6 +2,7 @@ import * as ipc from "../ipc/commands";
 import { isTauri } from "../platform";
 import { log } from "../log";
 import { CLOUD_URL } from "./cloudUrl";
+import { noteCloudResponse } from "./updateRequired";
 
 /**
  * Parley app request signature (protocol v1), webview side.
@@ -57,6 +58,15 @@ export async function signedHeaders(method: string, url: string, token: string |
   }
 }
 
+/**
+ * Whether this build carries a signing key (an official release build): the
+ * signing command answers for a cloud URL only with a key. False outside
+ * Tauri. Never throws.
+ */
+export async function hasSigningKey(): Promise<boolean> {
+  return !!(await signedHeaders("GET", `${CLOUD_URL}/me`, null))[SIGNATURE_HEADER];
+}
+
 function urlOf(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
   if (input instanceof URL) return input.href;
@@ -94,9 +104,17 @@ async function skewServerTime(res: Response): Promise<number | null> {
  * signature, Rust's own included, uses it) and the request is sent once more,
  * re-signed — only when its body can be sent again. Any other answer, a 426
  * `app_update_required` or a 403 `app_signature_invalid` included, is returned
- * untouched for the caller to treat as an ordinary error.
+ * untouched for the caller to treat as an ordinary error. A cloud 426
+ * `app_update_required` also raises the app-wide "update required" state
+ * (./updateRequired), whatever the caller then does with the response.
  */
 export async function fetchSigned(fetchFn: FetchFn, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const res = await fetchSignedOnce(fetchFn, input, init);
+  if (isCloudUrl(urlOf(input))) await noteCloudResponse(res, "rest");
+  return res;
+}
+
+async function fetchSignedOnce(fetchFn: FetchFn, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = urlOf(input);
   const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
   const token = bearerOf(init?.headers);

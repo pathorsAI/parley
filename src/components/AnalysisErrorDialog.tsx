@@ -7,6 +7,7 @@ import { openSettings } from "../lib/nav/settings";
 import { runAnalysis } from "../lib/analysis/engine";
 import { useI18n } from "../i18n";
 import { log } from "../lib/log";
+import { useUpdateRequired } from "../lib/cloud/updateRequired";
 
 /**
  * A modal that surfaces a FAILED AI analysis (the unified timeline/findings
@@ -113,8 +114,12 @@ export function AnalysisErrorDialog() {
   const modelText = rtModel === deepModel ? rtModel : `${rtModel} / ${deepModel}`;
   const setAnalysisError = useStore((s) => s.setAnalysisError);
 
+  // The update dialog already covers a failure caused by the cloud refusing
+  // this build; a second modal on top would only repeat it.
+  const updateRequired = useUpdateRequired((s) => s.required && !s.dismissed);
+
   const message = analysisStatus === "error" ? analysisError : null;
-  if (!message) return null;
+  if (!message || updateRequired) return null;
 
   const L = LABELS[lang];
   // A region refusal arrives either already worded (studyErrorMessage) or as
