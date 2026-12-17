@@ -39,9 +39,12 @@ fn urldecode(s: &str) -> String {
 /// "you can close this tab" page, and stop. Returns the bound port immediately so
 /// the caller can build the callback URL. Works in `tauri dev` (no URL-scheme
 /// registration, unlike a custom-scheme deep link). Gives up after 5 minutes.
+///
+/// Connections that are not the callback — a browser's speculative
+/// pre-connection that never sends a request, a stray `/favicon.ico` — get an
+/// empty response and the server keeps waiting for the real one.
 #[tauri::command]
 pub fn start_oauth_loopback(app: AppHandle) -> Result<u16, String> {
-    use std::io::Read;
     use std::net::TcpListener;
 
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
@@ -53,10 +56,17 @@ pub fn start_oauth_loopback(app: AppHandle) -> Result<u16, String> {
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    let mut buf = [0u8; 4096];
-                    let n = stream.read(&mut buf).unwrap_or(0);
-                    let (token, error) =
-                        parse_loopback_callback(&String::from_utf8_lossy(&buf[..n]));
+                    let req = read_request_head(&mut stream);
+                    if !is_callback_request(&req) {
+                        write_empty_response(&mut stream);
+                        if std::time::Instant::now() > deadline {
+                            let _ = app
+                                .emit("auth://callback", serde_json::json!({ "error": "timeout" }));
+                            break;
+                        }
+                        continue;
+                    }
+                    let (token, error) = parse_loopback_callback(&req);
                     write_close_tab_page(&mut stream);
                     let _ = app.emit(
                         "auth://callback",
@@ -78,6 +88,47 @@ pub fn start_oauth_loopback(app: AppHandle) -> Result<u16, String> {
     });
 
     Ok(port)
+}
+
+/// The path the cloud redirects the browser to (src/lib/cloud/client.ts).
+const CALLBACK_PATH: &str = "/cb";
+
+/// How long an accepted connection may take to send its request line. Long
+/// enough for any real browser request, short enough that a pre-connection
+/// that never sends one does not hold up the callback queued behind it.
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Read an accepted connection until its request line is complete (or the
+/// buffer fills, the peer closes, or [`READ_TIMEOUT`] passes). The listener is
+/// non-blocking and on Windows an accepted socket inherits that, so without
+/// switching it back a read that ran ahead of the request bytes returned
+/// `WouldBlock`, which used to be read as an empty request and failed sign-in.
+fn read_request_head(stream: &mut std::net::TcpStream) -> String {
+    use std::io::Read;
+
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(Some(READ_TIMEOUT)).is_err()
+    {
+        return String::new();
+    }
+    let mut buf = [0u8; 4096];
+    let mut n = 0;
+    while n < buf.len() && !buf[..n].windows(2).any(|w| w == b"\r\n") {
+        match stream.read(&mut buf[n..]) {
+            Ok(0) | Err(_) => break,
+            Ok(read) => n += read,
+        }
+    }
+    String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
+/// Whether the request line asks for the callback path.
+fn is_callback_request(req: &str) -> bool {
+    req.lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .map(|target| target.split_once('?').map_or(target, |(path, _)| path))
+        == Some(CALLBACK_PATH)
 }
 
 /// Pull `token` / `error` out of the loopback request's query string.
@@ -118,9 +169,28 @@ fn write_close_tab_page(stream: &mut std::net::TcpStream) {
     let _ = stream.flush();
 }
 
+/// Answer a connection that is not the callback without content.
+fn write_empty_response(stream: &mut std::net::TcpStream) {
+    use std::io::Write;
+
+    let _ = stream
+        .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    let _ = stream.flush();
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{parse_loopback_callback, urldecode};
+    use super::{is_callback_request, parse_loopback_callback, urldecode};
+
+    #[test]
+    fn only_the_callback_path_counts_as_the_callback() {
+        assert!(is_callback_request("GET /cb?token=abc HTTP/1.1\r\n"));
+        assert!(is_callback_request("GET /cb HTTP/1.1\r\n"));
+        assert!(!is_callback_request("GET /favicon.ico HTTP/1.1\r\n"));
+        assert!(!is_callback_request("GET /cbx?token=abc HTTP/1.1\r\n"));
+        // A pre-connection that never sent anything.
+        assert!(!is_callback_request(""));
+    }
 
     #[test]
     fn urldecode_handles_percent_escapes_plus_and_malformed_input() {
