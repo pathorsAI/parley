@@ -956,4 +956,9 @@
     <string name="account_sync_retry_short">重試</string>
     <string name="account_version_label">版本</string>
     <string name="account_version_value">%1$s（%2$d）</string>
+    <!-- The app-wide "update required" prompt. Deliberately says only that an update is needed. -->
+    <string name="update_required_title">請更新 Parley</string>
+    <string name="update_required_body">這個版本已無法繼續使用，請更新到最新版本。</string>
+    <string name="update_required_action">立即更新</string>
+    <string name="update_required_later">稍後</string>
 </resources>

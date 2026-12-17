@@ -194,6 +194,10 @@ class SttRelayClient(private val options: Options) : PcmSink {
             // `X-Parley-Signature` on the same upgrade request, for the same
             // reason. A no-op in builds without the signing key.
             .addInterceptor(AppSignature.interceptor)
+            // A `426` handshake from the cloud means this build is no longer
+            // accepted: raise the app-wide update prompt (see [UpdateRequired]).
+            // The handshake still fails here exactly as before.
+            .addInterceptor(UpdateRequired.interceptor)
             .build()
 
     private val eventChannel = Channel<SttRelayEvent>(Channel.UNLIMITED)

@@ -16,6 +16,7 @@ import com.pathors.parley.kit.DictionaryPushResponse
 import com.pathors.parley.kit.DictionarySyncTransport
 import com.pathors.parley.kit.AppSignature
 import com.pathors.parley.kit.ParleyClientHeader
+import com.pathors.parley.kit.UpdateRequired
 import com.pathors.parley.kit.ParleyStreamProtocol
 import com.pathors.parley.kit.RetryAfter
 import com.pathors.parley.util.deleteQuietly
@@ -95,6 +96,10 @@ object ParleyHttp {
             // the cloud host, and only in builds that carry the key. On the
             // client for the same reason as the header above.
             .addInterceptor(AppSignature.interceptor)
+            // `426 app_update_required` from the cloud raises the app-wide
+            // update prompt (see UpdateRequired). Observes only: the caller
+            // still gets the response, body and all.
+            .addInterceptor(UpdateRequired.interceptor)
             .build()
     }
 }

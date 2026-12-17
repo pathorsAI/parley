@@ -196,6 +196,9 @@ fun ParleyRoot() {
         // padding, because it belongs to the screen's physical edge. See
         // `AuroraEdgeGlow`.
         AuroraEdgeGlow(onSignInPage = signedIn == false && !demo, signingIn = signingIn)
+        // The cloud no longer takes this build: a dialog window over every
+        // screen, signed in or not. It only overlays; see UpdateRequiredHost.
+        if (!demo) UpdateRequiredHost()
     }
 }
 
