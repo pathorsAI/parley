@@ -47,9 +47,9 @@ class AppSignatureTest {
 
     @Test
     fun `an empty token signs the empty token hash, same as no token`() {
-        val anonymous = VECTORS.single { it.path == "/feedback" }
+        val anonymous = VECTORS.single { it.path == FEEDBACK_PATH }
         val expected = "v1;k=$KID;t=${anonymous.ts};s=${anonymous.mac}"
-        assertEquals(expected, AppSignature.headerValue(TEST_KEY, KID, anonymous.ts, "POST", "/feedback", null))
+        assertEquals(expected, AppSignature.headerValue(TEST_KEY, KID, anonymous.ts, "POST", FEEDBACK_PATH, null))
     }
 
     @Test
@@ -112,7 +112,7 @@ class AppSignatureTest {
     fun `a cloud request carries a signature bound to its token, method and path`() {
         server.enqueue(MockResponse())
         client(signer()).newCall(
-            Request.Builder().url(server.url("/me")).header("Authorization", "Bearer sess_abc123").build(),
+            Request.Builder().url(server.url("/me")).header("Authorization", SESSION_AUTH).build(),
         ).execute().close()
 
         assertEquals(
@@ -125,11 +125,11 @@ class AppSignatureTest {
     fun `an anonymous cloud request signs the empty token hash`() {
         server.enqueue(MockResponse())
         client(signer()).newCall(
-            Request.Builder().url(server.url("/feedback")).post("{}".toRequestBody(JSON)).build(),
+            Request.Builder().url(server.url(FEEDBACK_PATH)).post("{}".toRequestBody(JSON)).build(),
         ).execute().close()
 
         assertEquals(
-            AppSignature.headerValue(TEST_KEY, KID, NOW_S, "POST", "/feedback", null),
+            AppSignature.headerValue(TEST_KEY, KID, NOW_S, "POST", FEEDBACK_PATH, null),
             server.takeRequest().getHeader(AppSignature.HEADER),
         )
     }
@@ -142,7 +142,7 @@ class AppSignatureTest {
             .addQueryParameter("ignored", "yes")
             .build()
         client(signer()).newCall(
-            Request.Builder().url(url).header("Authorization", "Bearer sess_abc123")
+            Request.Builder().url(url).header("Authorization", SESSION_AUTH)
                 .put(byteArrayOf(1, 2, 3).toRequestBody(OCTET)).build(),
         ).execute().close()
 
@@ -160,7 +160,7 @@ class AppSignatureTest {
     fun `a request to another host is not signed`() {
         server.enqueue(MockResponse())
         client(signer(hosts = setOf("api.parley.tw"))).newCall(
-            Request.Builder().url(server.url("/me")).header("Authorization", "Bearer sess_abc123").build(),
+            Request.Builder().url(server.url("/me")).header("Authorization", SESSION_AUTH).build(),
         ).execute().close()
 
         assertNull(server.takeRequest().getHeader(AppSignature.HEADER))
@@ -170,7 +170,7 @@ class AppSignatureTest {
     fun `no key provider means no header at all`() {
         server.enqueue(MockResponse())
         client(AppSignature.interceptor).newCall(
-            Request.Builder().url(server.url("/me")).header("Authorization", "Bearer sess_abc123").build(),
+            Request.Builder().url(server.url("/me")).header("Authorization", SESSION_AUTH).build(),
         ).execute().close()
 
         assertNull(server.takeRequest().getHeader(AppSignature.HEADER))
@@ -203,7 +203,7 @@ class AppSignatureTest {
         server.enqueue(MockResponse().setBody("ok"))
 
         val response = client(signer()).newCall(
-            Request.Builder().url(server.url("/recordings/r1")).header("Authorization", "Bearer t")
+            Request.Builder().url(server.url(RECORDING_PATH)).header("Authorization", "Bearer t")
                 .post("""{"a":1}""".toRequestBody(JSON)).build(),
         ).execute()
 
@@ -212,8 +212,8 @@ class AppSignatureTest {
         assertEquals(2, server.requestCount)
         val first = server.takeRequest()
         val second = server.takeRequest()
-        assertEquals(AppSignature.headerValue(TEST_KEY, KID, NOW_S, "POST", "/recordings/r1", "t"), first.signature)
-        assertEquals(AppSignature.headerValue(TEST_KEY, KID, NOW_S + 500, "POST", "/recordings/r1", "t"), second.signature)
+        assertEquals(AppSignature.headerValue(TEST_KEY, KID, NOW_S, "POST", RECORDING_PATH, "t"), first.signature)
+        assertEquals(AppSignature.headerValue(TEST_KEY, KID, NOW_S + 500, "POST", RECORDING_PATH, "t"), second.signature)
         assertEquals("""{"a":1}""", second.body.readUtf8())
         assertEquals(500L, AppSignature.clockOffsetSeconds)
     }
@@ -321,7 +321,7 @@ class AppSignatureTest {
         server.enqueue(skew(System.currentTimeMillis() / 1000 + 1000))
         server.enqueue(MockResponse().withWebSocketUpgrade(readyEchoListener()))
         val relay = SttRelayClient(
-            SttRelayClient.Options(bearerToken = "cloud-token", relayUrl = server.url("/stt/v2/stream").toString()),
+            SttRelayClient.Options(bearerToken = "cloud-token", relayUrl = server.url(RELAY_PATH).toString()),
         )
         try {
             relay.connect()
@@ -331,7 +331,7 @@ class AppSignatureTest {
             assertNotNull(refused.signature)
             val ts = upgrade.signature!!.substringAfter(";t=").substringBefore(";").toLong()
             assertEquals(
-                AppSignature.headerValue(TEST_KEY, KID, ts, "GET", "/stt/v2/stream", "cloud-token"),
+                AppSignature.headerValue(TEST_KEY, KID, ts, "GET", RELAY_PATH, "cloud-token"),
                 upgrade.signature,
             )
             assertTrue(AppSignature.clockOffsetSeconds in 990L..1010L)
@@ -380,6 +380,10 @@ class AppSignatureTest {
     )
 
     private companion object {
+        const val FEEDBACK_PATH = "/feedback"
+        const val SESSION_AUTH = "Bearer sess_abc123"
+        const val RECORDING_PATH = "/recordings/r1"
+        const val RELAY_PATH = "/stt/v2/stream"
         const val TEST_KEY = "test-key-do-not-use-0123456789abcdefghijklmnopqr"
         const val KID = "android-1"
         const val NOW_S = 1766000000L
@@ -393,8 +397,8 @@ class AppSignatureTest {
         val VECTORS = listOf(
             Vector(1766000000, "GET", "/me", "sess_abc123", "QiHGExv9QxjNKtHbxrRXQPVGoGqIHPHtELgyDhHdB10"),
             Vector(1766000000, "POST", "/v1/ai/report/chat/completions", "sess_abc123", "CXbn8Yfrki-TsAptaP8IjgkUWDjkQ9H8AZjS2zF_u14"),
-            Vector(1766000123, "POST", "/feedback", "", "Ytj38qmdZYtpGirEi8HAwjIGbZ4n_Gwjci6aI29pFZI"),
-            Vector(1766000000, "GET", "/stt/v2/stream", "sess_abc123", "V1dpO2bAI84LtDq-mS0h3f_pwF3X45tvddpNSAG9n9g"),
+            Vector(1766000123, "POST", FEEDBACK_PATH, "", "Ytj38qmdZYtpGirEi8HAwjIGbZ4n_Gwjci6aI29pFZI"),
+            Vector(1766000000, "GET", RELAY_PATH, "sess_abc123", "V1dpO2bAI84LtDq-mS0h3f_pwF3X45tvddpNSAG9n9g"),
             Vector(1766000000, "PUT", "/recordings/rec-1%20a/audio", "sess_abc123", "P98eiC5eVFxcjh_L1bVPQcKFYeXPjv3vkSzI5p5cw_g"),
         )
     }
