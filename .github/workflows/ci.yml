@@ -274,8 +274,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # Everything above is a debug build; the shipped app is a release build.
-      # Link it the way `tauri build` does: the release profile (one
-      # codegen unit) and STATIC_VCRUNTIME=true, which the Tauri CLI sets for
+      # Link it the way `tauri build` does: the release profile
+      # and STATIC_VCRUNTIME=true, which the Tauri CLI sets for
       # tauri-build. This links the app binary, the library's cdylib and the
       # Vulkan check with every C++ dependency. Not `tauri build` itself: that
       # needs the frontend and bundles installers, neither of which changes
