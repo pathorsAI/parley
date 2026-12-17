@@ -63,6 +63,30 @@ class TranscriptFollowTest {
         assertEquals(0, currentTurnIndex(turns(0, 5_000), positionMs = 0))
     }
 
+    /**
+     * The binary search the playhead uses on a sorted transcript must give the
+     * walk's answer at every position, ties (two turns starting together) and
+     * both ends included.
+     */
+    @Test
+    fun `the binary search agrees with the walk on a sorted transcript`() {
+        for (starts in listOf(
+            longArrayOf(),
+            longArrayOf(0),
+            longArrayOf(9_000, 31_000),
+            longArrayOf(0, 5_000, 5_000, 12_000, 40_000, 40_000, 40_001),
+        )) {
+            val segments = turns(*starts)
+            for (position in listOf(-1L, 0L, 4_999L, 5_000L, 5_001L, 12_000L, 39_999L, 40_000L, 40_001L, 9_999_999L)) {
+                assertEquals(
+                    "starts=${starts.toList()} at $position",
+                    currentTurnIndex(segments, position),
+                    currentTurnIndexSorted(starts.toList(), position),
+                )
+            }
+        }
+    }
+
     // ── the 💡 lines ─────────────────────────────────────────────────────────
 
     private fun finding(title: String, atMs: Long) =

@@ -1483,7 +1483,8 @@ mod tests {
             vec![
                 seg("mix-0", 1, "Hello", true, 0, 300),
                 seg("mix-tail", 1, " wor", false, 300, 300),
-                seg("mix-0", 1, "Hello", true, 0, 300),
+                // The empty frame settles nothing new, so the unchanged run is
+                // not re-sent; only the tail clears.
                 seg("mix-tail", 1, "", false, 300, 300),
                 seg("mix-0", 1, "Hello", true, 0, 300),
                 seg("mix-1", 2, "你好", true, 500, 800),

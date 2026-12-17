@@ -1,13 +1,15 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
+use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::reopen::ReopenPolicy;
 use super::resample::LinearResampler;
 use super::{AudioSource, TARGET_SAMPLE_RATE};
 
@@ -31,6 +33,10 @@ pub fn list_input_devices() -> Vec<String> {
 /// default when `device_name` is `None`/empty.
 pub struct Microphone {
     pub device_name: Option<String>,
+    /// Where to report a microphone that stays lost mid-capture
+    /// (`meeting://warning`). Only a meeting sets it; dictation and the mic
+    /// tests reopen the device the same way but have no banner to show.
+    pub app: Option<AppHandle>,
 }
 
 /// How long [`Microphone::start`] waits for the capture thread's verdict on
@@ -67,12 +73,18 @@ impl AudioSource for Microphone {
         running: Arc<AtomicBool>,
     ) -> Result<JoinHandle<()>> {
         let device_name = self.device_name.clone();
+        let app = self.app.clone();
         let (verdict_tx, verdict_rx) = std::sync::mpsc::channel::<Result<()>>();
         let slot: SenderSlot = Arc::new(Mutex::new(Some(tx)));
-        let handle = std::thread::spawn(move || match open(device_name, slot.clone()) {
-            Ok(stream) => {
+        let handle = std::thread::spawn(move || match open(device_name.as_deref(), slot.clone()) {
+            Ok(opened) => {
                 let _ = verdict_tx.send(Ok(()));
-                capture_until_stopped(stream, running, &slot);
+                Capture {
+                    device_name,
+                    slot,
+                    app,
+                }
+                .run_until_stopped(opened, &running);
             }
             // Logged here as well as sent: past the grace below nobody is
             // listening on the channel any more, and the device's own reason is
@@ -101,14 +113,25 @@ impl AudioSource for Microphone {
     }
 }
 
+/// A running input stream plus the flag its error callback raises.
+struct Opened {
+    stream: cpal::Stream,
+    /// Set by the error callback: the stream has stopped delivering for good
+    /// (on Windows cpal's WASAPI capture thread exits after any stream error;
+    /// on macOS a device picked by name reports its disconnect here). Also
+    /// read by the data callback, so a stream we gave up on can never feed the
+    /// PCM channel alongside its replacement.
+    dead: Arc<AtomicBool>,
+}
+
 /// Open the requested input device and start its stream. Everything that can
 /// fail about a microphone happens in here, so the verdict [`Microphone::start`]
 /// waits on carries a real reason. The returned stream must stay on the calling
 /// thread — it is `!Send` on macOS.
-fn open(device_name: Option<String>, tx: SenderSlot) -> Result<cpal::Stream> {
+fn open(device_name: Option<&str>, tx: SenderSlot) -> Result<Opened> {
     let host = cpal::default_host();
     // Select the requested device by name, else fall back to the default.
-    let device = match device_name.as_deref().filter(|n| !n.is_empty()) {
+    let device = match device_name.filter(|n| !n.is_empty()) {
         Some(want) => host
             .input_devices()
             .ok()
@@ -134,32 +157,164 @@ fn open(device_name: Option<String>, tx: SenderSlot) -> Result<cpal::Stream> {
         TARGET_SAMPLE_RATE
     );
 
+    let dead = Arc::new(AtomicBool::new(false));
     // The cpal stream is !Send on macOS, so it lives entirely on this thread.
     let stream = match sample_format {
-        cpal::SampleFormat::F32 => build_stream::<f32>(&device, &config, channels, in_rate, tx)?,
-        cpal::SampleFormat::I16 => build_stream::<i16>(&device, &config, channels, in_rate, tx)?,
-        cpal::SampleFormat::U16 => build_stream::<u16>(&device, &config, channels, in_rate, tx)?,
+        cpal::SampleFormat::F32 => {
+            build_stream::<f32>(&device, &config, channels, in_rate, tx, dead.clone())?
+        }
+        cpal::SampleFormat::I16 => {
+            build_stream::<i16>(&device, &config, channels, in_rate, tx, dead.clone())?
+        }
+        cpal::SampleFormat::U16 => {
+            build_stream::<u16>(&device, &config, channels, in_rate, tx, dead.clone())?
+        }
         other => return Err(anyhow!("unsupported sample format: {other:?}")),
     };
     stream.play()?;
-    Ok(stream)
+    Ok(Opened { stream, dead })
 }
 
-/// Hold an opened device until the session's gate clears, then release it:
-/// stop the AudioUnit and drop the sender explicitly (see [`SenderSlot`]), so
-/// the device goes quiet and the PCM channel closes whatever cpal leaks.
-fn capture_until_stopped(stream: cpal::Stream, running: Arc<AtomicBool>, tx: &SenderSlot) {
-    // Poll the gate tightly so the stream (and the device) is released within a
-    // few ms of stop — voice typing cuts on release and a lingering device would
-    // keep feeding the next moments of audio. A 10 ms tick is negligible CPU.
-    while running.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    if let Err(e) = stream.pause() {
+/// Stop a stream for good: pause the AudioUnit first (dropping alone frees
+/// nothing on macOS, see [`SenderSlot`]) and mark it dead so a leaked callback
+/// stops sending even if the pause did not take.
+fn retire(opened: Opened) {
+    opened.dead.store(true, Ordering::SeqCst);
+    if let Err(e) = opened.stream.pause() {
         log::warn!("[mic] stopping the input stream failed: {e}");
     }
-    tx.lock().unwrap().take();
-    drop(stream);
+    drop(opened.stream);
+}
+
+/// Poll interval of the capture thread: bounds both stop latency and how soon
+/// a dead stream is noticed.
+const TICK: Duration = Duration::from_millis(10);
+
+/// What the capture thread remembers about the device going away.
+struct Outage {
+    policy: ReopenPolicy,
+    /// Inside an outage: later open failures log at debug, not warn.
+    failing: bool,
+    /// The UI was told the microphone is lost and has not heard it is back.
+    warned: bool,
+}
+
+impl Outage {
+    fn new() -> Self {
+        let mut policy = ReopenPolicy::new();
+        policy.opened(Duration::ZERO);
+        Self {
+            policy,
+            failing: false,
+            warned: false,
+        }
+    }
+}
+
+/// The capture thread's state once the first open succeeded.
+struct Capture {
+    device_name: Option<String>,
+    slot: SenderSlot,
+    app: Option<AppHandle>,
+}
+
+impl Capture {
+    /// Hold the device until the session's gate clears, reopening it whenever
+    /// its stream dies, then release it: stop the AudioUnit and drop the sender
+    /// explicitly (see [`SenderSlot`]), so the device goes quiet and the PCM
+    /// channel closes whatever cpal leaks.
+    ///
+    /// A stream that dies mid-meeting (device unplugged, Bluetooth headset off,
+    /// format changed, audio service restarted) used to leave the meeting
+    /// recording nothing for the rest of the call. It is now reopened on the
+    /// requested device, or the current default if that one is gone, under the
+    /// same [`ReopenPolicy`] the Windows loopback source uses, until stopped.
+    fn run_until_stopped(self, first: Opened, running: &AtomicBool) {
+        let started = Instant::now();
+        let mut outage = Outage::new();
+        let mut current = Some(first);
+        // Poll the gate tightly so the stream (and the device) is released
+        // within a few ms of stop — voice typing cuts on release and a
+        // lingering device would keep feeding the next moments of audio. A
+        // 10 ms tick is negligible CPU.
+        while running.load(Ordering::Relaxed) {
+            current = self.supervise(current, &mut outage, started.elapsed());
+            std::thread::sleep(TICK);
+        }
+        if let Some(opened) = current.take() {
+            retire(opened);
+        }
+        self.slot.lock().unwrap().take();
+    }
+
+    /// One tick of supervision: retire a stream that died, reopen the device
+    /// when the policy says it is time, and tell the UI about a long outage.
+    /// Returns the stream to hold for the next tick.
+    fn supervise(
+        &self,
+        current: Option<Opened>,
+        outage: &mut Outage,
+        now: Duration,
+    ) -> Option<Opened> {
+        let mut current = match current {
+            Some(opened) if opened.dead.load(Ordering::SeqCst) => {
+                retire(opened);
+                let delay = outage.policy.lost(now);
+                log::warn!("[mic] input stream lost; reopening in {delay:?}");
+                None
+            }
+            other => other,
+        };
+        if current.is_none() && outage.policy.should_try(now) {
+            current = self.reopen(outage, now);
+        }
+        if outage.policy.should_warn(now) {
+            outage.warned = true;
+            log::warn!("[mic] no input device captured for a while");
+            self.report("microphone-lost", "the microphone stopped delivering audio");
+        }
+        current
+    }
+
+    /// Try to open the device again, keeping the outage bookkeeping in step.
+    fn reopen(&self, outage: &mut Outage, now: Duration) -> Option<Opened> {
+        match open(self.device_name.as_deref(), self.slot.clone()) {
+            Ok(opened) => {
+                outage.policy.opened(now);
+                outage.failing = false;
+                log::info!("[mic] input stream reopened");
+                if outage.warned {
+                    outage.warned = false;
+                    outage.policy.rearm_warning();
+                    self.report("microphone-restored", "the microphone is capturing again");
+                }
+                Some(opened)
+            }
+            Err(e) => {
+                let delay = outage.policy.open_failed(now);
+                // One line per outage, not one per retry.
+                if outage.failing {
+                    log::debug!("[mic] input device still unavailable ({e}); next in {delay:?}");
+                } else {
+                    log::warn!(
+                        "[mic] input device unavailable ({e}); retrying (next in {delay:?})"
+                    );
+                    outage.failing = true;
+                }
+                None
+            }
+        }
+    }
+
+    /// Emit a non-fatal `meeting://warning` when a meeting owns this capture.
+    fn report(&self, code: &str, message: &str) {
+        if let Some(app) = &self.app {
+            let _ = app.emit(
+                "meeting://warning",
+                serde_json::json!({ "code": code, "message": message }),
+            );
+        }
+    }
 }
 
 fn build_stream<T>(
@@ -168,15 +323,21 @@ fn build_stream<T>(
     channels: usize,
     in_rate: u32,
     tx: SenderSlot,
+    dead: Arc<AtomicBool>,
 ) -> Result<cpal::Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
     let mut resampler = LinearResampler::new(in_rate, TARGET_SAMPLE_RATE);
+    let data_dead = dead.clone();
     let stream = device.build_input_stream(
         config,
         move |data: &[T], _: &cpal::InputCallbackInfo| {
+            // A stream given up on stays silent even if cpal keeps it running.
+            if data_dead.load(Ordering::Relaxed) {
+                return;
+            }
             // Downmix interleaved frames to mono f32.
             let frames = data.len() / channels.max(1);
             let mut mono = Vec::with_capacity(frames);
@@ -196,10 +357,13 @@ where
                 let _ = tx.send(out);
             }
         },
-        // A device lost or reconfigured mid-meeting surfaces only here, and the
-        // capture keeps "running" (silently) afterwards — so this has to reach
-        // `parley.log`, the one place a support request can read it back from.
-        |e| log::error!("[mic] stream error, capture may have dropped: {e}"),
+        // A device lost or reconfigured mid-meeting surfaces only here. The
+        // capture thread sees the flag and reopens the device; the line still
+        // goes to `parley.log`, the one place a support request can read from.
+        move |e| {
+            log::error!("[mic] stream error, reopening the input device: {e}");
+            dead.store(true, Ordering::SeqCst);
+        },
         None,
     )?;
     Ok(stream)
@@ -220,9 +384,12 @@ mod tests {
         assert!(device_name.is_some(), "no input device to test with");
         let running = Arc::new(AtomicBool::new(true));
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<i16>>();
-        let handle = Microphone { device_name }
-            .start(tx, running.clone())
-            .expect("open the default input device");
+        let handle = Microphone {
+            device_name,
+            app: None,
+        }
+        .start(tx, running.clone())
+        .expect("open the default input device");
         std::thread::sleep(Duration::from_millis(500));
         running.store(false, Ordering::SeqCst);
         handle.join().unwrap();
