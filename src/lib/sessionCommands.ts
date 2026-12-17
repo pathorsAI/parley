@@ -10,11 +10,20 @@ import { playbookFromLists } from "./meeting/playbook";
 import { usedDraft } from "./meeting/usedDrafts";
 import * as ipc from "./ipc/commands";
 import { SESSION_COMMANDS_EVENT, listenEvent, type UnlistenFn } from "./ipc/events";
+import {
+  RecentIds,
+  advanceQueueCursor,
+  queueLines,
+  seedQueueCursor,
+  type QueueCursor,
+} from "./sessionCommandQueue";
 
 /**
  * Apply mutation commands the MCP server enqueues (add/check/remove todo,
  * add/remove evaluation) so an MCP client can change the live meeting in real
- * time. The queue file is append-only; we track a cursor of applied lines.
+ * time. The queue file is append-only while the app runs; we track a cursor
+ * of applied lines, restarted when the MCP server truncates the file at startup
+ * (sessionCommandQueue.ts).
  *
  * Commands carrying an `id` are RPC-style: the MCP server is blocked waiting for
  * a result, so we execute them and append `{ id, ok, data|error }` to the results
@@ -34,17 +43,15 @@ interface SessionCommand {
   args: Record<string, unknown>;
 }
 
-// Until seeded with the existing backlog length, apply nothing (avoids
-// replaying commands left over from a previous launch).
-let cursor = Number.MAX_SAFE_INTEGER;
+// Until seeded with the existing backlog, apply nothing (avoids replaying
+// commands left over from a previous launch).
+let cursor: QueueCursor | null = null;
+/** RPC ids already run: a command is never run twice. */
+const ranRpcIds = new RecentIds();
 let timer: ReturnType<typeof setInterval> | null = null;
 /** This instance's own MCP endpoint (see SessionCommand.instance); resolved
  *  before polling starts, null if the embedded server didn't come up. */
 let ownEndpoint: string | null = null;
-
-function lines(raw: string): string[] {
-  return raw.split("\n").map((l) => l.trim()).filter(Boolean);
-}
 
 /**
  * Stringify a loosely-typed command argument. Real callers send strings; this
@@ -913,10 +920,13 @@ async function runQueuedLine(line: string): Promise<void> {
   } catch {
     return; // skip a malformed line
   }
+  // The marker the MCP server starts a truncated queue with (`{"reset": …}`).
+  if (!cmd || typeof cmd.action !== "string") return;
   // Another instance's command (shared config-dir queue) — ITS frontend
   // executes and answers it; running it here too would double-apply.
   if (cmd.instance && ownEndpoint && cmd.instance !== ownEndpoint) return;
   if (cmd.id) {
+    if (!ranRpcIds.add(cmd.id)) return;
     await runRpcCommand(cmd.id, cmd);
     return;
   }
@@ -927,16 +937,37 @@ async function runQueuedLine(line: string): Promise<void> {
   }
 }
 
-async function poll(): Promise<void> {
+async function pollOnce(): Promise<void> {
   try {
-    const all = lines(await ipc.readSessionCommands());
-    if (all.length <= cursor) return;
-    const fresh = all.slice(cursor);
-    cursor = all.length;
-    for (const line of fresh) await runQueuedLine(line);
+    if (!cursor) return;
+    const all = queueLines(await ipc.readSessionCommands());
+    if (!cursor) return;
+    const step = advanceQueueCursor(cursor, all);
+    cursor = step.cursor;
+    if (step.truncated) log.info("session commands: queue was truncated, reading it from the start");
+    for (const line of step.fresh) await runQueuedLine(line);
   } catch {
     /* read failed; try again next tick */
   }
+}
+
+// One poll at a time: two overlapping reads could resolve out of order, and an
+// older (shorter) snapshot after a newer one would look like a truncation.
+let polling: Promise<void> | null = null;
+let pollAgain = false;
+function poll(): Promise<void> {
+  if (polling) {
+    pollAgain = true;
+    return polling;
+  }
+  polling = (async () => {
+    do {
+      pollAgain = false;
+      await pollOnce();
+    } while (pollAgain);
+    polling = null;
+  })();
+  return polling;
 }
 
 /** Start polling the MCP command queue. Returns a teardown function. */
@@ -949,10 +980,10 @@ export function initSessionCommands(): () => void {
   // misjudged during a startup race.
   const seedCursor = ipc.readSessionCommands()
     .then((raw) => {
-      cursor = lines(raw).length;
+      cursor = seedQueueCursor(queueLines(raw));
     })
     .catch(() => {
-      cursor = 0;
+      cursor = { count: 0, head: null };
     });
   const seedEndpoint = ipc.getMcpServerInfo()
     .then((info) => {

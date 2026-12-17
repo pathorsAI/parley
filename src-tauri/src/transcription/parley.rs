@@ -33,6 +33,7 @@ use super::common::{
 };
 use super::error::{SttError, SttErrorKind};
 use super::ws::{self, Next, OnClose, Pump, WsRead, WsWrite};
+use crate::app_signature;
 use crate::audio::resample::pcm_to_le_bytes;
 use crate::audio::TARGET_SAMPLE_RATE;
 
@@ -774,7 +775,8 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
     const UPLOAD_BACKOFFS_MS: [u64; 2] = [1500, 3000];
     let mut attempt = 0usize;
     let recording = recording_header(req.recording_id);
-    let create_resp = loop {
+    // Built afresh for every attempt, each signed anew by `send_signed`.
+    let build_post = || {
         let mut post = client
             .post(&upload_url)
             .bearer_auth(token)
@@ -785,12 +787,11 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
         if let Some(ms) = req.audio_duration_ms {
             post = post.header(AUDIO_DURATION_HEADER, ms.to_string());
         }
-        match post
-            .header("Content-Type", "application/octet-stream")
+        post.header("Content-Type", "application/octet-stream")
             .body(req.audio.clone())
-            .send()
-            .await
-        {
+    };
+    let create_resp = loop {
+        match app_signature::send_signed("POST", &upload_url, token, &build_post).await {
             Ok(resp) => break resp,
             Err(e) => {
                 let Some(&wait_ms) = UPLOAD_BACKOFFS_MS.get(attempt) else {
@@ -821,13 +822,15 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
     let audio_duration_ms = poll_cloud_job(client, token, base, &job_id, req.poll).await?;
 
     // 3. Fetch the tokens in Parley's own shape.
-    let transcript_resp = client
-        .get(format!("{base}/{job_id}/transcript?format=parley"))
-        .bearer_auth(token)
-        .header(CLIENT_HEADER, &build)
-        .send()
-        .await
-        .map_err(|e| format!("Fetch transcript failed: {e}"))?;
+    let transcript_url = format!("{base}/{job_id}/transcript?format=parley");
+    let transcript_resp = app_signature::send_signed("GET", &transcript_url, token, || {
+        client
+            .get(&transcript_url)
+            .bearer_auth(token)
+            .header(CLIENT_HEADER, &build)
+    })
+    .await
+    .map_err(|e| format!("Fetch transcript failed: {e}"))?;
     let transcript_status = transcript_resp.status();
     let body = transcript_resp
         .text()
@@ -845,13 +848,15 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
     // 4. Best-effort cleanup so the cloud isn't left holding the audio. Bounded
     // to 1.5 s so a slow DELETE can never stall delivery after the transcript
     // is already in hand.
+    let job_url = format!("{base}/{job_id}");
     let _ = tokio::time::timeout(
         Duration::from_millis(1500),
-        client
-            .delete(format!("{base}/{job_id}"))
-            .bearer_auth(token)
-            .header(CLIENT_HEADER, &build)
-            .send(),
+        app_signature::send_signed("DELETE", &job_url, token, || {
+            client
+                .delete(&job_url)
+                .bearer_auth(token)
+                .header(CLIENT_HEADER, &build)
+        }),
     )
     .await;
 
@@ -870,13 +875,15 @@ async fn poll_cloud_job(
     policy: PollPolicy,
 ) -> Result<u64, String> {
     let settled = poll_job(policy, move || async move {
-        let status_resp = client
-            .get(format!("{base}/{job_id}"))
-            .bearer_auth(token)
-            .header(CLIENT_HEADER, client_id())
-            .send()
-            .await
-            .map_err(|e| format!("Poll request failed: {e}"))?;
+        let job_url = format!("{base}/{job_id}");
+        let status_resp = app_signature::send_signed("GET", &job_url, token, || {
+            client
+                .get(&job_url)
+                .bearer_auth(token)
+                .header(CLIENT_HEADER, client_id())
+        })
+        .await
+        .map_err(|e| format!("Poll request failed: {e}"))?;
         let job: CloudJobStatus = read_json(status_resp, "parley batch status").await?;
         Ok(match job.status.as_str() {
             "completed" => JobState::Done(job.duration_ms.unwrap_or(0)),
@@ -977,7 +984,20 @@ pub async fn run_session(
         &with_client(&stream_url(endpoint), &build),
         config.recording_id.as_deref(),
     );
-    let ws = connect_with_headers(&url, &headers).await?;
+    // Signed per attempt. A refusal for clock skew has already stored the
+    // cloud's time (`connect_with_headers`), so one re-signed retry succeeds.
+    let url = url.as_str();
+    let connect = || {
+        let mut signed = headers.clone();
+        signed.extend(
+            app_signature::sign("GET", url, &config.api_key).map(|s| (app_signature::HEADER, s)),
+        );
+        async move { connect_with_headers(url, &signed).await }
+    };
+    let ws = match connect().await {
+        Err(e) if e.to_string().contains(app_signature::SKEW_ERROR) => connect().await?,
+        other => other?,
+    };
     let (mut write, mut read) = ws.split();
 
     write

@@ -1,5 +1,6 @@
 import { log } from "../log";
 import { webviewFetch } from "./webviewFetch";
+import { fetchSigned } from "../cloud/signature";
 import type { LlmFeature } from "../types";
 import { AI_TASK_META, type AiTaskRequest } from "./tasks/catalog";
 import { parleyClientHeader } from "./clientHeader";
@@ -261,9 +262,17 @@ export const hostedChatGates: Record<HostedChatLane, ConcurrencyGate> = {
   background: new ConcurrencyGate(HOSTED_CHAT_CONCURRENCY),
 };
 
+/**
+ * {@link webviewFetch} with the Parley app signature (../cloud/signature): each
+ * attempt, retries included, is signed afresh, and a clock-skew refusal is
+ * re-signed and sent once more. Only the hosted provider uses it; BYOK
+ * clients keep plain `webviewFetch`.
+ */
+export const signedWebviewFetch: FetchFn = (input, init) => fetchSigned(webviewFetch, input, init);
+
 function laneFetch(lane: HostedChatLane): FetchFn {
   return createHostedChatFetch({
-    fetch: webviewFetch,
+    fetch: signedWebviewFetch,
     gate: hostedChatGates[lane],
     policy: CHAT_RETRY_POLICY,
     jitter: Math.random,

@@ -26,6 +26,7 @@ import com.pathors.parley.kit.SttRelayClient
 import com.pathors.parley.kit.SttRelayEvent
 import com.pathors.parley.kit.TranscriptSegment
 import com.pathors.parley.library.SaveDestination
+import com.pathors.parley.upload.DrainResult
 import com.pathors.parley.upload.EnqueueRequest
 import com.pathors.parley.upload.MeetingUploader
 import java.io.File
@@ -35,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,7 +67,11 @@ sealed interface MeetingState {
     /** Input drained; waiting for the relay to flush the last utterance. */
     data object Finishing : MeetingState
 
-    /** Audio and transcript are on disk; pushing them to the cloud. */
+    /**
+     * Audio and transcript are in the upload queue; waiting a few seconds for
+     * the push to land before settling (see `MeetingSession.save`). Never for
+     * longer: an upload that takes minutes carries on in the background.
+     */
     data object Uploading : MeetingState
 
     /**
@@ -100,6 +106,13 @@ sealed interface MeetingState {
          * for the network".
          */
         val uploadRefused: Boolean = false,
+        /**
+         * Narrows [pendingUpload] to "the upload is still under way": it did
+         * not land in the moment the save waits for it, and carries on in the
+         * background (the library shows how it ends). Not a failure — the
+         * recording is safe in the queue, and the next meeting can start.
+         */
+        val uploadingInBackground: Boolean = false,
         /**
          * How many times the microphone had to be recovered during the
          * recording — five or more and the screen offers to send diagnostics
@@ -281,9 +294,11 @@ private fun defaultSessionScope(): CoroutineScope = CoroutineScope(
  * UI observes the flows and never touches the pipeline directly beyond [stop],
  * [pause] and [resume].
  *
- * The session owns its own coroutine scope: it must outlive both the composable
- * that shows it and the service that started it (the upload tail runs while the
- * service is already stopping itself).
+ * The session owns its own coroutine scope: it must outlive the composable that
+ * shows it. The upload after the save outlives the session as well — it runs on
+ * the application scope, backed by the system job, and the session settles as
+ * soon as the recording is safe in the queue rather than when the upload ends,
+ * so the next meeting can start while the last one is still going up.
  *
  * ## Saving is the default; deleting takes a decision
  *
@@ -318,6 +333,18 @@ class MeetingSession(
     private val choices: () -> MeetingChoices = { MeetingChoices() },
     /** The choices are in the queue with the recording: the next meeting starts without them. */
     private val onChoicesSaved: () -> Unit = {},
+    /**
+     * Where the upload pass after the save runs. It must outlive this session
+     * — [dispose] cancels [scope], and the session is disposed as soon as the
+     * next meeting starts — so the host passes the application scope.
+     */
+    private val uploadScope: CoroutineScope = scope,
+    /**
+     * Ask the system to drain the upload queue (`BackfillJob.schedule`): the
+     * backstop for the pass on [uploadScope], which the platform may freeze
+     * once the foreground service has stopped and no screen is showing.
+     */
+    private val scheduleUploadJob: suspend () -> Unit = {},
 ) : LiveMeeting {
     private val mic = MicCapture(context)
 
@@ -1148,7 +1175,26 @@ class MeetingSession(
             // starts unnamed and unfiled.
             onChoicesSaved()
 
-            val result = if (id == null) null else runCatching { uploader.drain() }.getOrNull()
+            // The recording is durable from here on: manifest and audio are in
+            // the queue. The drain that pushes it runs on [uploadScope] and is
+            // waited for only briefly — a multi-hour recording on a slow network
+            // can take minutes, and the session sitting in Uploading for all of
+            // them kept the next meeting from starting. A short meeting on a
+            // good network still lands inside the wait and opens its result
+            // page; anything longer settles as saved, uploading in the
+            // background, and the pass reports to the library instead (it
+            // observes [MeetingUploader.activity]). The system job is the
+            // backstop: it keeps the process from being frozen while the pass
+            // runs after the service has stopped, and finishes the upload if
+            // the process dies first. Both drain through the uploader's mutex,
+            // so they never push the same recording at once.
+            val pass = id?.let { uploadScope.async { drainQuietly() } }
+            if (pass != null) runCatching { scheduleUploadJob() }
+                .onFailure { Log.w(TAG, "could not schedule the upload job", it) }
+            val landed = pass == null ||
+                withTimeoutOrNull(UPLOAD_SETTLE_GRACE_MS) { pass.join() } != null ||
+                pass.isCompleted
+            val result = if (pass != null && landed && !pass.isCancelled) pass.await() else null
             // Whether *this* recording reached the cloud — not whether the
             // queue happens to be empty. A refusal used to delete the recording
             // and leave the queue empty, which read here as "synced".
@@ -1168,8 +1214,22 @@ class MeetingSession(
                     audioRoute = mic.activeRoute,
                 ),
             )
-            _state.value = withChoices(withUploadRefused(terminal, outcome.refused), chosen)
+            val settled = withUploadingInBackground(
+                withUploadRefused(terminal, outcome.refused),
+                uploading = !landed,
+            )
+            _state.value = withChoices(settled, chosen)
         }
+
+    /** One upload pass, or null when it threw; never throws but for cancellation. */
+    private suspend fun drainQuietly(): DrainResult? = try {
+        uploader.drain()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Log.w(TAG, "upload pass after the meeting failed", t)
+        null
+    }
 
     /**
      * The organization's name for the "shared to" status, or null. Bounded,
@@ -1330,6 +1390,14 @@ class MeetingSession(
 
         /** How long the finished status waits for the shared-to org's name. */
         const val ORG_NAME_TIMEOUT_MS = 5_000L
+
+        /**
+         * How long the save waits for the upload pass before settling as
+         * "uploading in the background". Long enough for a short meeting on a
+         * working network to land and open its result page; short enough that
+         * the next meeting is never held up by the last one's upload.
+         */
+        const val UPLOAD_SETTLE_GRACE_MS = 5_000L
     }
 }
 

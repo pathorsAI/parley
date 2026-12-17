@@ -99,6 +99,18 @@ class MeetingStatusTest {
     }
 
     @Test
+    fun `an upload still going in the background says so, and is not a failure`() {
+        val uploading = finished(pendingUpload = true).copy(uploadingInBackground = true)
+        assertEquals(FinishedOutcome.UploadingInBackground, finishedOutcome(uploading))
+        assertEquals(
+            R.string.meeting_uploading_background,
+            finishedOutcomeRes(FinishedOutcome.UploadingInBackground),
+        )
+        assertFalse("the result page reads from the cloud, which does not have it yet", endsOnResultPage(uploading))
+        assertTrue("settled: the next meeting can start", isSettled(uploading))
+    }
+
+    @Test
     fun `a recording copied into an org says so`() {
         val shared = finished().copy(sharedToOrgName = "Pathors")
         assertEquals(FinishedOutcome.SharedTo("Pathors"), finishedOutcome(shared))

@@ -96,8 +96,10 @@ pub enum Redial {
     /// so redial on [`ReconnectPolicy::REFUSED`] and show the reason.
     Later,
     /// Nothing a redial can change (a rejected BYOK key, an unsupported
-    /// region, an on-device model that is missing or out of memory): report it
-    /// once and end transcription; the recording carries on.
+    /// region, Parley Cloud refusing this build's app signature — `refused`,
+    /// see `SttErrorKind::AppRefused` — an on-device model that is missing or
+    /// out of memory): report it once and end transcription; the recording
+    /// carries on.
     Never,
 }
 
@@ -252,7 +254,16 @@ mod tests {
         // #728: a hosted refusal used to end the live transcript for good.
         assert_eq!(redial_for("auth"), Redial::Later);
         assert_eq!(redial_for("quota"), Redial::Later);
-        for code in ["key", "region", "local", "local-missing", "local-memory"] {
+        // "refused": the cloud refused the app itself (426 / a 403 that is not
+        // clock skew) — an unsigned or wrongly keyed build.
+        for code in [
+            "key",
+            "region",
+            "refused",
+            "local",
+            "local-missing",
+            "local-memory",
+        ] {
             assert_eq!(redial_for(code), Redial::Never, "{code}");
         }
     }

@@ -1,26 +1,34 @@
-//! A crash-safe copy of the live meeting's recording, written to disk as it
-//! is captured.
+//! The live meeting's recording, written to disk as it is captured.
 //!
-//! The recording itself lives in RAM until the meeting stops (see
-//! `capture::Recording`), and is encoded in one go at stop. A crash, a quit
-//! or a force-quit before that lost the whole meeting. So alongside the RAM
-//! buffer, every recorded chunk is also streamed here: Opus-encoded into an
-//! Ogg file under `<app_data_dir>/recordings-in-progress/<meeting id>.ogg`,
-//! closing a page every [`PAGE_FRAMES`] frames and fsyncing every
-//! [`SYNC_EVERY`], so at most a few seconds are lost however the process dies.
+//! Every recorded chunk is streamed here: Opus-encoded into an Ogg file under
+//! `<app_data_dir>/recordings-in-progress/<meeting id>.ogg`, closing a page
+//! every [`PAGE_FRAMES`] frames and fsyncing every [`SYNC_EVERY`], so at most
+//! a few seconds are lost however the process dies.
 //!
-//! A normal stop still saves the RAM encode (byte-for-byte the recording it
-//! always saved); the journal is only deleted once the frontend has written
-//! the history entry (`finish_meeting_journal`). A journal still on disk at
-//! the next launch is a meeting that never made it into history — it is
-//! repaired into a clean Ogg file and handed to the frontend to save as a
-//! recording (`recover_meeting_journals`), the way iOS recovers an orphaned
-//! Ogg file after a crash.
+//! The journal is also the recording itself: a meeting keeps no whole-meeting
+//! PCM buffer in RAM (that cost ~115 MB an hour, and a second full encode on
+//! stop). On a normal stop the journal is closed and the saved file is built
+//! from its packets by [`assemble`] — re-paged, cut at a trim if there is one,
+//! but never re-encoded. Only what the journal cannot vouch for is kept in RAM
+//! (`capture::Recording`): the second or so not yet on a flushed page, or —
+//! when the journal could not be opened or a write failed — everything from
+//! the last flushed page on. The writer thread publishes how many frames are
+//! safely in the file ([`RecordingJournal::durable_frames`]) so the capture
+//! side knows what it may let go of.
+//!
+//! The journal is only deleted once the frontend has written the history
+//! entry (`finish_meeting_journal`). A journal still on disk at the next
+//! launch is a meeting that never made it into history — it is repaired into
+//! a clean Ogg file and handed to the frontend to save as a recording
+//! (`recover_meeting_journals`), the way iOS recovers an orphaned Ogg file
+//! after a crash.
 
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -77,6 +85,8 @@ pub struct OpusOggStream<W: Write> {
     pending: Vec<i16>,
     granule: u64,
     frames_in_page: u32,
+    /// Frames on pages that have been closed (handed to the writer whole).
+    paged_frames: u64,
     packet: Vec<u8>,
 }
 
@@ -102,6 +112,7 @@ impl<W: Write> OpusOggStream<W> {
             pending: Vec::with_capacity(FRAME_SAMPLES * 2),
             granule: 0,
             frames_in_page: 0,
+            paged_frames: 0,
             packet: vec![0u8; 4000],
         })
     }
@@ -117,7 +128,8 @@ impl<W: Write> OpusOggStream<W> {
                 self.pending[at..at + FRAME_SAMPLES].try_into().unwrap();
             at += FRAME_SAMPLES;
             self.frames_in_page += 1;
-            let end = if self.frames_in_page >= PAGE_FRAMES {
+            let page_end = self.frames_in_page >= PAGE_FRAMES;
+            let end = if page_end {
                 self.frames_in_page = 0;
                 closed = true;
                 PacketWriteEndInfo::EndPage
@@ -125,6 +137,9 @@ impl<W: Write> OpusOggStream<W> {
                 PacketWriteEndInfo::NormalPacket
             };
             self.encode_frame(&frame, end)?;
+            if page_end {
+                self.paged_frames = self.frames();
+            }
         }
         self.pending.drain(..at);
         Ok(closed)
@@ -143,6 +158,17 @@ impl<W: Write> OpusOggStream<W> {
         self.writer
             .write_packet(self.packet[..n].to_vec(), self.serial, end, self.granule)
             .context("write Opus audio packet")
+    }
+
+    /// Every frame encoded so far (one Opus packet each).
+    pub fn frames(&self) -> u64 {
+        self.granule / GRANULE_PER_FRAME
+    }
+
+    /// The frames on closed pages: once the writer is flushed, these are in
+    /// the file whole.
+    pub fn paged_frames(&self) -> u64 {
+        self.paged_frames
     }
 
     /// The writer underneath (to flush / fsync it).
@@ -173,6 +199,40 @@ pub struct JournalMeta {
     pub started_at_ms: u64,
 }
 
+/// What the writer thread tells the capture side about the file.
+#[derive(Default)]
+struct Health {
+    /// Leading frames that are in the file on complete, flushed pages.
+    durable_frames: AtomicU64,
+    /// A write failed: the journal takes no more audio.
+    failed: AtomicBool,
+    /// The stream was ended cleanly: the file is a complete Ogg stream
+    /// holding every frame.
+    complete: AtomicBool,
+}
+
+/// How a journal ended (see [`RecordingJournal::close`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JournalClose {
+    /// The writer finished the stream: every pushed sample is in the file.
+    pub complete: bool,
+    /// The leading frames the file is known to hold. When `complete`, all of
+    /// them (including the zero-padded last frame); otherwise only those on
+    /// the last flushed page.
+    pub frames: u64,
+}
+
+/// The destination the writer thread fsyncs.
+trait SyncData {
+    fn sync_data(&self) -> std::io::Result<()>;
+}
+
+impl SyncData for File {
+    fn sync_data(&self) -> std::io::Result<()> {
+        File::sync_data(self)
+    }
+}
+
 /// One live meeting's journal: the file plus the writer thread that encodes
 /// into it. Chunks are handed over a channel so the capture path never waits
 /// on the encoder or the disk.
@@ -180,11 +240,23 @@ pub struct RecordingJournal {
     tx: Option<Sender<Vec<i16>>>,
     thread: Option<JoinHandle<()>>,
     id: String,
+    path: PathBuf,
+    health: Arc<Health>,
 }
 
 impl RecordingJournal {
     /// Create `<dir>/<id>.ogg` (+ its sidecar) and start the writer thread.
     pub fn start(dir: &Path, meta: &JournalMeta) -> Result<Self> {
+        Self::start_on(dir, meta, |file| file)
+    }
+
+    /// [`Self::start`] with the file wrapped by `wrap` (tests inject write
+    /// failures this way).
+    fn start_on<T, F>(dir: &Path, meta: &JournalMeta, wrap: F) -> Result<Self>
+    where
+        T: Write + SyncData + Send + 'static,
+        F: FnOnce(File) -> T,
+    {
         if !valid_meeting_id(&meta.meeting_id) {
             return Err(anyhow!("invalid meeting id"));
         }
@@ -193,15 +265,21 @@ impl RecordingJournal {
             .context("write journal sidecar")?;
         let path = audio_path(dir, &meta.meeting_id);
         let file = File::create(&path).with_context(|| format!("create {}", path.display()))?;
-        let mut stream = OpusOggStream::new(BufWriter::new(file))?;
+        let mut stream = OpusOggStream::new(BufWriter::new(wrap(file)))?;
         // The headers are on disk before the first chunk: a journal that
         // exists always parses as an Opus stream.
+        stream
+            .inner_mut()
+            .flush()
+            .context("write the journal's headers")?;
         sync(stream.inner_mut());
         let (tx, rx) = channel::<Vec<i16>>();
         let id = meta.meeting_id.clone();
+        let health = Arc::new(Health::default());
+        let thread_health = health.clone();
         let thread = std::thread::Builder::new()
             .name("recording-journal".into())
-            .spawn(move || write_journal(stream, rx))
+            .spawn(move || write_journal(stream, rx, &thread_health))
             .context("spawn journal thread")?;
         // The file name only: the full path names the user's home folder.
         log::info!("recording journal: started {}", file_name(&path));
@@ -209,6 +287,8 @@ impl RecordingJournal {
             tx: Some(tx),
             thread: Some(thread),
             id,
+            path,
+            health,
         })
     }
 
@@ -216,8 +296,28 @@ impl RecordingJournal {
         &self.id
     }
 
+    /// The journal file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The leading frames (20 ms, [`FRAME_SAMPLES`] samples each) known to be
+    /// in the file on complete, flushed pages. Only grows.
+    pub fn durable_frames(&self) -> u64 {
+        self.health.durable_frames.load(Ordering::Acquire)
+    }
+
+    /// Whether a write failed: nothing pushed since the last durable frame
+    /// will reach the file.
+    pub fn failed(&self) -> bool {
+        self.health.failed.load(Ordering::Acquire)
+    }
+
     /// Queue one recorded chunk.
     pub fn push(&self, chunk: &[i16]) {
+        if self.failed() {
+            return;
+        }
         if let Some(tx) = &self.tx {
             let _ = tx.send(chunk.to_vec());
         }
@@ -225,10 +325,66 @@ impl RecordingJournal {
 
     /// Stop accepting audio and wait for everything queued to be written and
     /// synced. The file stays: it is deleted once the entry is saved.
-    pub fn close(mut self) {
+    pub fn close(mut self) -> JournalClose {
         self.tx.take();
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            if t.join().is_err() {
+                log::error!("recording journal: the writer thread panicked");
+            }
+        }
+        JournalClose {
+            complete: self.health.complete.load(Ordering::Acquire),
+            frames: self.durable_frames(),
+        }
+    }
+}
+
+/// A journal file whose writes start failing when `fail` is set: what a full
+/// disk or a yanked drive looks like to the writer thread.
+#[cfg(test)]
+struct FailingFile {
+    file: File,
+    fail: Arc<AtomicBool>,
+}
+
+#[cfg(test)]
+impl Write for FailingFile {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(std::io::Error::other("injected write failure"));
+        }
+        self.file.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
+#[cfg(test)]
+impl SyncData for FailingFile {
+    fn sync_data(&self) -> std::io::Result<()> {
+        self.file.sync_data()
+    }
+}
+
+#[cfg(test)]
+impl RecordingJournal {
+    /// A journal whose file writes fail once `fail` is set.
+    pub(crate) fn start_failing(
+        dir: &Path,
+        meta: &JournalMeta,
+        fail: Arc<AtomicBool>,
+    ) -> Result<Self> {
+        Self::start_on(dir, meta, |file| FailingFile { file, fail })
+    }
+
+    /// Wait (up to 5 s) until the writer has `frames` durable frames.
+    pub(crate) fn wait_durable(&self, frames: u64) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.durable_frames() < frames {
+            assert!(Instant::now() < deadline, "journal never reached {frames} frames");
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 }
@@ -241,37 +397,54 @@ impl Drop for RecordingJournal {
 }
 
 /// The writer thread: encode every queued chunk, hand each closed page to the
-/// OS, fsync now and then, and end the stream once the channel closes.
-fn write_journal(
-    mut stream: OpusOggStream<BufWriter<File>>,
+/// OS, fsync now and then, and end the stream once the channel closes. Every
+/// flushed page is published as durable; the first failure stops the journal
+/// (the capture side then keeps the rest in RAM, see `capture::Recording`).
+fn write_journal<T: Write + SyncData>(
+    mut stream: OpusOggStream<BufWriter<T>>,
     rx: std::sync::mpsc::Receiver<Vec<i16>>,
+    health: &Health,
 ) {
+    let fail = |what: &str, e: &dyn std::fmt::Display| {
+        log::error!("recording journal: {what} failed, journal stops here: {e}");
+        health.failed.store(true, Ordering::Release);
+    };
     let mut last_sync = Instant::now();
     while let Ok(chunk) = rx.recv() {
         match stream.push(&chunk) {
-            Ok(closed) => {
-                if closed {
-                    // A page is complete: a crash now loses at most the next one.
-                    let _ = stream.inner_mut().flush();
+            Ok(false) => {}
+            Ok(true) => {
+                // A page is complete: a crash now loses at most the next one.
+                if let Err(e) = stream.inner_mut().flush() {
+                    fail("write", &e);
+                    return;
                 }
-                if closed && last_sync.elapsed() >= SYNC_EVERY {
+                health
+                    .durable_frames
+                    .store(stream.paged_frames(), Ordering::Release);
+                if last_sync.elapsed() >= SYNC_EVERY {
                     sync(stream.inner_mut());
                     last_sync = Instant::now();
                 }
             }
             Err(e) => {
-                log::error!("recording journal: write failed, journal stops here: {e}");
+                fail("write", &e);
                 return;
             }
         }
     }
+    let frames = stream.frames() + 1; // `finish` adds the padded last frame
     match stream.finish() {
-        Ok(mut out) => sync(&mut out),
-        Err(e) => log::warn!("recording journal: finishing failed: {e}"),
+        Ok(mut out) => {
+            sync(&mut out);
+            health.durable_frames.store(frames, Ordering::Release);
+            health.complete.store(true, Ordering::Release);
+        }
+        Err(e) => fail("finishing", &e),
     }
 }
 
-fn sync(out: &mut BufWriter<File>) {
+fn sync<T: Write + SyncData>(out: &mut BufWriter<T>) {
     if let Err(e) = out.flush().and_then(|()| out.get_ref().sync_data()) {
         log::warn!("recording journal: sync failed: {e}");
     }
@@ -342,6 +515,130 @@ fn intact_packets<R: std::io::Read + std::io::Seek>(
             None
         }
     })
+}
+
+/// Build a stopped meeting's recording at `out` from its journal, without
+/// re-encoding what the journal already holds: the journal's first audio
+/// packets, then `tail` (the PCM that follows them, from RAM) encoded fresh,
+/// cut so the file holds `kept_samples` samples rounded up to a whole 20 ms
+/// frame — the packet count encoding the same PCM in one go produced.
+///
+/// `journal_frames` is how many leading packets of `journal` may be used
+/// ([`JournalClose::frames`]); `tail[0]` is the sample right after them. A
+/// trim that ends inside the journal keeps the packet the cut falls in whole,
+/// so up to 19 ms of real audio past `kept_samples` remain where encoding the
+/// cut PCM zero-padded that last frame. Where the tail is spliced on, a fresh
+/// encoder starts mid-stream: the samples line up, but the first few ms after
+/// the seam may click (the failure path only).
+///
+/// Returns the packets written. Fails — leaving the journal for the next
+/// launch to recover — if the journal holds fewer packets than promised or
+/// the tail is shorter than what is to be kept: the file would have a hole.
+pub fn assemble(
+    journal: Option<&Path>,
+    journal_frames: u64,
+    tail: &[i16],
+    kept_samples: u64,
+    out: &Path,
+) -> Result<u64> {
+    let frame = FRAME_SAMPLES as u64;
+    let want = kept_samples.div_ceil(frame);
+    if want == 0 {
+        return Err(anyhow!("nothing to save"));
+    }
+    let from_journal = want.min(journal_frames);
+    let from_tail = kept_samples.saturating_sub(from_journal * frame) as usize;
+    if from_tail > tail.len() {
+        return Err(anyhow!(
+            "recording has a hole: {from_tail} samples to keep past the journal, {} in RAM",
+            tail.len()
+        ));
+    }
+    let file = File::create(out).with_context(|| format!("create {}", out.display()))?;
+    let mut sink = PacketSink::new(BufWriter::new(file))?;
+    if from_journal > 0 {
+        let path = journal.ok_or_else(|| anyhow!("no journal to read"))?;
+        let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+        let mut copied = 0u64;
+        for data in intact_packets(PacketReader::new(BufReader::new(file)))
+            .skip(2)
+            .take(from_journal as usize)
+        {
+            sink.push(data)?;
+            copied += 1;
+        }
+        if copied < from_journal {
+            return Err(anyhow!(
+                "journal holds {copied} packets, {from_journal} were expected"
+            ));
+        }
+    }
+    if from_tail > 0 {
+        let mut encoder = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)
+            .map_err(|e| anyhow!("opus encoder init: {e}"))?;
+        encoder
+            .set_bitrate(Bitrate::BitsPerSecond(OPUS_BITRATE))
+            .map_err(|e| anyhow!("opus set_bitrate: {e}"))?;
+        let mut packet = vec![0u8; 4000];
+        for chunk in tail[..from_tail].chunks(FRAME_SAMPLES) {
+            let mut pcm = [0i16; FRAME_SAMPLES];
+            pcm[..chunk.len()].copy_from_slice(chunk);
+            let n = encoder
+                .encode(&pcm, &mut packet)
+                .map_err(|e| anyhow!("opus encode: {e}"))?;
+            sink.push(packet[..n].to_vec())?;
+        }
+    }
+    sink.finish()
+}
+
+/// Writes audio packets as one Ogg Opus stream: fresh headers, granules
+/// counted from zero, the last packet flagged end-of-stream (so one packet is
+/// always held back until the next arrives, or the end).
+struct PacketSink<W: Write> {
+    writer: PacketWriter<'static, W>,
+    serial: u32,
+    granule: u64,
+    held: Option<Vec<u8>>,
+    packets: u64,
+}
+
+impl<W: Write> PacketSink<W> {
+    fn new(out: W) -> Result<Self> {
+        let mut writer = PacketWriter::new(out);
+        let serial = rand_serial();
+        writer.write_packet(build_opus_head(), serial, PacketWriteEndInfo::EndPage, 0)?;
+        writer.write_packet(build_opus_tags(), serial, PacketWriteEndInfo::EndPage, 0)?;
+        Ok(Self {
+            writer,
+            serial,
+            granule: 0,
+            held: None,
+            packets: 0,
+        })
+    }
+
+    fn push(&mut self, data: Vec<u8>) -> Result<()> {
+        if let Some(prev) = self.held.replace(data) {
+            self.write(prev, PacketWriteEndInfo::NormalPacket)?;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, data: Vec<u8>, end: PacketWriteEndInfo) -> Result<()> {
+        self.granule += GRANULE_PER_FRAME;
+        self.packets += 1;
+        self.writer
+            .write_packet(data, self.serial, end, self.granule)
+            .context("write Opus audio packet")
+    }
+
+    fn finish(mut self) -> Result<u64> {
+        let last = self.held.take().ok_or_else(|| anyhow!("no audio packets"))?;
+        self.write(last, PacketWriteEndInfo::EndStream)?;
+        self.writer.into_inner().flush().context("flush Ogg stream")?;
+        Ok(self.packets)
+    }
 }
 
 /// A journal recovered into a saveable recording.

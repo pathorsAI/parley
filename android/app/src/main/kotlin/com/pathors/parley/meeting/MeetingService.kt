@@ -36,8 +36,11 @@ import kotlinx.coroutines.launch
  * `microphone`-typed foreground service is running, so the service *is* the
  * recording as far as the platform is concerned. It owns no state of its own: the
  * session lives in [activeSession] so a screen can rebind to a recording that
- * started before it existed, and the session's own scope keeps the upload running
- * after the service has stopped itself.
+ * started before it existed. The service stops once the session settles, which
+ * is as soon as the recording is safe in the upload queue: the upload itself
+ * carries on on the application scope, kept from being frozen — and finished if
+ * the process dies — by the system job the session schedules
+ * (`upload/BackfillJob`), never by this microphone-typed service.
  *
  * Started with [start] once RECORD_AUDIO is granted; stopped with [requestStop].
  *

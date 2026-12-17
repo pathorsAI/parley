@@ -140,6 +140,22 @@ fun withUploadRefused(state: MeetingState, refused: Boolean): MeetingState =
     }
 
 /**
+ * [state], marked as still uploading in the background when [uploading] — the
+ * pass after the save did not land in the time the save waits for it. Only a
+ * recording still waiting on the phone can be; a refused or quota-blocked one
+ * has an outcome already (those come from a pass that finished), and anything
+ * other than [MeetingState.Finished] is returned as is.
+ */
+fun withUploadingInBackground(state: MeetingState, uploading: Boolean): MeetingState =
+    if (state is MeetingState.Finished && state.pendingUpload && uploading &&
+        !state.uploadRefused && !state.waitingForQuota
+    ) {
+        state.copy(uploadingInBackground = true)
+    } else {
+        state
+    }
+
+/**
  * What one drain did for one just-queued recording, as the finished screen
  * needs it.
  *

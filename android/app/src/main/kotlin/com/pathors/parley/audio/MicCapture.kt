@@ -17,6 +17,7 @@ import android.os.SystemClock
 import com.pathors.parley.feedback.AudioRouteLabel
 import com.pathors.parley.feedback.Log
 import com.pathors.parley.kit.CaptureRecovery
+import com.pathors.parley.kit.SlowRetryClock
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.channels.ProducerScope
@@ -190,6 +191,14 @@ sealed interface MicRecoveryState {
  * from there. See [CaptureRecovery] for the ladder and for why giving up leaves
  * the capture armed rather than dead.
  *
+ * The sixth is a clock. A capture that has given up holds no `AudioRecord`, so
+ * no recording callback can tell it a phone call ended; the watchdog thread
+ * therefore posts [CaptureRecovery.Event.RetryTick] every
+ * [CaptureRecovery.lostRetryMillis] while the capture has given up and is not
+ * paused, and each tick is one quiet attempt — the loss stays on screen unless
+ * it succeeds. Still no audio focus (below): a retry opens an `AudioRecord`,
+ * nothing more.
+ *
  * **The first open is different.** A microphone that cannot be opened at all
  * when the user taps record is reported, not retried: the flow fails with a
  * [MicCaptureException] as it always did, and the session turns that into an
@@ -314,6 +323,12 @@ class MicCapture @JvmOverloads constructor(
      * because everything on this side of the class runs on plain threads.
      */
     private val wake = Object()
+
+    /**
+     * When the watchdog thread fires [CaptureRecovery.Event.RetryTick] — the
+     * slow retry of a capture that has given up. Only touched on that thread.
+     */
+    private val retryClock = SlowRetryClock(recovery.lostRetryMillis)
 
     init {
         require(chunkBytes > 0 && chunkBytes % Pcm.BYTES_PER_SAMPLE == 0) {
@@ -506,6 +521,9 @@ class MicCapture @JvmOverloads constructor(
         } finally {
             stopRequested = true
             parked = false
+            // Over: nothing posted after this — a tick, a foreground trip — may
+            // start another attempt.
+            recovery.apply(CaptureRecovery.Event.Stopped)
             signal()
             runCatching { watchdogThread.join(THREAD_JOIN_MILLIS) }
             _level.value = 0f
@@ -553,6 +571,9 @@ class MicCapture @JvmOverloads constructor(
         parked = true
         _level.value = 0f
         _micRecovery.value = MicRecoveryState.Holding
+        // A paused capture wants nothing back: no slow retry, no chain from a
+        // foreground trip. The reopen below reports itself as before.
+        recovery.apply(CaptureRecovery.Event.Paused)
         while (!stopRequested && sender.open && pauseRequested) {
             synchronized(wake) {
                 if (!stopRequested && pauseRequested) wake.wait(PARK_POLL_MILLIS)
@@ -621,7 +642,15 @@ class MicCapture @JvmOverloads constructor(
                     _micRecovery.value = MicRecoveryState.Lost(current.loss)
                     // Still armed. The recording stays open and the file keeps
                     // whatever it already has; the next foreground trip or
-                    // audio-server restart runs one more chain.
+                    // audio-server restart runs one more chain, and the slow
+                    // retry tick (posted by the watchdog thread) one attempt.
+                    action = awaitEvent() ?: return parkedOrOver()
+                }
+
+                // The slow retry was refused. The user was told the microphone
+                // is gone and still is: no second announcement, just back to
+                // waiting for the next tick or event.
+                CaptureRecovery.Action.Rest -> {
                     action = awaitEvent() ?: return parkedOrOver()
                 }
             }
@@ -662,7 +691,10 @@ class MicCapture @JvmOverloads constructor(
         rebuild: CaptureRecovery.Action.Rebuild,
         sender: ChunkSender,
     ): RebuildOutcome {
-        _micRecovery.value = MicRecoveryState.Recovering
+        // The slow retry keeps the loss on screen until it actually succeeds:
+        // flashing "recovering" every thirty seconds of a phone call would be
+        // a promise each time, broken each time.
+        if (!rebuild.whileLost) _micRecovery.value = MicRecoveryState.Recovering
         val interrupting = sleep(rebuild.afterMillis)
         if (interrupting != null) return RebuildOutcome.Next(interrupting)
         if (stopRequested || !sender.open) return RebuildOutcome.Over
@@ -1029,8 +1061,17 @@ class MicCapture @JvmOverloads constructor(
                 if (!stopRequested) wake.wait(watchdog.checkIntervalMillis)
             }
             if (stopRequested) return
+            // The slow retry: a capture that has given up gets one more attempt
+            // every lostRetryMillis while it runs and is not paused. Posted
+            // from here because nothing else is awake on a released microphone
+            // — no AudioRecord means no recording callback to say a call ended.
+            val now = SystemClock.elapsedRealtime()
+            if (retryClock.shouldTick(now, wanted = !parked && recovery.wantsRetryTick)) {
+                Log.i(TAG, "slow microphone retry tick")
+                post(CaptureRecovery.Event.RetryTick)
+            }
             val stale = watchdog.shouldProbe(
-                nowMillis = SystemClock.elapsedRealtime(),
+                nowMillis = now,
                 lastChunkAtMillis = lastChunkAtMs,
                 recovering = recovery.isRecovering,
                 givenUp = recovery.hasGivenUp,

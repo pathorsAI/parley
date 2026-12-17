@@ -1230,6 +1230,14 @@ final class DictationCoordinator: ObservableObject {
                     ), .quotaExhausted)
                 return
             }
+            if (error as? ParleyStreamClient.Rejected)?.isFatalForRedial == true {
+                // App signature v1: 426 or a non-skew 403 would refuse every
+                // redial the same way; end the way a lost connection does.
+                client.cancel()
+                relay = nil
+                endAfterLostConnection()
+                return
+            }
             audio.hold()
             scheduleReconnect()
         }

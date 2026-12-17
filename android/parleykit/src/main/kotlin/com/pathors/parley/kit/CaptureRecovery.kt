@@ -55,6 +55,25 @@ package com.pathors.parley.kit
  * answers [Event.AppBecameActive] and [Event.AudioServerDied] with one more
  * rebuild, because those are the two events that change the answer.
  *
+ * ## The slow retry (Android only)
+ *
+ * Neither of those two may ever come. With the `AudioRecord` released there is
+ * no recording callback left to deliver [Event.InterruptionEnded], so a phone
+ * call longer than the ladder, on a device that refuses `startRecording()`
+ * during calls, left a meeting "recording" nothing until the user happened to
+ * reopen the app. So [Phase.LOST] also answers [Event.RetryTick] — fired every
+ * [lostRetryMillis] while the meeting runs and is not paused — with one quiet
+ * attempt ([Phase.RETRYING]): a refusal goes back to [Phase.LOST] with
+ * [Action.Rest], leaving the user's banner as it is; a success resumes and
+ * clears it. One attempt per tick, never a ladder: an ongoing call is asked at
+ * most once per interval. And because some devices *open* during a call only to
+ * feed silence, a microphone a slow retry brought back is on probation until
+ * the next tick: losing it again in that window goes straight back to
+ * [Phase.LOST] instead of climbing a fresh ladder against the same call.
+ *
+ * The microphone audio focus is still not requested for any of this — see
+ * `MicCapture` for why Parley must never take focus.
+ *
  * Giving up is not silence either. [Action.GiveUp] is the cue to tell the user
  * the microphone is gone, which is the difference between a meeting that has
  * stopped listening and one that only looks like it is still listening. It is
@@ -85,6 +104,12 @@ class CaptureRecovery(
     val firstBackoffMillis: Long = DEFAULT_FIRST_BACKOFF_MILLIS,
     val backoffCapMillis: Long = DEFAULT_BACKOFF_CAP_MILLIS,
     val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
+    /**
+     * How often a capture that has given up tries once more, quietly — see
+     * "The slow retry" above. Also how long a microphone a slow retry brought
+     * back stays on probation.
+     */
+    val lostRetryMillis: Long = DEFAULT_LOST_RETRY_MILLIS,
 ) {
     init {
         require(probeAfterMillis >= 0) { "probeAfterMillis must not be negative" }
@@ -97,6 +122,7 @@ class CaptureRecovery(
                 "firstBackoffMillis ($firstBackoffMillis)"
         }
         require(maxAttempts >= 1) { "maxAttempts must be at least 1 (got $maxAttempts)" }
+        require(lostRetryMillis > 0) { "lostRetryMillis must be positive (got $lostRetryMillis)" }
     }
 
     /** Everything that can change the answer. */
@@ -167,6 +193,23 @@ class CaptureRecovery(
          * remembering belongs to the capture that is being replaced.
          */
         data object Restarted : Event
+
+        /**
+         * The slow retry clock: [lostRetryMillis] have passed while the
+         * capture has given up (or while a microphone a slow retry brought
+         * back is on probation). Android only — see "The slow retry".
+         */
+        data object RetryTick : Event
+
+        /**
+         * The user paused: the capture released the microphone on purpose and
+         * wants nothing back until it resumes. The resume reports itself as
+         * [RebuildSucceeded] (reopened) or [CaptureStopped] (it would not).
+         */
+        data object Paused : Event
+
+        /** The capture is over. Nothing but [Restarted] means anything after this. */
+        data object Stopped : Event
     }
 
     /** What the capture should do about it. */
@@ -177,8 +220,22 @@ class CaptureRecovery(
          */
         data object Wait : Action
 
-        /** Rebuild the `AudioRecord` after this delay. Zero means now. */
-        data class Rebuild(val afterMillis: Long) : Action
+        /**
+         * Rebuild the `AudioRecord` after this delay. Zero means now.
+         *
+         * [whileLost]: this is the slow retry of a capture that has given up.
+         * The user has already been told the microphone is gone, and stays
+         * told until the attempt succeeds — the capture must not announce
+         * "recovering" for it.
+         */
+        data class Rebuild(val afterMillis: Long, val whileLost: Boolean = false) : Action
+
+        /**
+         * Still given up, and nothing new to say: the slow retry was refused.
+         * Leave the loss the user was told about as it is and wait for the
+         * next tick or event — no rebuild, no second announcement.
+         */
+        data object Rest : Action
 
         /** The ladder ran out. Tell the user, and stay armed. */
         data class GiveUp(val loss: Loss) : Action
@@ -209,9 +266,19 @@ class CaptureRecovery(
 
         /**
          * The ladder ran out and the user has been told. Still armed: the app
-         * coming forward, or the audio server restarting, starts a fresh chain.
+         * coming forward, or the audio server restarting, starts a fresh chain,
+         * and every [Event.RetryTick] tries once more.
          */
         LOST,
+
+        /** [LOST], with the one quiet attempt a [Event.RetryTick] asked for in flight. */
+        RETRYING,
+
+        /** The user paused; the microphone was released on purpose. */
+        PAUSED,
+
+        /** The capture is over. */
+        STOPPED,
     }
 
     @get:Synchronized
@@ -233,6 +300,13 @@ class CaptureRecovery(
     private var beganWithInterruption = false
 
     /**
+     * The microphone is ours again thanks to a slow retry, and the next
+     * [Event.RetryTick] has not confirmed it yet. Losing it in this window goes
+     * straight back to [Phase.LOST] — see "The slow retry".
+     */
+    private var onProbation = false
+
+    /**
      * The microphone is not ours right now, whether or not anyone has been told
      * yet. This is what stops the rest of the app from believing a capture that
      * cannot hear.
@@ -242,7 +316,16 @@ class CaptureRecovery(
 
     /** The user has been told. Still armed — see [Phase.LOST]. */
     @get:Synchronized
-    val hasGivenUp: Boolean get() = phase == Phase.LOST
+    val hasGivenUp: Boolean get() = phase == Phase.LOST || phase == Phase.RETRYING
+
+    /**
+     * Whether the slow retry clock should be running: given up with no attempt
+     * in flight, or holding a microphone that is on probation. Not while the
+     * attempt itself is out, so the next tick is a full interval after it.
+     */
+    @get:Synchronized
+    val wantsRetryTick: Boolean
+        get() = phase == Phase.LOST || (phase == Phase.RUNNING && onProbation)
 
     /** A chain is mid-climb, which is what suppresses the watchdog and route changes. */
     @get:Synchronized
@@ -279,8 +362,19 @@ class CaptureRecovery(
      * reached through this method, which holds it.
      */
     @Synchronized
-    fun apply(event: Event): Action = when (event) {
+    fun apply(event: Event): Action {
+        // Android-only phases, kept out of the ported table below: a paused or
+        // stopped capture wants nothing back, so only the events that end those
+        // phases get past here.
+        if (ignoredWhileReleased(event)) return Action.Wait
+        return table(event)
+    }
+
+    private fun table(event: Event): Action = when (event) {
         Event.Restarted, is Event.RebuildSucceeded -> {
+            // A success the slow retry produced is on probation until the
+            // next tick; any other success, or a fresh start, is not.
+            onProbation = event is Event.RebuildSucceeded && phase == Phase.RETRYING
             phase = Phase.RUNNING
             attempts = 0
             beganWithInterruption = false
@@ -325,6 +419,56 @@ class CaptureRecovery(
         }
 
         is Event.RebuildFailed -> onRebuildFailed(event)
+
+        Event.RetryTick -> onRetryTick()
+
+        Event.Paused -> {
+            phase = Phase.PAUSED
+            attempts = 0
+            onProbation = false
+            Action.Wait
+        }
+
+        Event.Stopped -> {
+            phase = Phase.STOPPED
+            attempts = 0
+            onProbation = false
+            Action.Wait
+        }
+    }
+
+    /**
+     * Whether [event] means nothing in a phase where the capture let the
+     * microphone go on purpose. Stopped: everything but a fresh start. Paused:
+     * everything but the resume reporting how it went ([Event.RebuildSucceeded],
+     * [Event.CaptureStopped]), a fresh start, and the stop.
+     */
+    private fun ignoredWhileReleased(event: Event): Boolean = when (phase) {
+        Phase.STOPPED -> event != Event.Restarted
+        Phase.PAUSED -> !(
+            event is Event.RebuildSucceeded || event == Event.CaptureStopped ||
+                event == Event.Restarted || event == Event.Stopped
+            )
+        else -> false
+    }
+
+    /**
+     * [Event.RetryTick]: from [Phase.LOST], one quiet attempt; on a microphone
+     * on probation, the end of the probation; anywhere else, nothing — a chain
+     * is already climbing, or the microphone was never lost.
+     */
+    private fun onRetryTick(): Action = when (phase) {
+        Phase.LOST -> {
+            phase = Phase.RETRYING
+            Action.Rebuild(0, whileLost = true)
+        }
+
+        Phase.RUNNING -> {
+            onProbation = false
+            Action.Wait
+        }
+
+        else -> Action.Wait
     }
 
     /**
@@ -340,6 +484,14 @@ class CaptureRecovery(
         // nothing new, and answering it with another probe would only put a
         // second chain on the same `AudioRecord`.
         if (phase != Phase.RUNNING) return Action.Wait
+        if (onProbation) {
+            // Lost again right after a slow retry brought it back: whatever
+            // held it (a call that lets us open, then silences us) still does.
+            // Back to the slow retry rather than a fresh ladder against it.
+            onProbation = false
+            phase = Phase.LOST
+            return Action.GiveUp(Loss.TakenBySystem)
+        }
         phase = Phase.INTERRUPTED
         attempts = 0
         // A probe rather than a wait. This is the *only* thing that can notice
@@ -369,6 +521,11 @@ class CaptureRecovery(
         // Already given up: a straggler from the chain that gave up is not a
         // reason to tell the user twice.
         if (phase == Phase.LOST) return Action.Wait
+        // The slow retry was refused: still lost, and the user already knows.
+        if (phase == Phase.RETRYING) {
+            phase = Phase.LOST
+            return Action.Rest
+        }
         attempts += 1
         if (event.systemHoldsInput) beganWithInterruption = true
         if (attempts < maxAttempts) {
@@ -394,7 +551,42 @@ class CaptureRecovery(
         const val DEFAULT_BACKOFF_CAP_MILLIS = 4_000L
         const val DEFAULT_MAX_ATTEMPTS = 12
 
+        /** Twice a minute: often enough to catch a call ending, rarely enough not to fight one. */
+        const val DEFAULT_LOST_RETRY_MILLIS = 30_000L
+
         /** Shift ceiling; well past where [DEFAULT_BACKOFF_CAP_MILLIS] clamps anyway. */
         private const val MAX_BACKOFF_STEPS = 30
+    }
+}
+
+/**
+ * When to fire [CaptureRecovery.Event.RetryTick]: [intervalMillis] after the
+ * clock started, and every [intervalMillis] after that, for as long as
+ * [CaptureRecovery.wantsRetryTick] holds. Not thread-safe; one caller (the
+ * capture's watchdog thread) asks it on a monotonic clock.
+ *
+ * The clock starts when it is first wanted and resets whenever it is not — a
+ * paused or stopped capture, a ladder climbing, the quiet attempt in flight —
+ * so every tick is a full interval after whatever came before it. Asking more
+ * often than the interval (the watchdog asks every couple of seconds) never
+ * makes it tick more often.
+ */
+class SlowRetryClock(val intervalMillis: Long = CaptureRecovery.DEFAULT_LOST_RETRY_MILLIS) {
+    init {
+        require(intervalMillis > 0) { "intervalMillis must be positive (got $intervalMillis)" }
+    }
+
+    private var startedAtMillis: Long? = null
+
+    /** Whether to fire a tick now. [wanted] is [CaptureRecovery.wantsRetryTick]. */
+    fun shouldTick(nowMillis: Long, wanted: Boolean): Boolean {
+        if (!wanted) {
+            startedAtMillis = null
+            return false
+        }
+        val started = startedAtMillis ?: nowMillis.also { startedAtMillis = it }
+        if (nowMillis - started < intervalMillis) return false
+        startedAtMillis = nowMillis
+        return true
     }
 }
