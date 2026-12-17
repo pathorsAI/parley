@@ -103,12 +103,18 @@ jobs:
       - name: Clippy (deny warnings)
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
+      # The release profile is what ships, and nothing else here links with
+      # it: v0.39.0's macOS build failed at this link on the release tag
+      # (see [profile.release] in src-tauri/Cargo.toml).
+      - name: Release link (app binary)
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml --bin parley
+
   rust-windows:
     name: Rust (Windows)
     runs-on: windows-latest
     # whisper.cpp's Vulkan backend compiles a few hundred compute shaders, and
     # the job builds everything twice: debug (clippy, tests, the Vulkan check)
-    # and release (thin LTO, one codegen unit). A cold cache needs the room.
+    # and release. A cold cache needs the room.
     timeout-minutes: 120
     env:
       # Same as release.yml: never tune whisper.cpp to the runner's CPU.
@@ -174,7 +180,9 @@ jobs:
         with:
           workspaces: src-tauri
           # Dependency artifacts live in the build dir now, not in target/.
-          cache-directories: ${{ env.CARGO_BUILD_BUILD_DIR }}
+          cache-directories: |
+            ${{ env.CARGO_BUILD_BUILD_DIR }}
+            D:\r
           # whisper.cpp's CMake cache stores cl.exe's absolute path, which names
           # the MSVC toolset version. When the runner image moves to a newer
           # toolset, a cache restored from the old one points at a cl.exe that no
@@ -268,8 +276,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       # Everything above is a debug build; the shipped app is a release build.
-      # Link it the way `tauri build` does: the release profile (thin LTO, one
-      # codegen unit) and STATIC_VCRUNTIME=true, which the Tauri CLI sets for
+      # Link it the way `tauri build` does: the release profile
+      # and STATIC_VCRUNTIME=true, which the Tauri CLI sets for
       # tauri-build. This links the app binary, the library's cdylib and the
       # Vulkan check with every C++ dependency. Not `tauri build` itself: that
       # needs the frontend and bundles installers, neither of which changes
@@ -278,12 +286,18 @@ jobs:
         shell: pwsh
         env:
           STATIC_VCRUNTIME: 'true'
+          # The debug build above leaves too little room on C: for a second
+          # full set of intermediates (os error 112 once the release profile
+          # stopped using LTO, whose bitcode-only rlibs were smaller). D: has
+          # its own space; the path stays short for the same MAX_PATH reason.
+          CARGO_BUILD_BUILD_DIR: 'D:\r'
         run: |
           $ErrorActionPreference = 'Stop'
+          Get-PSDrive C, D | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
           cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --bin parley --example vulkan_delayload_check
           if ($LASTEXITCODE -ne 0) { throw "release build failed ($LASTEXITCODE)" }
 
-      # The delay-load hooks have to survive LTO: run the check from the
+      # The delay-load hooks have to survive the release profile: run the check from the
       # release build. (Forcing the loader missing is a debug-only switch; the
       # debug step above covers that path.)
       - name: Delay-loaded Vulkan loader (release build)

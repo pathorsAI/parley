@@ -173,20 +173,16 @@ whisper-rs = { version = "=0.16.0", features = ["log_backend", "vulkan"] }
 debug-assertions = false
 
 # Release builds (the shipped app; `tauri build` uses this profile).
-# - lto = "thin" + codegen-units = 1: cross-crate inlining and dead-code
-#   removal for a smaller, faster binary. Cargo runs LTO for the app binary
-#   only: the lib's crate types include rlib, which cannot be LTO'd, so the
-#   lib is built as objects plus bitcode for the binary to consume, and its
-#   staticlib/cdylib outputs link without LTO. The delay-load hooks
-#   (vulkan_delayload.rs) survive LTO: they are #[no_mangle] #[used] statics,
-#   which LTO keeps as exported, used symbols, and build.rs's /INCLUDE names
-#   them to the linker (CI runs vulkan_delayload_check in --release).
+# - No LTO. `lto = "thin"` broke the macOS release link (v0.39.0): whisper.cpp's
+#   Metal backend calls `__isPlatformVersionAtLeast` (Objective-C `@available`),
+#   which rustc's link line (`-nodefaultlibs`, so no compiler-rt) gets from
+#   Rust's std, and LTO drops it there because no Rust code references it. CI
+#   links the release binary on macOS and Windows, so a profile change that
+#   breaks a link fails a pull request instead of a release tag.
 # - strip = "debuginfo": already Cargo's default when debug info is off;
 #   spelled out so a later `debug = ...` does not silently ship it.
 # - Not panic = "abort": audio/aec.rs catches panics from the echo canceller
 #   (catch_unwind) to fall back to the raw microphone. Not opt-level "s"/"z":
 #   whisper's Rust side and the audio path are hot loops, size is secondary.
 [profile.release]
-lto = "thin"
-codegen-units = 1
 strip = "debuginfo"
