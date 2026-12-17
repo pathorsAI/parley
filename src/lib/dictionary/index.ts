@@ -616,10 +616,69 @@ function phraseContainsVariant(phrase: string, variant: string, ascii: boolean):
   return ascii ? phrase.toLowerCase().includes(variant.toLowerCase()) : phrase.includes(variant);
 }
 
-/** Where `phrase` already stands in `text`, as [start, end) UTF-16 ranges. */
-function phraseRanges(text: string, phrase: string, ascii: boolean): [number, number][] {
-  const re = new RegExp(escapeRegExp(phrase), ascii ? "gi" : "g");
-  return [...text.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
+/** Where `phrase` already stands in `text`, as [start, end) UTF-16 ranges.
+ *  `phraseRe` is the phrase's global matcher (matchAll works on a copy, so a
+ *  compiled one can be reused). */
+function phraseRanges(text: string, phraseRe: RegExp): [number, number][] {
+  return [...text.matchAll(phraseRe)].map((m) => [m.index, m.index + m[0].length]);
+}
+
+/** One (variant → phrase) rewrite, compiled. */
+interface CompiledReplacement {
+  phrase: string;
+  /** Global matcher for the variant. `String.replace` resets a global regex's
+   *  lastIndex itself, so it is safe to reuse across calls. */
+  re: RegExp;
+  /** Matcher for the phrase, set when the phrase properly contains its own
+   *  variant: those occurrences are left alone (see applyReplacements). */
+  guardRe: RegExp | null;
+}
+
+function compileReplacements(entries: readonly DictionaryEntry[]): CompiledReplacement[] {
+  return replacementPairs(entries).map(({ variant, phrase }) => {
+    const ascii = ASCII_ONLY.test(variant);
+    return {
+      phrase,
+      re: ascii ? asciiVariantRe(variant) : new RegExp(escapeRegExp(variant), "g"),
+      guardRe: phraseContainsVariant(phrase, variant, ascii)
+        ? new RegExp(escapeRegExp(phrase), ascii ? "gi" : "g")
+        : null,
+    };
+  });
+}
+
+/**
+ * The live dictionary's compiled rewrites, keyed on the identity of the cached
+ * entries array. applyReplacements runs on every transcript event (partials
+ * included), so it must not re-list, re-sort and recompile per call. Every
+ * change to the entries replaces that array — never mutates it — and every
+ * change goes through one of the two places the cache is assigned: `persist`
+ * (every local edit, cloud sync's replaceEntries included) and
+ * `refreshFromDisk` (another window's or the MCP server's write via
+ * `dictionary://updated`, the focus re-read, and reloadDictionary before a
+ * cloud sync diff). So a new array is exactly "the entries changed".
+ */
+let liveCompiled: { entries: readonly DictionaryEntry[]; compiled: CompiledReplacement[] } | null = null;
+/** Explicit entry lists passed by callers (a module constant, a test's list). */
+const explicitCompiled = new WeakMap<readonly DictionaryEntry[], CompiledReplacement[]>();
+
+function liveReplacements(): CompiledReplacement[] {
+  const entries = read().entries;
+  if (liveCompiled?.entries !== entries) {
+    // listEntries' newest-first order, as before: replacementPairs' length sort
+    // is stable, so it decides which of two equally long variants goes first.
+    liveCompiled = { entries, compiled: compileReplacements(listEntries()) };
+  }
+  return liveCompiled.compiled;
+}
+
+function explicitReplacements(entries: readonly DictionaryEntry[]): CompiledReplacement[] {
+  let compiled = explicitCompiled.get(entries);
+  if (!compiled) {
+    compiled = compileReplacements(entries);
+    explicitCompiled.set(entries, compiled);
+  }
+  return compiled;
 }
 
 /**
@@ -642,23 +701,19 @@ function phraseRanges(text: string, phrase: string, ascii: boolean): [number, nu
  * again over the polished text.
  *
  * `entries` defaults to the live dictionary; pass an explicit list to rewrite
- * against a specific set (and to test this without touching disk).
+ * against a specific set (and to test this without touching disk). Either way
+ * the compiled matchers are cached per entry list (see liveReplacements), so
+ * an explicit list must not be mutated in place between calls.
  */
-export function applyReplacements(
-  text: string,
-  entries: readonly DictionaryEntry[] = listEntries(),
-): string {
+export function applyReplacements(text: string, entries?: readonly DictionaryEntry[]): string {
   if (!text) return text;
   let out = text;
-  for (const { variant, phrase } of replacementPairs(entries)) {
-    const ascii = ASCII_ONLY.test(variant);
-    const re = ascii ? asciiVariantRe(variant) : new RegExp(escapeRegExp(variant), "g");
+  const compiled = entries ? explicitReplacements(entries) : liveReplacements();
+  for (const { phrase, re, guardRe } of compiled) {
     // Matched against the whole string rather than the gaps between the
     // phrase's occurrences, so an ASCII variant's word-boundary lookarounds
     // still see the real neighbouring characters.
-    const guard = phraseContainsVariant(phrase, variant, ascii)
-      ? phraseRanges(out, phrase, ascii)
-      : [];
+    const guard = guardRe ? phraseRanges(out, guardRe) : [];
     // A function replacer, so a `$` in the phrase stays literal.
     out = out.replace(re, (match: string, offset: number) =>
       guard.some(([s, e]) => offset < e && offset + match.length > s) ? match : phrase,

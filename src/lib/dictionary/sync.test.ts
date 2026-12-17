@@ -243,3 +243,43 @@ describe("dictionary cross-window sync", () => {
     expect(seen[seen.length - 1]).toEqual(["Ming", "派斯科技", "Parley"]);
   });
 });
+
+describe("applyReplacements follows the dictionary", () => {
+  function fileWithVariant(phrase: string, variant: string): string {
+    return JSON.stringify({
+      entries: [{ id: `id-${phrase}`, phrase, variants: [variant], createdAt: 1, source: "manual" }],
+      ignored: [],
+    });
+  }
+
+  /** The compiled matchers are cached: every edit must still reach the next call. */
+  it("sees this window's own edits on the very next call", async () => {
+    const dict = await boot(fileWith());
+    expect(dict.applyReplacements("ask parlay today")).toBe("ask parlay today");
+
+    const added = dict.addEntry({ phrase: "Parley", variants: ["parlay"], source: "manual" });
+    expect(dict.applyReplacements("ask parlay today")).toBe("ask Parley today");
+
+    dict.updateEntry(added!.entryId, { variants: ["parlé"] });
+    expect(dict.applyReplacements("ask parlay today")).toBe("ask parlay today");
+    expect(dict.applyReplacements("ask parlé today")).toBe("ask Parley today");
+
+    // Cloud sync applies the server's list in one write.
+    dict.replaceEntries([{ id: "x", phrase: "派斯科技", variants: ["派絲"], createdAt: 2, source: "manual" }]);
+    expect(dict.applyReplacements("ask parlé at 派絲")).toBe("ask parlé at 派斯科技");
+
+    dict.removeEntry("x");
+    expect(dict.applyReplacements("at 派絲")).toBe("at 派絲");
+  });
+
+  it("sees an edit another window (or MCP) made, once its broadcast lands", async () => {
+    const dict = await boot(fileWithVariant("Parley", "parlay"));
+    expect(dict.applyReplacements("ask parlay")).toBe("ask Parley");
+
+    fake.file = fileWithVariant("Parley Cloud", "parlay");
+    foreignEvent("mcp");
+    await settle();
+
+    expect(dict.applyReplacements("ask parlay")).toBe("ask Parley Cloud");
+  });
+});
