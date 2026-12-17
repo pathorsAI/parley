@@ -132,7 +132,7 @@ internal class SegmentsSidecar(
             // filesystems; there is no window with no file at all.
             if (!temp.renameTo(file)) {
                 temp.copyTo(file, overwrite = true)
-                temp.delete()
+                java.nio.file.Files.deleteIfExists(temp.toPath())
             }
         }
 

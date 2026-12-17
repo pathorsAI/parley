@@ -81,7 +81,7 @@ class PendingUploadQueueTest {
     @Test
     fun `audio with its staged manifest is committed at launch`() {
         directory.mkdirs()
-        recording().renameTo(queue.audioFile("a"))
+        assertTrue(recording().renameTo(queue.audioFile("a")))
         staged("a").writeText(CloudJson.encodeToString(PendingUpload.serializer(), pending("a")))
         assertTrue("an uncommitted enqueue is invisible to a drain", queue.list().isEmpty())
 
@@ -96,7 +96,7 @@ class PendingUploadQueueTest {
     @Test
     fun `audio with no manifest is returned as an orphan`() {
         directory.mkdirs()
-        recording().renameTo(queue.audioFile("lost"))
+        assertTrue(recording().renameTo(queue.audioFile("lost")))
         File(directory, "lost2.ogg").writeBytes(ByteArray(10))
         staged("lost2").writeText("{ not json")
 
