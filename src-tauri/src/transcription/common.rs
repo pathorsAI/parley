@@ -575,6 +575,11 @@ pub struct SegmentBuilder {
     cur_final: String,
     cur_start: u64,
     cur_end: u64,
+    /// The open run changed (text, speaker, span or id) since it was last
+    /// emitted. `emit_committed` runs once per server frame, and most frames
+    /// only move the tentative tail, so re-sending an unchanged run would make
+    /// the frontend redo the same upsert and text conversion every frame.
+    dirty: bool,
 }
 
 impl SegmentBuilder {
@@ -588,6 +593,7 @@ impl SegmentBuilder {
             cur_final: String::new(),
             cur_start: 0,
             cur_end: 0,
+            dirty: false,
         }
     }
 
@@ -632,6 +638,7 @@ impl SegmentBuilder {
         }
         self.cur_final.push_str(text);
         self.cur_end = end_ms;
+        self.dirty = true;
     }
 
     /// Emit the open run under its segment id (settled text), shifted onto
@@ -647,6 +654,7 @@ impl SegmentBuilder {
             end_ms: self.timeline.shift(self.cur_end),
         };
         self.sink.segment(segment);
+        self.dirty = false;
     }
 
     /// Emit the open run under a fresh segment id and advance the index.
@@ -657,8 +665,9 @@ impl SegmentBuilder {
 
     /// Surface the current open run as solid (settled) text without advancing —
     /// it keeps growing under the same id until an endpoint or speaker change.
+    /// A run that has not changed since it was last emitted is not re-sent.
     pub fn emit_committed(&mut self) {
-        if !self.cur_final.trim().is_empty() {
+        if self.dirty && !self.cur_final.trim().is_empty() {
             self.emit_open_run();
         }
     }
@@ -688,6 +697,7 @@ impl SegmentBuilder {
         }
         self.cur_speaker = None;
         self.cur_final.clear();
+        self.dirty = false;
     }
 }
 
@@ -792,6 +802,35 @@ mod tests {
                 seg("mix-tail", 2, " and", false, 900, 900),
                 seg("mix-1", 2, "Hi", true, 700, 900),
                 seg("mix-tail", 0, "", false, 0, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn frames_that_only_move_the_tail_do_not_re_emit_the_run() {
+        let (mut b, out) = builder("mix");
+        b.push_final("Hello", 1, 0, 300);
+        b.emit_committed();
+        b.emit_tail(" th", 1, 300);
+        // Two more frames with no new final token, only a longer tail.
+        b.emit_committed();
+        b.emit_tail(" there", 1, 300);
+        b.emit_committed();
+        b.emit_tail(" there now", 1, 300);
+        // A new final token makes the run worth sending again.
+        b.push_final(" there", 1, 300, 600);
+        b.emit_committed();
+        b.endpoint();
+        assert_eq!(
+            rows(&out),
+            vec![
+                seg("mix-0", 1, "Hello", true, 0, 300),
+                seg("mix-tail", 1, " th", false, 300, 300),
+                seg("mix-tail", 1, " there", false, 300, 300),
+                seg("mix-tail", 1, " there now", false, 300, 300),
+                seg("mix-0", 1, "Hello there", true, 0, 600),
+                // The endpoint still closes the run with its own emission.
+                seg("mix-0", 1, "Hello there", true, 0, 600),
             ]
         );
     }
