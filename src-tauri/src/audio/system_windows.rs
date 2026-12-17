@@ -533,7 +533,13 @@ fn open_comms(
     // first avoids activating an audio client on every endpoint.
     let mut candidates = Vec::new();
     for device in cpal::default_host().devices()? {
-        if device.name().ok().as_deref() == Some(target.name.as_str())
+        // cpal's `name()` panics on a device whose property store cannot be
+        // opened (one unplugged mid-enumeration). This loop asks every
+        // endpoint, so a panic here is treated as "not this one" instead of
+        // taking the supervisor thread, and with it the console stream, down.
+        let name = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| device.name().ok()))
+            .unwrap_or(None);
+        if name.as_deref() == Some(target.name.as_str())
             && device.default_output_config().is_ok()
         {
             candidates.push(device);
