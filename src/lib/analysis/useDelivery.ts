@@ -23,7 +23,9 @@ const NUDGE_KEY: Record<Exclude<DeliveryNudgeKind, "tone" | "filler">, Translati
 /**
  * LIVE delivery coach: while recording, watches the prosody stream and pushes
  * self-calibrating nudges (pace / monotone / steamroll / dead-air) to the store
- * for {@link DeliveryNudgeHost} to render. Mount once (in MeetingView). The LLM
+ * for {@link DeliveryNudgeHost} to render. Mount once, via {@link DeliveryCoachHost}
+ * (never directly in a large component: the prosody subscription re-renders its
+ * host ~6–7×/s). The LLM
  * *tone* nudge is pushed separately by the analysis engine. No-op off-air.
  *
  * The coach is rebuilt per meeting and when tone analysis changes (which resets
@@ -69,4 +71,14 @@ export function useDeliveryCoach(): void {
       message: messageRef.current(trigger.kind),
     });
   }, [prosody, meetingStatus, startedAt]);
+}
+
+/**
+ * Leaf host for {@link useDeliveryCoach}. Renders nothing; it exists so the
+ * ~6–7×/s prosody subscription re-renders only this component instead of the
+ * whole main window.
+ */
+export function DeliveryCoachHost(): null {
+  useDeliveryCoach();
+  return null;
 }
