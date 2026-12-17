@@ -180,7 +180,9 @@ jobs:
         with:
           workspaces: src-tauri
           # Dependency artifacts live in the build dir now, not in target/.
-          cache-directories: ${{ env.CARGO_BUILD_BUILD_DIR }}
+          cache-directories: |
+            ${{ env.CARGO_BUILD_BUILD_DIR }}
+            D:\r
           # whisper.cpp's CMake cache stores cl.exe's absolute path, which names
           # the MSVC toolset version. When the runner image moves to a newer
           # toolset, a cache restored from the old one points at a cl.exe that no
@@ -284,8 +286,14 @@ jobs:
         shell: pwsh
         env:
           STATIC_VCRUNTIME: 'true'
+          # The debug build above leaves too little room on C: for a second
+          # full set of intermediates (os error 112 once the release profile
+          # stopped using LTO, whose bitcode-only rlibs were smaller). D: has
+          # its own space; the path stays short for the same MAX_PATH reason.
+          CARGO_BUILD_BUILD_DIR: 'D:\r'
         run: |
           $ErrorActionPreference = 'Stop'
+          Get-PSDrive C, D | Format-Table Name, @{n='FreeGB';e={[math]::Round($_.Free/1GB,1)}}
           cargo build --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --bin parley --example vulkan_delayload_check
           if ($LASTEXITCODE -ne 0) { throw "release build failed ($LASTEXITCODE)" }
 
