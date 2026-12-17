@@ -168,22 +168,59 @@ pub fn finish_meeting_journal(app: AppHandle, meeting_id: String) {
 /// Journals of meetings that never reached history — the app crashed, was
 /// quit or force-quit mid-meeting — repaired into recordings for the frontend
 /// to save. The meeting still recording and any being stopped are skipped.
+///
+/// `async` so the repair (decoding every journal) runs on a blocking worker
+/// instead of the main thread, like `save_history_entry`. Which journals to
+/// repair is still decided ON the main thread: `start_meeting` and
+/// `stop_meeting` run there too, and between creating a journal and setting
+/// `current` (start), or releasing the mic and listing the meeting as
+/// `stopping` (stop), the live meeting is in neither place — read from another
+/// thread, its journal could be mistaken for a crashed one and repaired, or
+/// deleted as too short, while it is still being written.
 #[tauri::command]
-pub fn recover_meeting_journals(
-    app: AppHandle,
-    state: State<MeetingState>,
-    coord: State<MicCoordinator>,
-) -> Vec<recording_journal::Recovered> {
+pub async fn recover_meeting_journals(app: AppHandle) -> Vec<recording_journal::Recovered> {
     let Some(dir) = journal_dir(&app) else {
         return Vec::new();
     };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    let listed_dir = dir.clone();
+    let scheduled = app.run_on_main_thread(move || {
+        let _ = tx.send(recoverable_journals(&handle, &listed_dir));
+    });
+    if let Err(e) = scheduled {
+        log::warn!("recording journal: recovery not scheduled: {e}");
+        return Vec::new();
+    }
+    let Ok(ids) = rx.await else {
+        return Vec::new();
+    };
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        recording_journal::recover_journals(&dir, ids, crate::replay_audio::unique_recording_path)
+    })
+    .await
+    .unwrap_or_else(|e| {
+        log::error!("recording journal: recovery task panicked: {e}");
+        Vec::new()
+    })
+}
+
+/// The journals in `dir` that belong to no live meeting: neither the one
+/// recording nor one being stopped. Main thread only (see
+/// [`recover_meeting_journals`]).
+fn recoverable_journals(app: &AppHandle, dir: &std::path::Path) -> Vec<String> {
+    let state = app.state::<MeetingState>();
+    let coord = app.state::<MicCoordinator>();
     let mut skip = state.stopping.lock().unwrap().clone();
     if coord.owner() == Some(MicUser::Meeting) {
         if let Some(m) = state.current.lock().unwrap().as_ref() {
             skip.push(m.meeting_id.clone());
         }
     }
-    recording_journal::recover_all(&dir, &skip, crate::replay_audio::unique_recording_path)
+    recording_journal::pending_journals(dir, &skip)
 }
 
 fn journal_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
