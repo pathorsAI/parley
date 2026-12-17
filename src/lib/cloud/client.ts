@@ -13,7 +13,7 @@ import { fetchSigned } from "./signature";
  * Every request here carries the app signature when the build has a key
  * (./signature).
  */
-export { CLOUD_URL };
+export { CLOUD_URL } from "./cloudUrl";
 
 /** Global fetch, looked up per call so a test's stub is the one that runs. */
 const globalFetch = (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init);
