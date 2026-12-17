@@ -973,3 +973,140 @@ async fn parley_cloud_job_and_transcript_failures() {
     let err = run_cloud(&server, fast_poll(5)).await.unwrap_err();
     assert!(err.starts_with("Unreadable hosted transcript: "), "{err}");
 }
+
+// --- Parley Cloud: app request signature --------------------------------------
+
+fn completed_cloud_server() -> impl std::future::Future<Output = MockServer> {
+    cloud_server(
+        (200, r#"{"id":"j1"}"#),
+        vec![(200, r#"{"status":"completed","durationMs":10}"#)],
+        (200, CLOUD_TRANSCRIPT),
+    )
+}
+
+/// `t=` of a signature header.
+fn signature_ts(header: &str) -> i64 {
+    header
+        .split(';')
+        .find_map(|p| p.strip_prefix("t="))
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+}
+
+#[tokio::test]
+async fn parley_cloud_signs_every_request_when_the_build_has_a_key() {
+    let server = completed_cloud_server().await;
+    let _signer =
+        crate::app_signature::test_override(crate::app_signature::test_signer(&server.base));
+    run_cloud(&server, fast_poll(5)).await.unwrap();
+    let key = crate::app_signature::test_key();
+    for r in server.requests() {
+        let header = r
+            .header("x-parley-signature")
+            .unwrap_or_else(|| panic!("{} unsigned", r.path));
+        let ts = signature_ts(header);
+        // Bound to the method, the wire path (no query) and the bearer token.
+        assert_eq!(
+            header,
+            crate::app_signature::sign_at(
+                &key,
+                "desktop-test",
+                ts,
+                &r.method,
+                &r.path,
+                "cloud-token"
+            ),
+            "{} {}",
+            r.method,
+            r.path
+        );
+    }
+    assert_eq!(server.requests().len(), 4);
+}
+
+#[tokio::test]
+async fn parley_cloud_sends_no_signature_without_a_key_or_off_the_cloud_origin() {
+    let server = completed_cloud_server().await;
+    // No key: the requests go out exactly as before.
+    let _signer =
+        crate::app_signature::test_override(crate::app_signature::Signer::new(None, &server.base));
+    run_cloud(&server, fast_poll(5)).await.unwrap();
+    assert!(server
+        .requests()
+        .iter()
+        .all(|r| r.header("x-parley-signature").is_none()));
+
+    // A key, but for another origin: still nothing.
+    let server = completed_cloud_server().await;
+    let _signer = crate::app_signature::test_override(crate::app_signature::test_signer(
+        "https://api.parley.tw",
+    ));
+    run_cloud(&server, fast_poll(5)).await.unwrap();
+    assert!(server
+        .requests()
+        .iter()
+        .all(|r| r.header("x-parley-signature").is_none()));
+}
+
+#[tokio::test]
+async fn parley_cloud_re_signs_once_after_a_clock_skew_refusal() {
+    let server_time = unix_now() + 7200;
+    let skew = format!(r#"{{"error":"app_signature_skew","serverTime":{server_time}}}"#);
+    let server = serve(vec![
+        (
+            "POST /stt/batch",
+            vec![(403, skew.as_str()), (200, r#"{"id":"j1"}"#)],
+        ),
+        (
+            "GET /stt/batch/j1",
+            vec![(200, r#"{"status":"completed","durationMs":10}"#)],
+        ),
+        (
+            "GET /stt/batch/j1/transcript",
+            vec![(200, CLOUD_TRANSCRIPT)],
+        ),
+        ("DELETE /stt/batch/j1", vec![(204, "")]),
+    ])
+    .await;
+    let _signer =
+        crate::app_signature::test_override(crate::app_signature::test_signer(&server.base));
+    run_cloud(&server, fast_poll(5)).await.unwrap();
+    let posts = server.requests_to("POST", "/stt/batch");
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[1].body, AUDIO, "the audio is sent again");
+    let first = signature_ts(posts[0].header("x-parley-signature").unwrap());
+    let second = signature_ts(posts[1].header("x-parley-signature").unwrap());
+    assert!((first - unix_now()).abs() <= 2);
+    assert!(
+        (second - server_time).abs() <= 2,
+        "the retry uses the cloud's clock"
+    );
+    // Later requests keep the offset.
+    let poll = &server.requests_to("GET", "/stt/batch/j1")[0];
+    assert!((signature_ts(poll.header("x-parley-signature").unwrap()) - server_time).abs() <= 2);
+}
+
+#[tokio::test]
+async fn parley_cloud_does_not_retry_other_signature_refusals() {
+    let server = serve(vec![(
+        "POST /stt/batch",
+        vec![(403, r#"{"error":"app_signature_invalid"}"#)],
+    )])
+    .await;
+    let _signer =
+        crate::app_signature::test_override(crate::app_signature::test_signer(&server.base));
+    let err = run_cloud(&server, fast_poll(5)).await.unwrap_err();
+    assert_eq!(
+        err,
+        "Hosted transcription failed (HTTP 403 Forbidden): app_signature_invalid"
+    );
+    assert_eq!(server.trace(), vec!["POST /stt/batch"]);
+}

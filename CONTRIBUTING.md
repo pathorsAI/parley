@@ -80,3 +80,15 @@ cd src-tauri
 PARLEY_LOCAL_STT_MODEL=/path/to/ggml-small-q5_1.bin PARLEY_LOCAL_STT_AUDIO=/path/to/clip.wav \
   cargo test --release --lib smoke_transcribe -- --ignored --nocapture
 ```
+
+### Self-built apps and the hosted Parley cloud
+
+Official release builds of the cloud edition sign every request to the hosted Parley cloud with an app key (`X-Parley-Signature`, see `src-tauri/src/app_signature.rs`). The key exists only in the release workflow: `build.rs` reads `PARLEY_APP_SIGNING_KEY` / `PARLEY_APP_SIGNING_KID` at build time and stores the key masked inside the binary. It is never in this repository, never in the JavaScript bundle, and never needed to build or test.
+
+What that means for a build you make yourself:
+
+- It compiles, passes the tests and runs exactly as before; it simply sends no signature.
+- The hosted Parley cloud may refuse unsigned builds (HTTP `426 app_update_required`), so sign-in, sync and the hosted "Parley" providers may not work from a self-built app. Point `VITE_PARLEY_CLOUD_URL` at your own backend for cloud development.
+- Bring-your-own-key providers are unaffected: those requests go straight to the vendor and never carry the header, and the local-only edition never talks to the Parley cloud at all.
+
+The signature raises the cost of scripting the hosted API with a copied session token; a key shipped in a binary can still be extracted by disassembling it, so it is not attestation.
