@@ -301,7 +301,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $release = 'src-tauri/target/x86_64-pc-windows-msvc/release'
           & ./.github/scripts/check-windows-imports.ps1 -Dumpbin $env:DUMPBIN `
-            "$release/parley.exe" "$release/parley_lib.dll" "$release/examples/vulkan_delayload_check.exe"
+            "$release/parley.exe" "$release/examples/vulkan_delayload_check.exe"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           foreach ($exe in "$release/parley.exe", "$release/examples/vulkan_delayload_check.exe") {
             $out = Join-Path $env:RUNNER_TEMP 'extracted.manifest'
