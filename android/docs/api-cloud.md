@@ -285,7 +285,11 @@ val queuedId = uploader.finishAndUpload(
   contract to mirror.
 
   Passes are serialized by an internal mutex, so calling it from several places
-  is safe.
+  is safe — the meeting that just ended, the system job, AutoSync and "Upload
+  now" never push the same recording at once. `activity: StateFlow<UploadActivity>`
+  reports every pass (running, how many have ended, the last `DrainResult`);
+  the Library observes it to show a pass it did not start and re-read the queue
+  when one ends.
 - Files are otherwise deleted **only** after both cloud steps succeed. Drains run
   on app start, after sign-in, at the end of a meeting or an import, from "Upload
   now", and from `AutoSync` whenever a validated network comes back or the app
