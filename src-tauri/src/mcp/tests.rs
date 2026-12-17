@@ -49,8 +49,11 @@ fn assert_snapshot(name: &str, actual: &Value) {
         std::fs::write(&path, &text).unwrap();
         return;
     }
+    // A Windows checkout may hand the snapshot back with CRLF line endings
+    // (core.autocrlf); the content is what is being compared.
     let golden = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("missing snapshot {}: {e}", path.display()));
+        .unwrap_or_else(|e| panic!("missing snapshot {}: {e}", path.display()))
+        .replace("\r\n", "\n");
     if golden == text {
         return;
     }
