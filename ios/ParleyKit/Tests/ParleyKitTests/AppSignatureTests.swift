@@ -32,6 +32,7 @@ final class AppSignatureTests: XCTestCase {
     override func tearDown() {
         AppSignature.setKeyProvider(nil)
         AppSignature.resetClockOffset()
+        UpdateRequired.reset()
         SigStubProtocol.handler = nil
         SigStubProtocol.requests = []
         SigStubProtocol.bodies = []

@@ -42,6 +42,9 @@ struct ParleyApp: App {
         // Before anything in this process can write the lexicon, so every
         // edit made here schedules a dictionary sync.
         DictionarySyncModel.shared.start()
+        // Listens for the cloud refusing this build (426) and puts the update
+        // prompt over the app. See `UpdateRequiredPresenter`.
+        UpdateRequiredPresenter.shared.start()
     }
 
     var body: some Scene {
@@ -102,6 +105,9 @@ struct ParleyApp: App {
                     // The crash banner needs a scene to draw in, and this is
                     // the first moment there reliably is one.
                     FeedbackCenter.shared.sceneBecameActive()
+                    // An official build's update prompt cannot be put away:
+                    // it comes back on every return to the app.
+                    UpdateRequiredPresenter.shared.sceneBecameActive()
                     // A Live Activity can only be *started* from the foreground,
                     // so a refusal is remembered rather than retried at the rate
                     // the transcript moves. This is the only event that can make

@@ -269,6 +269,8 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
                 skewRetried = true
                 continue
             }
+            UpdateRequired.noteResponse(
+                url: http.url ?? request.url, status: http.statusCode, body: body)
             throw CloudError(
                 status: http.statusCode, message: String(data: body, encoding: .utf8) ?? "")
         }
@@ -738,7 +740,8 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
         }
         // 426 `app_update_required` and 403 `app_signature_invalid` fall
         // through to the plain `CloudError` below. Neither is 401, so neither
-        // signs the user out (`CloudError.isAuthExpired`).
+        // signs the user out (`CloudError.isAuthExpired`). A 426 also raises
+        // `UpdateRequired` (in `send`), which only the app's prompt listens to.
         guard (200..<300).contains(http.statusCode) else {
             let message = String(data: data, encoding: .utf8) ?? ""
             throw CloudError(
@@ -750,6 +753,8 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
 
     private func send(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, resp) = try await session.data(for: req)
-        return (data, (resp as? HTTPURLResponse) ?? HTTPURLResponse())
+        let http = (resp as? HTTPURLResponse) ?? HTTPURLResponse()
+        UpdateRequired.noteResponse(url: http.url ?? req.url, status: http.statusCode, body: data)
+        return (data, http)
     }
 }

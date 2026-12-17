@@ -4176,6 +4176,24 @@
         }
       }
     },
+    "Later" : {
+      "comment" : "Update prompt: hides the prompt for this launch (self-built copies only)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "稍後"
+          }
+        }
+      }
+    },
     "Latest" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10119,6 +10137,24 @@
         }
       }
     },
+    "This version can no longer be used. Please update to the latest version." : {
+      "comment" : "Update prompt body",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version can no longer be used. Please update to the latest version."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個版本已無法繼續使用，請更新到最新版本。"
+          }
+        }
+      }
+    },
     "Title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10488,6 +10524,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未命名錄音"
+          }
+        }
+      }
+    },
+    "Update Parley" : {
+      "comment" : "Update prompt title, shown when this version can no longer be used",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Parley"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請更新 Parley"
+          }
+        }
+      }
+    },
+    "Update now" : {
+      "comment" : "Update prompt: button that opens the App Store",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update now"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即更新"
           }
         }
       }
