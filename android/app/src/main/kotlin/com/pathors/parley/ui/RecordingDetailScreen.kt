@@ -1522,6 +1522,9 @@ private fun DetailBody(
     val segments = remember(meta) { meta.segments.filter { it.isFinal } }
     val kitSegments = remember(meta) { meta.segments.map { it.toKitSegment() } }
     val starts = remember(segments) { segments.map { it.startMs } }
+    // Whether the playhead can be found by binary search, decided once per
+    // transcript rather than on every 50 ms position tick.
+    val startsSorted = remember(starts) { starts.zipWithNext().all { (a, b) -> a <= b } }
     val labels = remember(meta, segments) {
         segments.map { speakerLabel(context, it, meta.speakerName(it)) }
     }
@@ -1545,8 +1548,23 @@ private fun DetailBody(
 
     val scroll = remember(transcriptList) { TranscriptScroll(transcriptList) }
     // No playhead without audio: a turn starting at 0:00 is not "being played"
-    // on a recording that cannot play.
-    val currentIndex = if (playback.isSeekable) currentTurnIndex(segments, playback.positionMs) else -1
+    // on a recording that cannot play. Recomputed on every position tick (this
+    // body reads `playback`), so it is a binary search over the starts rather
+    // than a walk of the whole transcript; what goes downstream is the Int, and
+    // [TurnDecoration] is a data class, so the transcript itself only
+    // recomposes when the index actually changes.
+    val currentIndex = when {
+        !playback.isSeekable -> -1
+        startsSorted -> currentTurnIndexSorted(starts, playback.positionMs)
+        else -> currentTurnIndex(segments, playback.positionMs)
+    }
+    val isSeekable = playback.isSeekable
+    val isHoldingTwoX = playback.isHoldingTwoX
+    // Remembered on its real inputs: a fresh instance on every 20 Hz tick made
+    // the whole transcript page recompose with the playhead.
+    val transcriptContent = remember(segments, labels, annotations, emptyTranscript) {
+        TranscriptContent(segments, labels, annotations, emptyTranscript)
+    }
     val lit = rememberTurnFlash(LIT_HOLD_MS)
     var jumpRequest by remember { mutableStateOf(JumpRequest()) }
     val onReplay = tab == ResultTab.REPLAY
@@ -1675,18 +1693,18 @@ private fun DetailBody(
                 ),
                 transcript = {
                     TranscriptPage(
-                        content = TranscriptContent(segments, labels, annotations, emptyTranscript),
+                        content = transcriptContent,
                         scroll = scroll,
                         decoration = TurnDecoration(
                             currentIndex = currentIndex,
-                            isSeekable = playback.isSeekable,
+                            isSeekable = isSeekable,
                             matches = matches,
                             activeHit = activeHit,
                             onSeek = player.jumpTo,
                             onRename = summary.renameSpeaker,
                         ),
                         lit = lit,
-                        isHoldingTwoX = playback.isHoldingTwoX,
+                        isHoldingTwoX = isHoldingTwoX,
                         onHoldTwoX = player.holdTwoX,
                         modifier = it,
                     )
@@ -2217,6 +2235,10 @@ private fun TranscriptList(
 ) {
     val flash = rememberTurnFlash(FLASH_HOLD_MS)
     val segments = content.segments
+    // Ids key the rows so a turn keeps its state across a change elsewhere in
+    // the list — but a duplicate key crashes a LazyColumn, and nothing upstream
+    // promises unique ids, so a transcript that has one falls back to positions.
+    val idsUnique = remember(segments) { segments.mapTo(HashSet()) { it.id }.size == segments.size }
 
     LazyColumn(
         state = scroll.listState,
@@ -2225,7 +2247,7 @@ private fun TranscriptList(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (segments.isEmpty()) {
-            item {
+            item(contentType = EMPTY_CONTENT_TYPE) {
                 val empty = content.empty
                 if (empty != null) {
                     empty()
@@ -2239,8 +2261,33 @@ private fun TranscriptList(
                 }
             }
         }
-        items(segments.size) { index ->
+        items(
+            count = segments.size,
+            key = { index -> if (idsUnique) segments[index].id else index },
+            contentType = { TURN_CONTENT_TYPE },
+        ) { index ->
             val segment = segments[index]
+            // Remembered per turn, so a playhead move that recomposes the list
+            // re-creates no turn's handlers and leaves every turn but the two
+            // whose `isCurrent` flipped to skip.
+            val seekable = decoration.isSeekable
+            val onSeek = decoration.onSeek
+            val onRename = decoration.onRename
+            val actions = remember(segment, seekable, onSeek, onRename, canOpenMenu, flash, lit) {
+                TurnActions(
+                    canOpenMenu = canOpenMenu,
+                    onTap = {
+                        onSeek(segment.startMs)
+                        flash.light(segment.id)
+                    },
+                    onFinding = { finding ->
+                        // Goes to the finding's own moment, which may be inside the turn.
+                        if (seekable) onSeek(finding.atMs)
+                        lit.light(segment.id)
+                    },
+                    onRename = { onRename(segment) },
+                )
+            }
             TranscriptTurn(
                 turn = TurnView(
                     label = content.labels[index],
@@ -2252,23 +2299,14 @@ private fun TranscriptList(
                     activeHit = decoration.activeHit,
                     findings = content.annotations[segment.id].orEmpty(),
                 ),
-                actions = TurnActions(
-                    canOpenMenu = canOpenMenu,
-                    onTap = {
-                        decoration.onSeek(segment.startMs)
-                        flash.light(segment.id)
-                    },
-                    onFinding = { finding ->
-                        // Goes to the finding's own moment, which may be inside the turn.
-                        if (decoration.isSeekable) decoration.onSeek(finding.atMs)
-                        lit.light(segment.id)
-                    },
-                    onRename = { decoration.onRename(segment) },
-                ),
+                actions = actions,
             )
         }
     }
 }
+
+private const val TURN_CONTENT_TYPE = "turn"
+private const val EMPTY_CONTENT_TYPE = "empty"
 
 /**
  * Which turn is washed with colour right now, and the timer that takes it away.
@@ -2728,6 +2766,28 @@ internal fun currentTurnIndex(segments: List<TranscriptSegmentDto>, positionMs: 
     var found = -1
     for ((index, segment) in segments.withIndex()) {
         if (segment.startMs <= positionMs) found = index else break
+    }
+    return found
+}
+
+/**
+ * [currentTurnIndex] by binary search, for [starts] already in non-decreasing
+ * order (the caller checks once per transcript) — where the two always agree:
+ * the last turn that has started, or -1 before the first. The playhead asks
+ * twenty times a second, and an hour's transcript is a thousand turns.
+ */
+internal fun currentTurnIndexSorted(starts: List<Long>, positionMs: Long): Int {
+    var low = 0
+    var high = starts.size - 1
+    var found = -1
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        if (starts[mid] <= positionMs) {
+            found = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
     }
     return found
 }
