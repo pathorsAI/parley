@@ -67,7 +67,16 @@ pub(super) async fn call_tool(state: &McpContext, params: Value) -> anyhow::Resu
         .unwrap_or_else(|| json!({}));
     let handler = handler(name).ok_or_else(|| anyhow::anyhow!("unknown tool: {name}"))?;
     let value = match handler {
-        Handler::Local(run) => run(state, args)?,
+        Handler::Local(run) => {
+            // Local tools read and write the shared files synchronously (a
+            // transcript search walks the whole history), so they run on the
+            // blocking pool instead of stalling the server's async workers.
+            let run = *run;
+            let state = state.clone();
+            tokio::task::spawn_blocking(move || run(&state, args))
+                .await
+                .map_err(|err| anyhow::anyhow!("tool '{name}' did not finish: {err}"))??
+        }
         Handler::Forward(fields) => {
             call_frontend(state, name, forward_args(&args, fields)?).await?
         }

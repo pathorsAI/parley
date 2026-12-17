@@ -33,15 +33,23 @@ fn hit(field: &str, text: &str, at: usize, query_len: usize, at_ms: Option<i64>)
     out
 }
 
-/// Case-insensitive char-index search (`str::find` returns a BYTE offset, which
-/// the char-based snippet window can't use).
+/// Case-insensitive char-index search. `needle` is already lowercase; the
+/// index counts chars of the LOWERCASED haystack, which the char-based snippet
+/// window then applies to the original text.
+///
+/// Every transcript line goes through here, and almost none match, so the
+/// search runs on the lowercased string's bytes and only counts chars on a hit.
+/// `str::find` matches on char boundaries only (a UTF-8 needle cannot start
+/// inside another char), so its first byte offset is the first char-aligned
+/// match and the char count before it is the same index a char-by-char scan
+/// gives.
 fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
-    let h: Vec<char> = haystack.to_lowercase().chars().collect();
-    let n: Vec<char> = needle.chars().collect();
-    if n.is_empty() || n.len() > h.len() {
+    if needle.is_empty() {
         return None;
     }
-    (0..=h.len() - n.len()).find(|&i| h[i..i + n.len()] == n[..])
+    let lower = haystack.to_lowercase();
+    let byte_at = lower.find(needle)?;
+    Some(lower[..byte_at].chars().count())
 }
 
 /// Full-text search across saved recordings — the thing `list_recordings`'s
@@ -213,6 +221,57 @@ mod tests {
         assert_eq!(find_ci("nothing here", "absent"), None);
         assert_eq!(find_ci("short", "a much longer needle"), None);
         assert_eq!(find_ci("anything", ""), None);
+    }
+
+    /// The char-by-char scan `find_ci` replaced, kept as the reference.
+    fn find_ci_by_chars(haystack: &str, needle: &str) -> Option<usize> {
+        let h: Vec<char> = haystack.to_lowercase().chars().collect();
+        let n: Vec<char> = needle.chars().collect();
+        if n.is_empty() || n.len() > h.len() {
+            return None;
+        }
+        (0..=h.len() - n.len()).find(|&i| h[i..i + n.len()] == n[..])
+    }
+
+    #[test]
+    fn find_ci_matches_the_char_by_char_scan() {
+        let haystacks = [
+            "Hello World",
+            "我們聊到東森的席數，東森也想要 Price 的報價",
+            "PRICE price Price",
+            // 'İ' lowercases to two chars ("i̇") and 'ẞ' to 'ß': the index is
+            // counted in the lowercased text, before and after the change.
+            "İstanbul price İ東森",
+            "STRASSE ẞ straße",
+            "ΣΊΣΥΦΟΣ σίσυφος",
+            "emoji 😀 then price",
+            "",
+            "a",
+        ];
+        let needles = [
+            "price",
+            "東森",
+            "i̇",
+            "i",
+            "ß",
+            "straße",
+            "σίσυφος",
+            "ς",
+            "😀",
+            "a",
+            "the",
+            "x",
+            "",
+        ];
+        for h in haystacks {
+            for n in needles {
+                assert_eq!(
+                    find_ci(h, n),
+                    find_ci_by_chars(h, n),
+                    "haystack {h:?}, needle {n:?}"
+                );
+            }
+        }
     }
 
     #[test]
