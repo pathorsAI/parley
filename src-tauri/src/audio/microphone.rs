@@ -190,6 +190,27 @@ fn retire(opened: Opened) {
 /// a dead stream is noticed.
 const TICK: Duration = Duration::from_millis(10);
 
+/// What the capture thread remembers about the device going away.
+struct Outage {
+    policy: ReopenPolicy,
+    /// Inside an outage: later open failures log at debug, not warn.
+    failing: bool,
+    /// The UI was told the microphone is lost and has not heard it is back.
+    warned: bool,
+}
+
+impl Outage {
+    fn new() -> Self {
+        let mut policy = ReopenPolicy::new();
+        policy.opened(Duration::ZERO);
+        Self {
+            policy,
+            failing: false,
+            warned: false,
+        }
+    }
+}
+
 /// The capture thread's state once the first open succeeded.
 struct Capture {
     device_name: Option<String>,
@@ -210,67 +231,79 @@ impl Capture {
     /// same [`ReopenPolicy`] the Windows loopback source uses, until stopped.
     fn run_until_stopped(self, first: Opened, running: &AtomicBool) {
         let started = Instant::now();
-        let mut policy = ReopenPolicy::new();
-        policy.opened(Duration::ZERO);
+        let mut outage = Outage::new();
         let mut current = Some(first);
-        // Inside an outage: later open failures log at debug, not warn.
-        let mut failing = false;
-        // The UI was told the microphone is lost and has not heard it is back.
-        let mut warned = false;
         // Poll the gate tightly so the stream (and the device) is released
         // within a few ms of stop — voice typing cuts on release and a
         // lingering device would keep feeding the next moments of audio. A
         // 10 ms tick is negligible CPU.
         while running.load(Ordering::Relaxed) {
-            let now = started.elapsed();
-            if current
-                .as_ref()
-                .is_some_and(|o| o.dead.load(Ordering::SeqCst))
-            {
-                if let Some(dead) = current.take() {
-                    retire(dead);
-                }
-                let delay = policy.lost(now);
-                log::warn!("[mic] input stream lost; reopening in {delay:?}");
-            }
-            if current.is_none() && policy.should_try(now) {
-                match open(self.device_name.as_deref(), self.slot.clone()) {
-                    Ok(opened) => {
-                        policy.opened(now);
-                        current = Some(opened);
-                        failing = false;
-                        log::info!("[mic] input stream reopened");
-                        if warned {
-                            warned = false;
-                            policy.rearm_warning();
-                            self.report("microphone-restored", "the microphone is capturing again");
-                        }
-                    }
-                    Err(e) => {
-                        let delay = policy.open_failed(now);
-                        // One line per outage, not one per retry.
-                        if failing {
-                            log::debug!(
-                                "[mic] input device still unavailable ({e}); next in {delay:?}"
-                            );
-                        } else {
-                            log::warn!("[mic] input device unavailable ({e}); retrying (next in {delay:?})");
-                            failing = true;
-                        }
-                    }
-                }
-            }
-            if policy.should_warn(now) {
-                warned = true;
-                log::warn!("[mic] no input device captured for a while");
-                self.report("microphone-lost", "the microphone stopped delivering audio");
-            }
+            current = self.supervise(current, &mut outage, started.elapsed());
             std::thread::sleep(TICK);
         }
         if let Some(opened) = current.take() {
             retire(opened);
         }
         self.slot.lock().unwrap().take();
+    }
+
+    /// One tick of supervision: retire a stream that died, reopen the device
+    /// when the policy says it is time, and tell the UI about a long outage.
+    /// Returns the stream to hold for the next tick.
+    fn supervise(
+        &self,
+        current: Option<Opened>,
+        outage: &mut Outage,
+        now: Duration,
+    ) -> Option<Opened> {
+        let mut current = match current {
+            Some(opened) if opened.dead.load(Ordering::SeqCst) => {
+                retire(opened);
+                let delay = outage.policy.lost(now);
+                log::warn!("[mic] input stream lost; reopening in {delay:?}");
+                None
+            }
+            other => other,
+        };
+        if current.is_none() && outage.policy.should_try(now) {
+            current = self.reopen(outage, now);
+        }
+        if outage.policy.should_warn(now) {
+            outage.warned = true;
+            log::warn!("[mic] no input device captured for a while");
+            self.report("microphone-lost", "the microphone stopped delivering audio");
+        }
+        current
+    }
+
+    /// Try to open the device again, keeping the outage bookkeeping in step.
+    fn reopen(&self, outage: &mut Outage, now: Duration) -> Option<Opened> {
+        match open(self.device_name.as_deref(), self.slot.clone()) {
+            Ok(opened) => {
+                outage.policy.opened(now);
+                outage.failing = false;
+                log::info!("[mic] input stream reopened");
+                if outage.warned {
+                    outage.warned = false;
+                    outage.policy.rearm_warning();
+                    self.report("microphone-restored", "the microphone is capturing again");
+                }
+                Some(opened)
+            }
+            Err(e) => {
+                let delay = outage.policy.open_failed(now);
+                // One line per outage, not one per retry.
+                if outage.failing {
+                    log::debug!("[mic] input device still unavailable ({e}); next in {delay:?}");
+                } else {
+                    log::warn!(
+                        "[mic] input device unavailable ({e}); retrying (next in {delay:?})"
+                    );
+                    outage.failing = true;
+                }
+                None
+            }
+        }
     }
 
     /// Emit a non-fatal `meeting://warning` when a meeting owns this capture.

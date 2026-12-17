@@ -54,40 +54,42 @@ pub fn start_oauth_loopback(app: AppHandle) -> Result<u16, String> {
     std::thread::spawn(move || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
         loop {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let req = read_request_head(&mut stream);
-                    if !is_callback_request(&req) {
-                        write_empty_response(&mut stream);
-                        if std::time::Instant::now() > deadline {
-                            let _ = app
-                                .emit("auth://callback", serde_json::json!({ "error": "timeout" }));
-                            break;
-                        }
-                        continue;
-                    }
-                    let (token, error) = parse_loopback_callback(&req);
-                    write_close_tab_page(&mut stream);
-                    let _ = app.emit(
-                        "auth://callback",
-                        serde_json::json!({ "token": token, "error": error }),
-                    );
-                    break;
-                }
+            let answered = match listener.accept() {
+                Ok((mut stream, _)) => answer_connection(&app, &mut stream),
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    if std::time::Instant::now() > deadline {
-                        let _ =
-                            app.emit("auth://callback", serde_json::json!({ "error": "timeout" }));
-                        break;
-                    }
                     std::thread::sleep(std::time::Duration::from_millis(100));
+                    false
                 }
                 Err(_) => break,
+            };
+            if answered {
+                break;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = app.emit("auth://callback", serde_json::json!({ "error": "timeout" }));
+                break;
             }
         }
     });
 
     Ok(port)
+}
+
+/// Answer one accepted connection. Returns whether it was the callback (and
+/// `auth://callback` was emitted); anything else gets an empty response.
+fn answer_connection(app: &AppHandle, stream: &mut std::net::TcpStream) -> bool {
+    let req = read_request_head(stream);
+    if !is_callback_request(&req) {
+        write_empty_response(stream);
+        return false;
+    }
+    let (token, error) = parse_loopback_callback(&req);
+    write_close_tab_page(stream);
+    let _ = app.emit(
+        "auth://callback",
+        serde_json::json!({ "token": token, "error": error }),
+    );
+    true
 }
 
 /// The path the cloud redirects the browser to (src/lib/cloud/client.ts).
