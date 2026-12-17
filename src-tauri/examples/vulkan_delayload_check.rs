@@ -10,10 +10,8 @@
 //! The first run takes whatever the machine has (a real loader, or none); the
 //! second forces the missing-loader path in a debug build. Either one crashing
 //! (a delay-load exception escaping ggml) fails the step. A small binary rather
-//! than a lib unit test: the lib's test executable pulls in all of Tauri, and
-//! Tauri test executables on Windows are known to fail to start without the
-//! common-controls manifest tauri-build only gives the app binary. This one
-//! links just whisper.cpp and the hooks.
+//! than a lib unit test: it links just whisper.cpp and the hooks, with the
+//! app's linker arguments, and needs nothing else to run.
 //!
 //! On other platforms this only prints whisper.cpp's system info.
 
