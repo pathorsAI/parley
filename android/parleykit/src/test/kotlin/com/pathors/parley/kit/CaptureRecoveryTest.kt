@@ -338,6 +338,178 @@ class CaptureRecoveryTest {
         assertNotEquals(0L, CaptureRecovery().ladderMillis)
     }
 
+    // ── the slow retry (Android only) ───────────────────────────────────────
+
+    /**
+     * The phone call longer than the ladder: with the `AudioRecord` released
+     * there is no callback left to say the call ended, so a capture that had
+     * given up waited for the user to reopen the app. A tick tries once more.
+     */
+    @Test
+    fun `a tick while lost tries once more, quietly`() {
+        val recovery = givenUp()
+        assertTrue(recovery.wantsRetryTick)
+
+        assertEquals(Action.Rebuild(0, whileLost = true), recovery.apply(Event.RetryTick))
+        assertEquals(Phase.RETRYING, recovery.phase)
+        assertTrue("the user is still told it is gone while the attempt is out", recovery.hasGivenUp)
+        assertFalse("no tick while the attempt is out", recovery.wantsRetryTick)
+        assertFalse("not a ladder: the watchdog has nothing to suppress", recovery.isRecovering)
+    }
+
+    @Test
+    fun `a refused retry goes back to lost without telling the user again`() {
+        val recovery = givenUp()
+        recovery.apply(Event.RetryTick)
+
+        assertEquals(Action.Rest, recovery.apply(REFUSED_BUSY))
+        assertEquals(Phase.LOST, recovery.phase)
+        assertTrue(recovery.wantsRetryTick)
+
+        // And again on the next tick, for as long as the call lasts.
+        assertEquals(Action.Rebuild(0, whileLost = true), recovery.apply(Event.RetryTick))
+        assertEquals(Action.Rest, recovery.apply(REFUSED_BROKEN))
+        assertEquals(Phase.LOST, recovery.phase)
+    }
+
+    @Test
+    fun `a retry that opens resumes and clears the loss`() {
+        val recovery = givenUp()
+        recovery.apply(Event.RetryTick)
+
+        assertEquals(Action.Wait, recovery.apply(Event.RebuildSucceeded()))
+        assertTrue(recovery.holdsMicrophone)
+        assertFalse(recovery.hasGivenUp)
+        assertEquals(0, recovery.attempts)
+    }
+
+    @Test
+    fun `a tick does nothing unless the capture has given up`() {
+        val recovery = CaptureRecovery()
+        assertFalse(recovery.wantsRetryTick)
+        assertEquals("the microphone is ours", Action.Wait, recovery.apply(Event.RetryTick))
+        assertEquals(Phase.RUNNING, recovery.phase)
+
+        recovery.apply(Event.Interrupted)
+        recovery.apply(REFUSED_BUSY)
+        assertEquals("a chain is climbing", Action.Wait, recovery.apply(Event.RetryTick))
+        assertEquals(Phase.RECOVERING, recovery.phase)
+
+        val retrying = givenUp()
+        retrying.apply(Event.RetryTick)
+        assertEquals("one attempt at a time", Action.Wait, retrying.apply(Event.RetryTick))
+        assertEquals(Phase.RETRYING, retrying.phase)
+    }
+
+    @Test
+    fun `no retry while paused`() {
+        val recovery = givenUp()
+        assertEquals(Action.Wait, recovery.apply(Event.Paused))
+        assertFalse(recovery.wantsRetryTick)
+        assertEquals(Action.Wait, recovery.apply(Event.RetryTick))
+        assertEquals(Action.Wait, recovery.apply(Event.AppBecameActive))
+        assertEquals(Action.Wait, recovery.apply(Event.InterruptionEnded))
+        assertEquals(Phase.PAUSED, recovery.phase)
+
+        // The resume reports how it went, through the events it always used.
+        assertEquals(Action.Rebuild(0), recovery.apply(Event.CaptureStopped))
+        assertEquals(Phase.RECOVERING, recovery.phase)
+    }
+
+    @Test
+    fun `a resume that reopens is not on probation`() {
+        val recovery = givenUp()
+        recovery.apply(Event.Paused)
+        recovery.apply(Event.RebuildSucceeded())
+        assertFalse(recovery.wantsRetryTick)
+        // A later interruption gets the whole ladder.
+        assertEquals(Action.Rebuild(recovery.probeAfterMillis), recovery.apply(Event.Interrupted))
+    }
+
+    @Test
+    fun `no retry after the capture stopped`() {
+        val recovery = givenUp()
+        assertEquals(Action.Wait, recovery.apply(Event.Stopped))
+        assertFalse(recovery.wantsRetryTick)
+        assertFalse(recovery.hasGivenUp)
+        listOf(
+            Event.RetryTick,
+            Event.AppBecameActive,
+            Event.AudioServerDied,
+            Event.InterruptionEnded,
+            Event.CaptureStopped,
+            Event.Interrupted,
+            REFUSED_BUSY,
+        ).forEach { event ->
+            assertEquals("$event after stop", Action.Wait, recovery.apply(event))
+            assertEquals(Phase.STOPPED, recovery.phase)
+        }
+        recovery.apply(Event.Restarted)
+        assertEquals(Phase.RUNNING, recovery.phase)
+    }
+
+    /**
+     * Some devices let us open during a call and then feed silence. Without a
+     * probation, every slow retry would be followed by a twelve-rung ladder
+     * against the same call — fighting it constantly instead of once per tick.
+     */
+    @Test
+    fun `losing a microphone a retry just brought back goes straight back to lost`() {
+        val recovery = givenUp()
+        recovery.apply(Event.RetryTick)
+        recovery.apply(Event.RebuildSucceeded())
+        assertTrue("on probation: the clock keeps running", recovery.wantsRetryTick)
+
+        assertEquals(Action.GiveUp(Loss.TakenBySystem), recovery.apply(Event.Interrupted))
+        assertEquals(Phase.LOST, recovery.phase)
+        assertTrue(recovery.wantsRetryTick)
+    }
+
+    @Test
+    fun `the next tick ends the probation`() {
+        val recovery = givenUp()
+        recovery.apply(Event.RetryTick)
+        recovery.apply(Event.RebuildSucceeded())
+
+        assertEquals(Action.Wait, recovery.apply(Event.RetryTick))
+        assertFalse(recovery.wantsRetryTick)
+        assertEquals(Action.Rebuild(recovery.probeAfterMillis), recovery.apply(Event.Interrupted))
+    }
+
+    @Test
+    fun `the events that change the answer still start a full chain from a retry`() {
+        val recovery = givenUp()
+        recovery.apply(Event.RetryTick)
+        assertEquals(Action.Rebuild(0), recovery.apply(Event.AppBecameActive))
+        assertEquals(Phase.RECOVERING, recovery.phase)
+    }
+
+    @Test
+    fun `the slow retry clock ticks once per interval and only while wanted`() {
+        val clock = SlowRetryClock(intervalMillis = 30_000)
+
+        assertFalse("starts when first wanted", clock.shouldTick(nowMillis = 1_000, wanted = true))
+        assertFalse(clock.shouldTick(nowMillis = 30_999, wanted = true))
+        assertTrue(clock.shouldTick(nowMillis = 31_000, wanted = true))
+        assertFalse("asked again at once: no second tick", clock.shouldTick(nowMillis = 31_001, wanted = true))
+        assertFalse(clock.shouldTick(nowMillis = 60_999, wanted = true))
+        assertTrue(clock.shouldTick(nowMillis = 61_000, wanted = true))
+
+        // Paused (or the attempt in flight): the clock resets, and the next
+        // tick is a full interval after it is wanted again.
+        assertFalse(clock.shouldTick(nowMillis = 70_000, wanted = false))
+        assertFalse(clock.shouldTick(nowMillis = 200_000, wanted = true))
+        assertFalse(clock.shouldTick(nowMillis = 229_999, wanted = true))
+        assertTrue(clock.shouldTick(nowMillis = 230_000, wanted = true))
+    }
+
+    @Test
+    fun `the slow retry is about twice a minute and refuses nonsense`() {
+        assertEquals(30_000L, CaptureRecovery().lostRetryMillis)
+        assertThrows { CaptureRecovery(lostRetryMillis = 0) }
+        assertThrows { SlowRetryClock(intervalMillis = 0) }
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────
 
     private fun givenUp(): CaptureRecovery {
@@ -367,6 +539,12 @@ class CaptureRecoveryTest {
         val REFUSED_BUSY = Event.RebuildFailed(
             systemHoldsInput = true,
             description = "microphone is busy (recordingState=1)",
+        )
+
+        /** A refusal that does not look like another client holding the input. */
+        val REFUSED_BROKEN = Event.RebuildFailed(
+            systemHoldsInput = false,
+            description = "AudioRecord init failed",
         )
     }
 }

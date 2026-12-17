@@ -638,15 +638,17 @@ fn downmix_into(buf: &AudioBufferRef<'_>, out: &mut Vec<f32>) {
     }
 }
 
-/// Encode 16 kHz mono `pcm16` as Opus in an Ogg container, written to `out_path`.
-/// `pub(crate)` so the live-meeting recorder can reuse it to persist a captured
-/// session (the realtime path already produces 16 kHz mono PCM).
+/// Encode 16 kHz mono `pcm16` as Opus in an Ogg container, written to `out_path`,
+/// in one go. Tests only: a stopped meeting's file is built from its journal
+/// (`recording_journal::assemble`), and the tests compare against this.
+#[cfg(test)]
 pub(crate) fn encode_opus_ogg(pcm16: &[i16], out_path: &Path) -> Result<()> {
     encode_opus_ogg_at(pcm16, out_path, OPUS_BITRATE)
 }
 
 /// [`encode_opus_ogg`] at an explicit bitrate (tests use it to fabricate the
 /// high-bitrate Ogg/Opus files other recorders produce).
+#[cfg(test)]
 fn encode_opus_ogg_at(pcm16: &[i16], out_path: &Path, bitrate: i32) -> Result<()> {
     let mut writer = OpusOggWriter::create_at(out_path, bitrate)?;
     writer.write(pcm16)?;

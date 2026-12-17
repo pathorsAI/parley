@@ -40,6 +40,7 @@
     <string name="home_pending_header">等待上傳</string>
     <string name="home_pending_badge">%1$d</string>
     <string name="home_pending_retry">立即上傳</string>
+    <string name="home_pending_quota">額度已用完。這些錄音安全保留在手機上，額度恢復後會自動上傳。</string>
     <string name="home_pending_not_uploaded">尚未上傳（HTTP %1$d）・點一下查看選項</string>
     <string name="home_pending_retry_one_a11y">這份錄音的選項</string>
     <string name="home_pending_action_retry">重新上傳</string>
@@ -115,6 +116,7 @@
     <string name="meeting_issue_signed_out">即時轉錄已停止——錄音仍在繼續</string>
     <string name="meeting_shared_to">已同步，並分享到「%1$s」</string>
     <string name="meeting_queued_quota">額度已用完。錄音已安全保留在手機上，額度恢復後會自動同步。</string>
+    <string name="meeting_uploading_background">已儲存在手機上，正在背景上傳。可以直接開始下一場會議，上傳完成後會出現在錄音庫。</string>
     <string name="meeting_sync_failed">同步暫時失敗。錄音已安全保留在手機上，稍後會自動重試。</string>
     <string name="meeting_upload_refused">尚未上傳：Parley Cloud 沒有接受這份錄音。錄音已保留在手機上，稍後會自動重試，也可以在「等待上傳」裡點一下立即重試。</string>
     <string name="meeting_idle_hint">按下錄音，把手機放在桌上收整個房間。</string>

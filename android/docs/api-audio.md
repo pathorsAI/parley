@@ -131,8 +131,13 @@ needs a SCO audio link the app does not open, and a record pinned to it without
 one records silence; LE Audio (`TYPE_BLE_HEADSET`) needs no link and stays
 ranked.
 Watch `micRecovery` to tell "recording" from "trying to get the microphone
-back" — and note that giving up does **not** end the flow: the file stays open
-and the next foreground trip tries again.
+back" — and note that giving up does **not** end the flow: the file stays open,
+the next foreground trip tries again, and so does a slow retry every 30 s
+(`CaptureRecovery.lostRetryMillis`, ticked by the watchdog thread while the
+capture is not paused). A slow retry is one quiet attempt: a refusal leaves the
+"microphone lost" state as it is, a success clears it. It exists because a
+released microphone has no recording callback left to announce that a phone
+call ended.
 
 ---
 

@@ -92,6 +92,12 @@ internal sealed interface FinishedOutcome {
     /** Still on the phone because the cloud refused it; parked, retried later or by hand. */
     data object NotUploaded : FinishedOutcome
 
+    /**
+     * Saved on the phone and still uploading: the push did not land in the few
+     * seconds the save waits, and carries on in the background.
+     */
+    data object UploadingInBackground : FinishedOutcome
+
     /** Still on the phone for any other reason; the queue retries it. */
     data object Queued : FinishedOutcome
 }
@@ -102,6 +108,7 @@ internal fun finishedOutcome(finished: MeetingState.Finished): FinishedOutcome {
         finished.dropped -> FinishedOutcome.TooShort
         finished.pendingUpload && finished.waitingForQuota -> FinishedOutcome.WaitingForQuota
         finished.pendingUpload && finished.uploadRefused -> FinishedOutcome.NotUploaded
+        finished.pendingUpload && finished.uploadingInBackground -> FinishedOutcome.UploadingInBackground
         finished.pendingUpload -> FinishedOutcome.Queued
         org != null -> FinishedOutcome.SharedTo(org)
         else -> FinishedOutcome.Synced
@@ -116,6 +123,7 @@ internal fun finishedOutcomeRes(outcome: FinishedOutcome): Int = when (outcome) 
     is FinishedOutcome.SharedTo -> R.string.meeting_shared_to
     FinishedOutcome.WaitingForQuota -> R.string.meeting_queued_quota
     FinishedOutcome.NotUploaded -> R.string.meeting_upload_refused
+    FinishedOutcome.UploadingInBackground -> R.string.meeting_uploading_background
     FinishedOutcome.Queued -> R.string.meeting_sync_failed
 }
 
@@ -181,9 +189,9 @@ internal fun showsMeeting(state: MeetingState): Boolean =
  * Whether a finished meeting ends on its result page, as the desktop's End
  * does: the user ended it and the cloud has it (the page reads the recording
  * from there). Anything else — still on the phone (offline, the quota, a
- * refusal), too short to keep, or cut short by the microphone or the disk —
- * stays on the record screen with its status line, which is the only place
- * that says what happened.
+ * refusal, an upload still under way in the background), too short to keep,
+ * or cut short by the microphone or the disk — stays on the record screen
+ * with its status line, which is the only place that says what happened.
  */
 internal fun endsOnResultPage(state: MeetingState): Boolean =
     state is MeetingState.Finished && state.recordingId != null &&

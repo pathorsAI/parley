@@ -460,7 +460,7 @@ impl MeetingSessions {
 }
 
 /// Reset the meeting state for a new meeting: arm a fresh recording buffer
-/// (the designated session tees its PCM into it; stop_meeting encodes + clears
+/// (the designated session tees its PCM into it; stop_meeting saves + clears
 /// it), unpause, drop the (finished) session handles of a prior meeting, and
 /// arm THIS meeting's error mute (unset). The previous meeting's sessions hold
 /// the previous mute — already set by its stop.
@@ -471,8 +471,8 @@ fn arm_meeting(app: &AppHandle, state: &MeetingState, meeting_id: Option<String>
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
         started_at_ms: now_ms(),
     };
-    // The crash-safe copy. Failing to open it costs only the crash safety:
-    // the meeting records into RAM as it always has.
+    // The recording's home on disk. Failing to open it costs only the crash
+    // safety: the meeting then records into RAM (see `Recording`).
     let journal = journal_dir(app).and_then(|dir| match RecordingJournal::start(&dir, &meta) {
         Ok(j) => Some(j),
         Err(e) => {
@@ -817,7 +817,7 @@ fn finish_meeting_start(
 /// Shared meeting teardown: mute this session's error surface, release the
 /// transcription tasks (with the flush/abort grace) and stop the capture.
 /// Returns the recording (and which meeting it is) for the caller to either
-/// encode (stop) or discard (cancel).
+/// save (stop) or discard (cancel).
 fn teardown_meeting(
     app: &AppHandle,
     state: &State<MeetingState>,
@@ -871,21 +871,21 @@ fn teardown_meeting(
     Some((recording, meta))
 }
 
-/// Cut a recording down to its first `keep_ms` (16 kHz mono). `None`, or a
-/// length past the end, keeps all of it.
-fn keep_leading(mut pcm: Vec<i16>, keep_ms: Option<u64>) -> Vec<i16> {
-    if let Some(ms) = keep_ms {
-        let keep = (ms * crate::audio::TARGET_SAMPLE_RATE as u64 / 1000) as usize;
-        if keep < pcm.len() {
+/// How many of a recording's `samples` (16 kHz mono) a stop keeps: its first
+/// `keep_ms`. `None`, or a length past the end, keeps all of it.
+fn kept_samples(samples: u64, keep_ms: Option<u64>) -> u64 {
+    let rate = crate::audio::TARGET_SAMPLE_RATE as u64;
+    match keep_ms {
+        Some(ms) if ms * rate / 1000 < samples => {
             log::info!(
                 "recording: trimming trailing silence ({} ms → {} ms)",
-                pcm.len() as u64 * 1000 / crate::audio::TARGET_SAMPLE_RATE as u64,
+                samples * 1000 / rate,
                 ms
             );
-            pcm.truncate(keep);
+            ms * rate / 1000
         }
+        _ => samples,
     }
-    pcm
 }
 
 /// End the live meeting and save its recording. `keep_ms` cuts the recording
@@ -933,8 +933,9 @@ pub fn stop_meeting(
     Ok(())
 }
 
-/// The stop's off-thread half: close the journal, encode the RAM recording
-/// (falling back to the journal), and send the terminal event.
+/// The stop's off-thread half: close the journal, build the saved file from
+/// it (plus whatever RAM holds that the journal does not), and send the
+/// terminal event.
 fn finish_stopped(
     app: &AppHandle,
     recording: Recording,
@@ -942,14 +943,12 @@ fn finish_stopped(
     dir: Option<&std::path::Path>,
     mut payload: serde_json::Value,
 ) {
-    let Recording { pcm, journal, .. } = recording;
-    let journal_id = journal.as_ref().map(|j| j.id().to_string());
-    // Everything captured is on disk before anything else can go wrong.
-    if let Some(j) = journal {
-        j.close();
-    }
+    // Everything captured is on disk (or in the RAM tail) before anything
+    // else can go wrong.
+    let closed = recording.close();
+    let journal_id = closed.journal.as_ref().map(|(id, _)| id.clone());
     let journal_at = dir.zip(journal_id.as_deref());
-    let outcome = encode_stopped(keep_leading(pcm, keep_ms), || {
+    let outcome = save_stopped(&closed, keep_ms, || {
         journal_at.and_then(|(dir, id)| recover_from_journal(dir, id))
     });
     match outcome {
@@ -973,12 +972,12 @@ fn finish_stopped(
     }
 }
 
-/// The RAM encode failed: the journal holds the same audio.
+/// Building the file failed: the journal alone may still be saved.
 fn recover_from_journal(dir: &std::path::Path, id: &str) -> Option<(std::path::PathBuf, u64)> {
     let out = crate::replay_audio::unique_recording_path();
     match recording_journal::repair(&recording_journal::audio_path(dir, id), &out) {
         Ok(ms) if ms > 0 => {
-            log::warn!("recording: saved from the journal instead ({ms} ms)");
+            log::warn!("recording: saved from the journal alone instead ({ms} ms)");
             Some((out, ms))
         }
         _ => None,
@@ -992,21 +991,29 @@ enum Stopped {
     Failed,
 }
 
-/// Encode a stopped meeting's PCM to a fresh temp recording; `fallback` is
-/// tried when the encode fails.
-fn encode_stopped(
-    pcm: Vec<i16>,
+/// Write a stopped meeting's recording — its first `keep_ms`, if given — to a
+/// fresh temp file: the journal's packets as they are, then the RAM tail
+/// encoded after them (`recording_journal::assemble`). Nothing the journal
+/// holds is encoded a second time. `fallback` is tried when that fails.
+///
+/// The duration reported is that of the samples kept, exactly as the RAM
+/// encode reported it; the file holds them rounded up to a 20 ms frame.
+fn save_stopped(
+    closed: &crate::capture::ClosedRecording,
+    keep_ms: Option<u64>,
     fallback: impl FnOnce() -> Option<(std::path::PathBuf, u64)>,
 ) -> Stopped {
-    let rate = crate::audio::TARGET_SAMPLE_RATE as usize;
-    if pcm.len() < rate * 2 {
-        log::info!("recording: too short to save ({} samples)", pcm.len());
+    let rate = crate::audio::TARGET_SAMPLE_RATE as u64;
+    let kept = kept_samples(closed.samples, keep_ms);
+    if kept < rate * 2 {
+        log::info!("recording: too short to save ({kept} samples)");
         return Stopped::TooShort;
     }
-    let duration_ms = (pcm.len() as u64 * 1000) / rate as u64;
+    let duration_ms = kept * 1000 / rate;
     let out = crate::replay_audio::unique_recording_path();
-    match crate::replay_audio::encode_opus_ogg(&pcm, &out) {
-        Ok(()) => {
+    let journal = closed.journal.as_ref().map(|(_, path)| path.as_path());
+    match recording_journal::assemble(journal, closed.journal_frames, &closed.tail, kept, &out) {
+        Ok(_) => {
             log::info!(
                 "recording: saved {} ({} ms)",
                 out.to_string_lossy(),
@@ -1015,7 +1022,8 @@ fn encode_stopped(
             Stopped::Saved(out, duration_ms)
         }
         Err(e) => {
-            log::error!("recording: encode failed: {e}");
+            log::error!("recording: could not build the recording: {e}");
+            let _ = std::fs::remove_file(&out);
             match fallback() {
                 Some((out, ms)) => Stopped::Saved(out, ms),
                 None => Stopped::Failed,
@@ -1035,8 +1043,8 @@ pub fn cancel_meeting(
     coord: State<MicCoordinator>,
 ) -> Result<(), String> {
     match teardown_meeting(&app, &state, &coord, true) {
-        Some((Recording { pcm, journal, .. }, _)) => {
-            log::info!("meeting: cancelled, discarding {} samples", pcm.len());
+        Some((Recording { samples, journal, .. }, _)) => {
+            log::info!("meeting: cancelled, discarding {samples} samples");
             if let Some(j) = journal {
                 let id = j.id().to_string();
                 j.close();
@@ -1216,7 +1224,7 @@ mod tests {
         assert_eq!(me.label, "me");
         assert!(me.recorder.is_none());
     }
-    use super::{encode_stopped, keep_leading, silence_if_muted, Stopped};
+    use super::{kept_samples, save_stopped, silence_if_muted, Stopped};
 
     #[test]
     fn mute_zero_fills_mic_chunks_without_shortening_them() {
@@ -1241,38 +1249,294 @@ mod tests {
         assert_eq!(chunk, vec![5, 6]);
     }
 
-    #[test]
-    fn a_stop_too_short_to_keep_is_not_encoded() {
-        let out = encode_stopped(vec![0; 16_000], || panic!("no fallback for a blip"));
-        assert!(matches!(out, Stopped::TooShort));
+    use crate::capture::{ClosedRecording, Recording};
+    use crate::recording_journal::{JournalMeta, RecordingJournal};
+    use crate::replay_audio::{decode_to_16k_mono, encode_opus_ogg, FRAME_SAMPLES};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    fn tmp_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("parley-stop-{tag}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
     }
 
-    #[test]
-    fn a_normal_stop_encodes_the_ram_recording() {
-        let pcm: Vec<i16> = (0..48_000).map(|i| ((i % 64) * 200) as i16).collect();
-        match encode_stopped(pcm, || panic!("the encode worked")) {
-            Stopped::Saved(path, ms) => {
-                assert_eq!(ms, 3_000);
-                assert_eq!(&std::fs::read(&path).unwrap()[..4], b"OggS");
-                let _ = std::fs::remove_file(path);
+    fn meta(id: &str) -> JournalMeta {
+        JournalMeta {
+            meeting_id: id.into(),
+            started_at_ms: 0,
+        }
+    }
+
+    /// Speech-band test audio, loud enough that a lost stretch is obvious.
+    fn tone(samples: usize) -> Vec<i16> {
+        (0..samples)
+            .map(|i| {
+                let t = i as f32 / 16_000.0;
+                ((t * 330.0 * std::f32::consts::TAU).sin() * 6_000.0
+                    + (t * 1_210.0 * std::f32::consts::TAU).sin() * 3_000.0) as i16
+            })
+            .collect()
+    }
+
+    /// Feed `pcm` in the uneven chunk sizes capture delivers.
+    fn push_all(rec: &mut Recording, pcm: &[i16]) {
+        let mut rest = pcm;
+        for size in [1_234usize, 160, 3_200, 77, 1_600].iter().cycle() {
+            if rest.is_empty() {
+                break;
             }
-            _ => panic!("expected a saved recording"),
+            let take = (*size).min(rest.len());
+            rec.push(&rest[..take]);
+            rest = &rest[take..];
+        }
+    }
+
+    fn saved(closed: &ClosedRecording, keep_ms: Option<u64>) -> (PathBuf, u64) {
+        match save_stopped(closed, keep_ms, || panic!("the recording should build")) {
+            Stopped::Saved(path, ms) => (path, ms),
+            Stopped::TooShort => panic!("too short"),
+            Stopped::Failed => panic!("failed"),
+        }
+    }
+
+    /// What encoding `pcm` in one go — the old stop path — decodes to.
+    fn reference(pcm: &[i16], dir: &Path) -> Vec<f32> {
+        let path = dir.join(format!("ref-{}.ogg", uuid::Uuid::new_v4()));
+        encode_opus_ogg(pcm, &path).unwrap();
+        decode_to_16k_mono(&path).unwrap()
+    }
+
+    /// No 100 ms stretch of the decoded file is silent: nothing was dropped
+    /// or zero-filled.
+    fn assert_no_hole(decoded: &[f32], upto: usize) {
+        for (i, w) in decoded[..upto].chunks(1_600).enumerate() {
+            let rms = (w.iter().map(|x| x * x).sum::<f32>() / w.len() as f32).sqrt();
+            assert!(rms > 0.05, "window {i} is silent (rms {rms})");
         }
     }
 
     #[test]
-    fn keep_leading_cuts_the_tail_at_the_requested_length() {
-        // 3 s at 16 kHz, cut to the first 1.5 s.
-        let pcm: Vec<i16> = (0..48_000).map(|i| (i % 100) as i16).collect();
-        let kept = keep_leading(pcm.clone(), Some(1_500));
-        assert_eq!(kept.len(), 24_000);
-        assert_eq!(kept[..], pcm[..24_000]);
+    fn a_stop_too_short_to_keep_is_not_saved() {
+        let closed = ClosedRecording {
+            journal: None,
+            samples: 16_000,
+            journal_frames: 0,
+            tail: vec![0; 16_000],
+        };
+        let out = save_stopped(&closed, None, || panic!("no fallback for a blip"));
+        assert!(matches!(out, Stopped::TooShort));
+        // A trim below the floor is too short as well.
+        let closed = ClosedRecording {
+            samples: 80_000,
+            tail: vec![0; 80_000],
+            ..closed
+        };
+        let out = save_stopped(&closed, Some(1_500), || panic!("no fallback for a blip"));
+        assert!(matches!(out, Stopped::TooShort));
+    }
+
+    /// The normal stop: the journal is the recording. RAM holds none of it at
+    /// the end, and the saved file decodes to exactly what encoding the
+    /// captured PCM in one go did (same encoder, same frames, same packets).
+    #[test]
+    fn a_normal_stop_builds_the_file_from_the_journal() {
+        let dir = tmp_dir("journal");
+        let journal = RecordingJournal::start(&dir, &meta("m")).unwrap();
+        let mut rec = Recording::new(Some(journal));
+        // 7.31 s: not a whole number of 20 ms frames.
+        let pcm = tone(116_960);
+        push_all(&mut rec, &pcm);
+        let closed = rec.close();
+        assert!(closed.tail.is_empty(), "nothing comes from RAM");
+        assert_eq!(closed.samples, 116_960);
+        let (path, ms) = saved(&closed, None);
+        assert_eq!(ms, 7_310);
+        let got = decode_to_16k_mono(&path).unwrap();
+        // 365.5 frames → 366 packets, as the one-go encode wrote.
+        assert_eq!(got.len(), 366 * FRAME_SAMPLES);
+        assert_eq!(got, reference(&pcm, &dir));
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A multiple of the frame size: the journal's own end-of-stream frame
+    /// (always one more) is not carried into the saved file.
+    #[test]
+    fn the_saved_file_has_no_extra_frame_on_a_whole_frame_length() {
+        let dir = tmp_dir("whole");
+        let journal = RecordingJournal::start(&dir, &meta("m")).unwrap();
+        let mut rec = Recording::new(Some(journal));
+        let pcm = tone(48_000);
+        push_all(&mut rec, &pcm);
+        let (path, ms) = saved(&rec.close(), None);
+        assert_eq!(ms, 3_000);
+        let got = decode_to_16k_mono(&path).unwrap();
+        assert_eq!(got.len(), 48_000);
+        assert_eq!(got, reference(&pcm, &dir));
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The silence guard's trim: the file stops at the packet the cut falls
+    /// in — the same packet count the RAM path wrote for the cut PCM — and
+    /// everything before that packet is the same audio.
+    #[test]
+    fn a_trim_keeps_the_packets_up_to_the_cut() {
+        let dir = tmp_dir("trim");
+        let journal = RecordingJournal::start(&dir, &meta("m")).unwrap();
+        let mut rec = Recording::new(Some(journal));
+        let pcm = tone(16_000 * 5);
+        push_all(&mut rec, &pcm);
+        let closed = rec.close();
+        let (path, ms) = saved(&closed, Some(2_510));
+        // Reported as before: the samples kept.
+        assert_eq!(ms, 2_510);
+        let got = decode_to_16k_mono(&path).unwrap();
+        // 40 160 samples kept → 125.5 frames → 126 packets.
+        let want = reference(&pcm[..40_160], &dir);
+        assert_eq!(got.len(), 126 * FRAME_SAMPLES);
+        assert_eq!(got.len(), want.len());
+        // The last packet holds real audio up to its end where the RAM path
+        // zero-padded it; every packet before it is identical.
+        assert_eq!(got[..125 * FRAME_SAMPLES], want[..125 * FRAME_SAMPLES]);
+        // A trim past the end keeps everything.
+        let (all, ms) = saved(&closed, Some(60_000));
+        assert_eq!(ms, 5_000);
+        assert_eq!(decode_to_16k_mono(&all).unwrap().len(), 80_000);
+        for p in [path, all] {
+            let _ = std::fs::remove_file(p);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A journal that could not be opened: the meeting is recorded in RAM
+    /// and saved from there, exactly as the one-go encode did.
+    #[test]
+    fn a_meeting_without_a_journal_is_saved_from_ram() {
+        let dir = tmp_dir("ram");
+        let mut rec = Recording::new(None);
+        let pcm = tone(50_000);
+        push_all(&mut rec, &pcm);
+        assert_eq!(rec.buffered().len(), 50_000);
+        let closed = rec.close();
+        let (path, ms) = saved(&closed, None);
+        assert_eq!(ms, 3_125);
+        assert_eq!(decode_to_16k_mono(&path).unwrap(), reference(&pcm, &dir));
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A write fails mid-meeting (a full disk): the journal stops at its last
+    /// flushed page, RAM keeps everything from there, and the saved file is
+    /// the journal's part followed by RAM's — every sample, no hole.
+    #[test]
+    fn a_journal_failing_mid_meeting_loses_nothing() {
+        let dir = tmp_dir("fail");
+        let fail = Arc::new(AtomicBool::new(false));
+        let journal = RecordingJournal::start_failing(&dir, &meta("m"), fail.clone()).unwrap();
+        let mut rec = Recording::new(Some(journal));
+        let pcm = tone(16_000 * 7 + 123);
+        // 3 s reach the disk on three full pages...
+        push_all(&mut rec, &pcm[..48_000]);
+        rec.journal.as_ref().unwrap().wait_durable(150);
+        // ...then the disk fills up.
+        fail.store(true, Ordering::SeqCst);
+        push_all(&mut rec, &pcm[48_000..]);
+        let closed = rec.close();
+        assert_eq!(closed.journal_frames, 150, "the journal has its 3 s");
+        assert_eq!(closed.tail[..], pcm[48_000..], "RAM has the rest");
+        let (path, ms) = saved(&closed, None);
+        assert_eq!(ms, 7_007);
+        let got = decode_to_16k_mono(&path).unwrap();
+        assert_eq!(got.len(), pcm.len().div_ceil(FRAME_SAMPLES) * FRAME_SAMPLES);
+        let want = reference(&pcm, &dir);
+        // The journal's part is the same packets as before.
+        assert_eq!(got[..48_000], want[..48_000]);
+        assert_no_hole(&got, pcm.len() / 1_600 * 1_600);
+        // A trim inside the RAM part cuts the RAM part.
+        let (cut, ms) = saved(&closed, Some(5_000));
+        assert_eq!(ms, 5_000);
+        let cut_pcm = decode_to_16k_mono(&cut).unwrap();
+        assert_eq!(cut_pcm.len(), 80_000);
+        assert_no_hole(&cut_pcm, 80_000);
+        for p in [path, cut] {
+            let _ = std::fs::remove_file(p);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The journal fails before its first page is flushed: RAM never let go
+    /// of anything, and the whole meeting is saved from it.
+    #[test]
+    fn a_journal_failing_before_its_first_page_falls_back_to_ram() {
+        let dir = tmp_dir("early");
+        let fail = Arc::new(AtomicBool::new(false));
+        let journal = RecordingJournal::start_failing(&dir, &meta("m"), fail.clone()).unwrap();
+        fail.store(true, Ordering::SeqCst);
+        let mut rec = Recording::new(Some(journal));
+        let pcm = tone(16_000 * 4);
+        push_all(&mut rec, &pcm);
+        let closed = rec.close();
+        assert_eq!(closed.journal_frames, 0);
+        assert_eq!(closed.tail, pcm);
+        let (path, ms) = saved(&closed, None);
+        assert_eq!(ms, 4_000);
+        assert_eq!(decode_to_16k_mono(&path).unwrap(), reference(&pcm, &dir));
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Only ending the stream fails (every page but the last made it): the
+    /// last partial page comes from RAM.
+    #[test]
+    fn a_journal_failing_to_finish_loses_nothing() {
+        let dir = tmp_dir("finish");
+        let fail = Arc::new(AtomicBool::new(false));
+        let journal = RecordingJournal::start_failing(&dir, &meta("m"), fail.clone()).unwrap();
+        let mut rec = Recording::new(Some(journal));
+        let pcm = tone(16_000 * 3 + 5_000);
+        push_all(&mut rec, &pcm);
+        rec.journal.as_ref().unwrap().wait_durable(150);
+        fail.store(true, Ordering::SeqCst);
+        let closed = rec.close();
+        assert_eq!(closed.journal_frames, 150);
+        assert_eq!(closed.tail[..], pcm[48_000..]);
+        let (path, _) = saved(&closed, None);
+        let got = decode_to_16k_mono(&path).unwrap();
+        assert_eq!(got.len(), pcm.len().div_ceil(FRAME_SAMPLES) * FRAME_SAMPLES);
+        assert_eq!(got[..48_000], reference(&pcm, &dir)[..48_000]);
+        assert_no_hole(&got, pcm.len() / 1_600 * 1_600);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Building the file fails (the journal lost packets it had vouched for):
+    /// the fallback runs instead of saving a recording with a hole.
+    #[test]
+    fn a_journal_missing_promised_packets_is_not_saved_with_a_hole() {
+        let dir = tmp_dir("hole");
+        let journal = RecordingJournal::start(&dir, &meta("m")).unwrap();
+        let path = journal.path().to_path_buf();
+        let mut rec = Recording::new(Some(journal));
+        push_all(&mut rec, &tone(48_000));
+        let closed = rec.close();
+        std::fs::write(&path, b"").unwrap();
+        let mut fell_back = false;
+        let out = save_stopped(&closed, None, || {
+            fell_back = true;
+            None
+        });
+        assert!(fell_back);
+        assert!(matches!(out, Stopped::Failed));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn keep_leading_keeps_everything_without_a_cut_or_past_the_end() {
-        let pcm = vec![1i16; 16_000];
-        assert_eq!(keep_leading(pcm.clone(), None).len(), 16_000);
-        assert_eq!(keep_leading(pcm.clone(), Some(5_000)).len(), 16_000);
+    fn kept_samples_cuts_at_the_requested_length_or_keeps_everything() {
+        assert_eq!(kept_samples(48_000, Some(1_500)), 24_000);
+        assert_eq!(kept_samples(48_000, None), 48_000);
+        assert_eq!(kept_samples(16_000, Some(5_000)), 16_000);
     }
 }

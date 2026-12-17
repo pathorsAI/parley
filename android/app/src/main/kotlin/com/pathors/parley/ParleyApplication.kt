@@ -689,6 +689,14 @@ class AppContainer(private val app: Application) {
             // it and then let go of — iOS `MeetingRecorder.upload`.
             choices = { MeetingDraft.choices.value },
             onChoicesSaved = MeetingDraft::clear,
+            // The upload after the save outlives the session (disposed when
+            // the next meeting starts) and the service (stopped once the
+            // session settles); the system job keeps the process from being
+            // frozen under it, and finishes it if the process dies.
+            uploadScope = appScope,
+            scheduleUploadJob = {
+                if (!DemoMode.isActive && auth.currentToken() != null) BackfillJob.schedule(app)
+            },
         )
 
     /**

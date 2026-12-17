@@ -106,6 +106,40 @@ class CaptureEndingTest {
     }
 
     @Test
+    fun anUploadThatDidNotLandInTimeSettlesAsUploadingInTheBackground() {
+        val pending = terminalStateFor(recordingId = "abc", pendingUpload = true, interruptedBy = null)
+        val settled = withUploadingInBackground(pending, uploading = true) as MeetingState.Finished
+        assertTrue(settled.uploadingInBackground)
+        assertTrue("still on the phone until the pass says otherwise", settled.pendingUpload)
+    }
+
+    @Test
+    fun onlyAPendingRecordingWithNoOutcomeYetIsUploadingInTheBackground() {
+        val synced = terminalStateFor(recordingId = "abc", pendingUpload = false, interruptedBy = null)
+        assertEquals(synced, withUploadingInBackground(synced, uploading = true))
+
+        val pending = terminalStateFor(recordingId = "abc", pendingUpload = true, interruptedBy = null)
+        assertEquals("the pass landed in time", pending, withUploadingInBackground(pending, uploading = false))
+
+        val refused = withUploadRefused(pending, refused = true)
+        assertEquals(refused, withUploadingInBackground(refused, uploading = true))
+
+        val quota = terminalStateFor(
+            recordingId = "abc",
+            pendingUpload = true,
+            interruptedBy = null,
+            waitingForQuota = true,
+        )
+        assertEquals(quota, withUploadingInBackground(quota, uploading = true))
+
+        val dropped = terminalStateFor(recordingId = null, pendingUpload = false, interruptedBy = null)
+        assertEquals(dropped, withUploadingInBackground(dropped, uploading = true))
+
+        val failed = MeetingState.Failed(MeetingFailure.UPLOAD_FAILED)
+        assertEquals(failed, withUploadingInBackground(failed, uploading = true))
+    }
+
+    @Test
     fun aSavedRecordingCarriesHowTheMicrophoneHeldUp() {
         // The finished screen's "send diagnostics?" offer reads these back.
         val finished = terminalStateFor(
