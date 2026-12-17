@@ -398,9 +398,20 @@ fn read_summaries(base: &Path) -> Result<Vec<String>, String> {
 }
 
 /// Read one full entry (`meta.json` + resolved audio path) for loading into replay.
+///
+/// `async` + `spawn_blocking` for the same reason as [`list_history`]: a long
+/// meeting's `meta.json` (every segment, the analysis) is megabytes to read and
+/// parse, and on the main thread every window waits for it.
 #[tauri::command]
-pub fn read_history_entry(app: AppHandle, id: String) -> Result<HistoryRead, String> {
+pub async fn read_history_entry(app: AppHandle, id: String) -> Result<HistoryRead, String> {
     let dir = history_dir(&app)?.join(safe_id(&id));
+    tauri::async_runtime::spawn_blocking(move || read_entry(&dir))
+        .await
+        .map_err(|e| format!("history read task panicked: {e}"))?
+}
+
+/// The file-side of [`read_history_entry`]. Synchronous; runs on a blocking worker.
+fn read_entry(dir: &Path) -> Result<HistoryRead, String> {
     let raw = std::fs::read_to_string(dir.join("meta.json")).map_err(|e| e.to_string())?;
     let meta: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
     let audio = dir.join("audio.ogg");
