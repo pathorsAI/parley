@@ -365,6 +365,13 @@ class MeetingSession(
     private val bridge = RelayAudioBridge()
     private val bridgeSink = RelaySink { chunk -> bridge.send(chunk) }
     private var encoder: OggOpusEncoder? = null
+
+    /**
+     * The live transcript's finals on disk beside [encoder]'s file, so a
+     * process that dies mid-meeting does not take the transcript with it
+     * (#853). Created with the encoder; see [SegmentsSidecar].
+     */
+    @Volatile private var sidecar: SegmentsSidecar? = null
     private var captureJob: Job? = null
     private var eventsJob: Job? = null
     private var tickerJob: Job? = null
@@ -405,6 +412,13 @@ class MeetingSession(
      * Committed runs and the tentative tail, keyed by segment id — the relay
      * re-emits a growing run under the same id, so this is an upsert, never an
      * append. Insertion order is transcript order.
+     *
+     * Every read and write holds the map's own monitor. Two collectors can
+     * reach [upsert] at once — a leg parked by [pause] still flushing its tail
+     * while the leg [resume] dialled delivers its first words, each on its own
+     * `Dispatchers.IO` thread — and [finalSegments] reads it from the save path
+     * meanwhile. An unsynchronized `LinkedHashMap` under that can lose a
+     * segment or throw `ConcurrentModificationException` mid-iteration.
      */
     private val byId = LinkedHashMap<String, TranscriptSegment>()
 
@@ -460,6 +474,12 @@ class MeetingSession(
             return
         }
         this.encoder = encoder
+        sidecar = SegmentsSidecar(
+            file = RecordingFiles.segmentsSidecarFor(encoder.file),
+            scope = scope,
+            snapshot = ::finalSegments,
+            onFailure = { Log.w(TAG, "could not write the transcript sidecar", it) },
+        )
 
         val client = newRelay(token, leg = 0, timeOffsetMs = 0)
         relay = client
@@ -468,12 +488,14 @@ class MeetingSession(
         bridge.attach { client }
         // Collect before connecting: open() does not wait for the handshake, and
         // a rejected one arrives as an event rather than an exception.
-        eventsJob = scope.launch { client.events.collect { onRelayEvent(client, it) } }
+        eventsJob = scope.launch { client.events.collect { onRelayEvent(client, 0, it) } }
         // `open()` rather than `connect()`: the socket does not have to be up
         // before the microphone does. Audio queued before the upgrade lands is
         // held and written in order, so the recording begins when the user
         // asked for it instead of one network round trip later.
         client.open()
+        // The handshake is watched beside the capture, never waited on by it.
+        scope.launch { awaitHandshake(client) }
 
         // stop() can win the race against everything above: the user tapped
         // Stop while we were still connecting. It has already cancelled the
@@ -508,16 +530,21 @@ class MeetingSession(
     }
 
     /**
-     * [leg] is the client that emitted [event]. Segments land from any leg, so a
-     * parked leg's flushed tail is kept; terminal events count only from the
-     * current one, or a parked leg closing after a quick resume would tear down
-     * the new leg.
+     * [leg] is the client that emitted [event], [legNumber] its number in this
+     * recording. Segments land from any leg, so a parked leg's flushed tail is
+     * kept; terminal events count only from the current one, or a parked leg
+     * closing after a quick resume would tear down the new leg.
      */
-    private fun onRelayEvent(leg: SttRelayClient, event: SttRelayEvent) {
-        if (event !is SttRelayEvent.Segment && leg !== relay) return
+    private fun onRelayEvent(leg: SttRelayClient, legNumber: Int, event: SttRelayEvent) {
+        val current = leg === relay
+        logTerminal(leg, legNumber, event, current)
+        if (event !is SttRelayEvent.Segment && !current) return
         when (event) {
             is SttRelayEvent.Segment -> {
                 upsert(event.segment)
+                // Throttled inside; the tentative tail is never persisted, so
+                // only a final is worth a write.
+                if (event.segment.isPersistedFinal()) sidecar?.changed()
                 // Words arriving are the proof a reconnect worked, even when the
                 // handshake outlived the wait in [scheduleReconnect] and so was
                 // never counted there.
@@ -540,6 +567,50 @@ class MeetingSession(
             // A close after `end` is the normal end of the stream.
             is SttRelayEvent.Closed -> if (!finishRequested) scheduleReconnect()
         }
+    }
+
+    /**
+     * Say who ended a leg and why. Until this the log said "relay dropped" and
+     * nothing else, which could not tell the relay closing the socket from the
+     * phone's network dropping it or the server idling it out (#838). The
+     * session id is the relay's own, so a line here can be matched to the
+     * server's log for the same stream.
+     */
+    private fun logTerminal(leg: SttRelayClient, legNumber: Int, event: SttRelayEvent, current: Boolean) {
+        val who = "leg $legNumber (session ${leg.sessionId ?: "none"}${if (current) "" else ", not current"})"
+        when (event) {
+            is SttRelayEvent.Segment -> Unit
+            is SttRelayEvent.Error ->
+                Log.w(TAG, "relay $who error: ${event.message} (http ${event.httpStatus ?: "-"})")
+            is SttRelayEvent.Closed ->
+                Log.i(TAG, "relay $who closed: ${event.reason} (finishing=$finishRequested)")
+            is SttRelayEvent.QuotaExceeded ->
+                Log.w(TAG, "relay $who out of quota: ${event.message}")
+        }
+    }
+
+    /**
+     * Wait (bounded) for [leg]'s handshake and, when it completed, tell the
+     * reconnect policy — for every leg: the first, a resume's and a
+     * reconnect's. A ladder that only heard about reconnects kept climbing
+     * across a first leg or a resumed one that had been up for an hour.
+     *
+     * `awaitOpen` resolves either way — a rejected upgrade arrives as an
+     * event, not an exception — so `isTerminated` is what tells an open socket
+     * from a refused one. The wait is bounded because a socket that never
+     * resolves at all would otherwise keep this coroutine alive for the rest
+     * of the meeting, and *that* case is not a success either: a leg nobody
+     * ever answered has proved nothing.
+     *
+     * @return whether the handshake completed and the leg is still up.
+     */
+    private suspend fun awaitHandshake(leg: SttRelayClient): Boolean {
+        val resolved = withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { leg.awaitOpen(); true } ?: false
+        if (!resolved || leg.isTerminated) return false
+        // Only a handshake that actually completed starts the stability clock
+        // (the ladder resets once the leg has stayed up a while).
+        reconnect.recordSuccess()
+        return true
     }
 
     private fun newRelay(token: String, leg: Int, timeOffsetMs: Long) =
@@ -603,21 +674,7 @@ class MeetingSession(
             }
 
             val next = dialLeg(token) ?: return@launch
-
-            // Only a handshake that actually completed starts the stability
-            // clock (the ladder resets once the leg has stayed up a while).
-            // `awaitOpen` resolves either way — a rejected upgrade arrives as an
-            // event, not an exception — so `isTerminated` is what tells an open
-            // socket from a refused one. The wait is bounded because a socket
-            // that never resolves at all would otherwise keep this coroutine
-            // alive for the rest of the meeting, and *that* case is not a
-            // success either: a leg nobody ever answered has proved nothing.
-            val resolved =
-                withTimeoutOrNull(HANDSHAKE_TIMEOUT_MS) { next.awaitOpen(); true } ?: false
-            if (resolved && !next.isTerminated) {
-                reconnect.recordSuccess()
-                _issue.value = null
-            }
+            if (awaitHandshake(next)) _issue.value = null
         }
     }
 
@@ -635,7 +692,7 @@ class MeetingSession(
         // microphone itself paused.
         val next = bridge.attach { offsetMs -> newRelay(token, leg, offsetMs) } ?: return null
         relay = next
-        eventsJob = scope.launch { next.events.collect { onRelayEvent(next, it) } }
+        eventsJob = scope.launch { next.events.collect { onRelayEvent(next, leg, it) } }
         next.open()
         return next
     }
@@ -786,13 +843,20 @@ class MeetingSession(
     }
 
     private fun upsert(segment: TranscriptSegment) {
-        if (segment.text.isEmpty()) {
-            // An empty tail clears the tentative row.
-            byId.remove(segment.id) ?: return
-        } else {
-            byId[segment.id] = segment
+        synchronized(byId) {
+            if (segment.text.isEmpty()) {
+                // An empty tail clears the tentative row.
+                byId.remove(segment.id) ?: return
+            } else {
+                byId[segment.id] = segment
+            }
+            // Published under the lock, not after it: two legs publishing
+            // snapshots taken in one order and assigned in the other would
+            // leave the screen on the older one until the next segment. The
+            // assignment is a non-suspending O(1) write that never runs a
+            // collector inline, so holding the lock for it costs nothing.
+            _segments.value = byId.values.toList()
         }
-        _segments.value = byId.values.toList()
     }
 
     private fun startTicker() {
@@ -833,6 +897,9 @@ class MeetingSession(
         clock = clock.paused(SystemClock.elapsedRealtime())
         publishElapsed()
         mic.pause()
+        // A pause is a natural moment to be current on disk: nothing new
+        // arrives until resume() except the parked leg's tail.
+        sidecar?.flush()
         reconnectJob?.cancel()
         reconnectJob = null
         _issue.compareAndSet(TranscriptionIssue.RECONNECTING, null)
@@ -880,7 +947,8 @@ class MeetingSession(
                 _issue.value = TranscriptionIssue.SIGNED_OUT
                 return@launch
             }
-            dialLeg(token)
+            val next = dialLeg(token) ?: return@launch
+            awaitHandshake(next)
         }
     }
 
@@ -1014,11 +1082,17 @@ class MeetingSession(
             if (saved) return@withLock
             saved = true
 
+            // The relay has flushed its tail by now: put the finished
+            // transcript on disk before anything below can be killed halfway.
+            val sidecar = this.sidecar
+            sidecar?.let { withContext(Dispatchers.IO) { it.writeNow() } }
+
             // stop() can win the race against capture() reaching the encoder, so
             // there may be nothing to finish.
             val encoder = this.encoder
             val audio = encoder?.let { withContext(Dispatchers.IO) { finishEncoder(it) } }
             if (encoder == null || audio == null) {
+                sidecar?.let { withContext(Dispatchers.IO) { it.delete() } }
                 // The meeting the name and folder were for is over: the next
                 // one must not be saved under them.
                 onChoicesSaved()
@@ -1051,10 +1125,14 @@ class MeetingSession(
                     )
                 )
             } catch (e: Throwable) {
+                // The sidecar stays: the audio is still in the recordings
+                // directory, and the next launch adopts it with this transcript.
                 onChoicesSaved()
                 _state.value = MeetingState.Failed(MeetingFailure.UPLOAD_FAILED, e.message)
                 return@withLock
             }
+            // In the queue with its transcript (or dropped as too short).
+            sidecar?.let { withContext(Dispatchers.IO) { it.delete() } }
             // Saved under them (or dropped as too short): the next meeting
             // starts unnamed and unfiled.
             onChoicesSaved()
@@ -1133,8 +1211,11 @@ class MeetingSession(
         // recording that has already been saved.
         if (!beginFinishing()) return
         release(CaptureEnding.DISCARDED)
-        byId.clear()
-        _segments.value = emptyList()
+        runCatching { sidecar?.delete() }
+        synchronized(byId) {
+            byId.clear()
+            _segments.value = emptyList()
+        }
         _issue.value = null
         _state.value = MeetingState.Finished(null, pendingUpload = false, dropped = true)
     }
@@ -1172,10 +1253,14 @@ class MeetingSession(
         }
     }
 
+    /** A final run, not the tentative tail — what the cloud persists. */
+    private fun TranscriptSegment.isPersistedFinal(): Boolean =
+        isFinal && !id.endsWith(MeetingUploader.TAIL_SUFFIX)
+
     /** Finals only, tentative tail dropped — what the cloud persists. */
     private fun finalSegments(): List<TranscriptSegmentDto> =
-        byId.values
-            .filter { it.isFinal && !it.id.endsWith(MeetingUploader.TAIL_SUFFIX) }
+        synchronized(byId) { byId.values.toList() }
+            .filter { it.isPersistedFinal() }
             .map {
                 TranscriptSegmentDto(
                     id = it.id,
