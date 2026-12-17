@@ -3,21 +3,26 @@ import { useStore } from "../store";
 import { log } from "../log";
 import { CLOUD_ENABLED } from "../flags";
 import type { CloudUser } from "./types";
+import { CLOUD_URL } from "./cloudUrl";
+import { fetchSigned } from "./signature";
 
 /**
  * Parley Cloud HTTP client. The OSS app stays standalone — it only speaks to the
  * cloud over this API (auth + sync), never importing private code. Override the
  * endpoint with VITE_PARLEY_CLOUD_URL to point at a local `wrangler dev` backend.
+ * Every request here carries the app signature when the build has a key
+ * (./signature).
  */
-export const CLOUD_URL =
-  (import.meta.env.VITE_PARLEY_CLOUD_URL as string | undefined)?.replace(/\/$/, "") ||
-  "https://api.parley.tw";
+export { CLOUD_URL };
+
+/** Global fetch, looked up per call so a test's stub is the one that runs. */
+const globalFetch = (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init);
 
 type Me = { user: CloudUser | null; activeOrganizationId: string | null };
 
 /** Who am I? `user` is null when the token is missing/expired (a 200, not an error). */
 export async function fetchMe(token: string): Promise<Me> {
-  const res = await fetch(`${CLOUD_URL}/me`, { headers: { Authorization: `Bearer ${token}` } });
+  const res = await fetchSigned(globalFetch, `${CLOUD_URL}/me`, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) throw new Error(`/me ${res.status}`);
   return (await res.json()) as Me;
 }
@@ -82,7 +87,7 @@ export async function signOut(): Promise<void> {
   useStore.getState().setCloudAuth(null);
   if (!token) return;
   try {
-    await fetch(`${CLOUD_URL}/auth/sign-out`, {
+    await fetchSigned(globalFetch, `${CLOUD_URL}/auth/sign-out`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -167,7 +172,10 @@ export async function cloudFetch(path: string, init?: RequestInit): Promise<Resp
   if (!t) throw new Error("not signed in");
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${t}`);
-  const res = await fetch(`${CLOUD_URL}${path}`, {
+  // Signed (and re-signed once after a clock-skew refusal) in ./signature. A
+  // 426 `app_update_required` or 403 `app_signature_invalid` falls through to
+  // the ordinary CloudError below: never the 401 sign-out.
+  const res = await fetchSigned(globalFetch, `${CLOUD_URL}${path}`, {
     ...init,
     headers,
   });

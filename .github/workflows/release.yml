@@ -262,6 +262,14 @@ jobs:
           args: --target aarch64-apple-darwin
           assetNamePattern: "[name]-[version]-[platform]-[arch].[ext]"
 
+      - name: OSS edition carries no app signing key
+        # The OSS build never gets the key; prove its executable holds no copy.
+        shell: bash
+        env:
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_DESKTOP }}
+          EXE: src-tauri/target/aarch64-apple-darwin/release/parley
+        run: bash .github/scripts/check-signing-key-absent.sh
+
       # ── Cloud edition ──────────────────────────────────────────────────────────
       # The OSS release above is already published to GitHub. Now build the CLOUD
       # edition (account/sync/orgs compiled in, updater pointed at the website feed)
@@ -275,7 +283,20 @@ jobs:
           VITE_PARLEY_CLOUD: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # App request signature key (src-tauri/src/app_signature.rs): ONLY
+          # this build gets it; build.rs stores it masked. An empty secret
+          # still builds, and that app simply sends unsigned requests.
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_DESKTOP }}
+          PARLEY_APP_SIGNING_KID: ${{ vars.PARLEY_APP_SIGNING_KID_DESKTOP }}
         run: bun run tauri build --config src-tauri/tauri.conf.cloud.json --target aarch64-apple-darwin
+
+      - name: Cloud edition holds the app signing key only masked
+        # build.rs stores the key XORed with a random pad; the plain string must not appear.
+        shell: bash
+        env:
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_DESKTOP }}
+          EXE: src-tauri/target/aarch64-apple-darwin/release/parley
+        run: bash .github/scripts/check-signing-key-absent.sh
 
       - name: Upload cloud edition to R2 (website download)
         env:
@@ -430,12 +451,33 @@ jobs:
           # which serves the NSIS setup.exe.
           updaterJsonPreferNsis: true
 
+      - name: OSS edition carries no app signing key
+        # The OSS build never gets the key; prove its executable holds no copy.
+        shell: bash
+        env:
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_DESKTOP }}
+          EXE: src-tauri/target/x86_64-pc-windows-msvc/release/parley.exe
+        run: bash .github/scripts/check-signing-key-absent.sh
+
       - name: Build cloud edition
         env:
           VITE_PARLEY_CLOUD: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # App request signature key (src-tauri/src/app_signature.rs): ONLY
+          # this build gets it; build.rs stores it masked. An empty secret
+          # still builds, and that app simply sends unsigned requests.
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_DESKTOP }}
+          PARLEY_APP_SIGNING_KID: ${{ vars.PARLEY_APP_SIGNING_KID_DESKTOP }}
         run: bun run tauri build --config src-tauri/tauri.conf.cloud.json --target x86_64-pc-windows-msvc
+
+      - name: Cloud edition holds the app signing key only masked
+        # build.rs stores the key XORed with a random pad; the plain string must not appear.
+        shell: bash
+        env:
+          PARLEY_APP_SIGNING_KEY: ${{ secrets.PARLEY_APP_SIGNING_KEY_DESKTOP }}
+          EXE: src-tauri/target/x86_64-pc-windows-msvc/release/parley.exe
+        run: bash .github/scripts/check-signing-key-absent.sh
 
       - name: Upload cloud edition to R2 (website download)
         env:

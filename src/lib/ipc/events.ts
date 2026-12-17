@@ -124,7 +124,9 @@ export interface ProsodyPayload {
 
 export interface MeetingErrorPayload {
   source: string;
-  /** Hosted: "quota" (402) | "auth" (401 expired session). BYOK: "key"
+  /** Hosted: "quota" (402) | "auth" (401 expired session) | "refused" (the
+   *  cloud refused this build's app signature: 426 or a non-skew 403; shows the
+   *  generic connection message, no redial). BYOK: "key"
    *  (rejected vendor key) | "region" (the vendor refuses the user's region).
    *  On-device: "local-missing" | "local-memory" |
    *  "local" (see lib/transcription/errors.ts). Any: "capture" (no audio

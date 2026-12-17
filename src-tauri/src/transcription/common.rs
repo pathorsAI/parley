@@ -19,7 +19,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::header::{HeaderName, HeaderValue};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use super::error::SttError;
+use super::error::{SttError, SttErrorKind};
 use crate::audio::TARGET_SAMPLE_RATE;
 
 /// Event the frontend listens on for meeting transcript updates (see tauriEvents.ts).
@@ -367,6 +367,21 @@ async fn connect_within<T>(
 
 /// Open a WebSocket with extra request headers (provider auth lives here).
 /// Bounded by [`CONNECT_TIMEOUT`].
+/// A refused Parley cloud handshake no redial can fix: `426` (the app sent no
+/// signature) or a `403` that is not the clock-skew refusal (checked first by
+/// the caller) — an unsigned or wrongly keyed build must not redial forever
+/// once the cloud enforces app signatures. Any other host's statuses keep
+/// their usual meaning.
+fn app_refusal(url: &str, status: u16) -> Option<anyhow::Error> {
+    ((status == 426 || status == 403) && crate::app_signature::is_cloud_url(url)).then(|| {
+        SttError::new(
+            SttErrorKind::AppRefused,
+            format!("connect failed: HTTP {status}"),
+        )
+        .into()
+    })
+}
+
 pub async fn connect_with_headers(
     url: &str,
     headers: &[(&str, String)],
@@ -392,6 +407,22 @@ pub async fn connect_with_headers(
                     // The body tells a region refusal (OpenAI from HK / mainland
                     // China) apart from a rejected key — both are 403s.
                     let status = resp.status().as_u16();
+                    // The Parley cloud's clock-skew refusal: its time is now
+                    // stored, and the message says so for a one-off retry.
+                    let body = resp.body().as_deref().unwrap_or_default();
+                    if crate::app_signature::observe_refusal(url, status, body) {
+                        return SttError::new(
+                            SttErrorKind::Forbidden,
+                            format!(
+                                "connect failed: HTTP {status} ({})",
+                                crate::app_signature::SKEW_ERROR
+                            ),
+                        )
+                        .into();
+                    }
+                    if let Some(refused) = app_refusal(url, status) {
+                        return refused;
+                    }
                     SttError::from_handshake(status, resp.body().as_deref())
                 }
                 _ => anyhow!("connect failed: {e}"),
@@ -780,6 +811,104 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::{builder, builder_on, rows, seg};
     use super::*;
+
+    /// A one-shot server that answers a WebSocket upgrade with `status` and
+    /// a JSON `body`. Returns its `host:port`.
+    async fn refusing_server(status: u16, body: String) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).await;
+            let reply = format!(
+                "HTTP/1.1 {status} Refused\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = sock.write_all(reply.as_bytes()).await;
+        });
+        addr
+    }
+
+    /// How a meeting treats a refused handshake: (code, redial).
+    async fn refused_handshake(
+        status: u16,
+        body: &str,
+        cloud: bool,
+    ) -> (&'static str, crate::transcription::reconnect::Redial) {
+        let addr = refusing_server(status, body.to_string()).await;
+        let origin = if cloud {
+            format!("http://{addr}")
+        } else {
+            "https://api.parley.tw".into()
+        };
+        let _signer =
+            crate::app_signature::test_override(crate::app_signature::test_signer(&origin));
+        let err = connect_with_headers(&format!("ws://{addr}/stt/v2/stream"), &[])
+            .await
+            .unwrap_err();
+        let code = crate::transcription::error::session_error_code(&err, cloud);
+        (code, crate::transcription::reconnect::redial_for(code))
+    }
+
+    #[tokio::test]
+    async fn an_app_signature_refusal_ends_the_redials_but_a_skew_one_does_not() {
+        use crate::transcription::reconnect::Redial;
+        // Unsigned build under enforce, or a wrong / revoked key: final.
+        assert_eq!(
+            refused_handshake(426, r#"{"error":"app_update_required"}"#, true).await,
+            ("refused", Redial::Never)
+        );
+        assert_eq!(
+            refused_handshake(403, r#"{"error":"app_signature_invalid"}"#, true).await,
+            ("refused", Redial::Never)
+        );
+        // Clock skew: the offset is stored and the normal redial happens.
+        let server_time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 5000;
+        let skew = format!(r#"{{"error":"app_signature_skew","serverTime":{server_time}}}"#);
+        let addr = refusing_server(403, skew).await;
+        let _signer = crate::app_signature::test_override(crate::app_signature::test_signer(
+            &format!("http://{addr}"),
+        ));
+        let url = format!("ws://{addr}/stt/v2/stream");
+        let err = connect_with_headers(&url, &[]).await.unwrap_err();
+        assert!(
+            err.to_string().contains(crate::app_signature::SKEW_ERROR),
+            "{err}"
+        );
+        let code = crate::transcription::error::session_error_code(&err, true);
+        assert_eq!(
+            crate::transcription::reconnect::redial_for(code),
+            Redial::Soon
+        );
+        let header = crate::app_signature::sign("GET", &url, "t").unwrap();
+        let ts: u64 = header
+            .split(";t=")
+            .nth(1)
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            ts.abs_diff(server_time) <= 2,
+            "later handshakes use the cloud's clock"
+        );
+        drop(_signer);
+        // Another host's 403 keeps its meaning (a rejected BYOK key).
+        assert_eq!(
+            refused_handshake(403, r#"{"error":"app_signature_invalid"}"#, false).await,
+            ("key", Redial::Never)
+        );
+        // ...and its 426 is just a connection failure.
+        assert_eq!(refused_handshake(426, "{}", false).await.1, Redial::Soon);
+    }
 
     #[test]
     fn a_speaker_change_commits_the_open_run_under_a_new_id() {

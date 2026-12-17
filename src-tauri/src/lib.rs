@@ -1,3 +1,4 @@
+mod app_signature;
 mod audio;
 mod autostart;
 mod ax_observe;
@@ -134,6 +135,8 @@ pub fn run() {
         .on_menu_event(|app, event| menu::on_event(app, event.id().as_ref()))
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
+            app_signature::cloud_signature,
+            app_signature::cloud_note_server_time,
             commands::meeting::start_meeting,
             commands::key_check::verify_stt_key,
             commands::meeting::stop_meeting,
