@@ -184,8 +184,9 @@ enum class TranscriptionIssue {
 
     /**
      * The live transcript ended for a reason other than quota or sign-in.
-     * No longer raised by reconnecting (which never gives up now); kept for the
-     * screenshot fixtures and any future terminal relay verdict.
+     * Not raised by an ordinary drop (reconnecting never gives up); raised
+     * when the relay refuses the handshake for the build itself (426, or a
+     * non-skew 403 — [SttRelayEvent.Error.isFatalHandshake]).
      */
     STOPPED,
 
@@ -590,7 +591,17 @@ class MeetingSession(
             // genuinely no leg coming. Announcing every drop as "stopped", as
             // this used to, told the user the transcript had ended when it was
             // about to come back.
-            is SttRelayEvent.Error -> scheduleReconnect()
+            // A handshake refused for the build itself (426, or a 403 that is
+            // not a clock-skew refusal — see AppSignature) is refused the same
+            // way on every redial: end the live transcript instead of
+            // redialling forever. Any other error is a drop we come back from.
+            is SttRelayEvent.Error -> if (event.isFatalHandshake) {
+                _issue.value = TranscriptionIssue.STOPPED
+                bridge.discard()
+                retireRelay()
+            } else {
+                scheduleReconnect()
+            }
             // A close after `end` is the normal end of the stream.
             is SttRelayEvent.Closed -> if (!finishRequested) scheduleReconnect()
         }

@@ -1,3 +1,4 @@
+import java.security.SecureRandom
 import java.util.Properties
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
@@ -84,6 +85,35 @@ if (!uploadSigningReady) {
     }
 }
 
+// ── App request signature key ───────────────────────────────────────────────
+// Release builds sign every request to the Parley cloud with a build-time key
+// (`X-Parley-Signature`, see parleykit AppSignature). Same env-then-
+// local.properties lookup as the upload key; only the release workflow sets it.
+// Absent → empty fields, and the app signs nothing: contributor, debug and
+// pull-request builds behave exactly as before.
+//
+// The key is emitted masked — XOR with a pad drawn fresh at configuration time,
+// both halves as hex — so it is not one plain string in the dex. That is a
+// speed bump, not protection: the pad ships next to it. The release workflow
+// greps the built bundle for the raw key to make sure it stays that way.
+val appSigningKey = signingSetting("PARLEY_APP_SIGNING_KEY", "parley.app.signing.key")
+val appSigningKid = signingSetting("PARLEY_APP_SIGNING_KID", "parley.app.signing.kid")
+
+if (appSigningKey != null && (appSigningKid == null || !Regex("[a-z0-9-]{1,16}").matches(appSigningKid))) {
+    // A key without a usable kid would ship a build whose every request the
+    // cloud rejects. Only reachable when a key is configured, so contributors
+    // never see it.
+    throw GradleException("PARLEY_APP_SIGNING_KEY is set but PARLEY_APP_SIGNING_KID is missing or not [a-z0-9-]{1,16}")
+}
+
+val appSigningKeyBytes = appSigningKey?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+val appSigningPad = ByteArray(appSigningKeyBytes.size).also { SecureRandom().nextBytes(it) }
+val appSigningMasked = ByteArray(appSigningKeyBytes.size) { i ->
+    (appSigningKeyBytes[i].toInt() xor appSigningPad[i].toInt()).toByte()
+}
+
+fun appSigningHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
 android {
     namespace = "com.pathors.parley"
     compileSdk = 36
@@ -113,6 +143,11 @@ android {
         // Instrumented tests only: audio/OggOpusEncoderDeviceTest drives the real
         // MediaCodec Opus encoder, which has no JVM stand-in.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // See "App request signature key" above. All three are "" without a key.
+        buildConfigField("String", "APP_SIGNING_KID", "\"${if (appSigningKey != null) appSigningKid.orEmpty() else ""}\"")
+        buildConfigField("String", "APP_SIGNING_PAD", "\"${appSigningHex(appSigningPad)}\"")
+        buildConfigField("String", "APP_SIGNING_MASKED", "\"${appSigningHex(appSigningMasked)}\"")
     }
 
     signingConfigs {

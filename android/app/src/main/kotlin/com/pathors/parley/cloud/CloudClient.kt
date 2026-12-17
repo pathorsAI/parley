@@ -14,6 +14,7 @@ import com.pathors.parley.kit.CloudDictionaryEntry
 import com.pathors.parley.kit.DictionaryPullResponse
 import com.pathors.parley.kit.DictionaryPushResponse
 import com.pathors.parley.kit.DictionarySyncTransport
+import com.pathors.parley.kit.AppSignature
 import com.pathors.parley.kit.ParleyClientHeader
 import com.pathors.parley.kit.ParleyStreamProtocol
 import com.pathors.parley.kit.RetryAfter
@@ -79,6 +80,7 @@ val CloudJson: Json = Json {
  * the interceptor is on the client rather than in [CloudClient.execute] so
  * that the sign-out in `AuthManager`, which builds its own request, and any
  * client derived with `newBuilder()` (the batch upload's) inherit it too.
+ * `X-Parley-Signature` ([AppSignature]) rides the same way.
  */
 object ParleyHttp {
     val shared: OkHttpClient by lazy {
@@ -89,6 +91,10 @@ object ParleyHttp {
             .callTimeout(0, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor(ParleyClientHeader.interceptor)
+            // `X-Parley-Signature` (see AppSignature): signs only requests to
+            // the cloud host, and only in builds that carry the key. On the
+            // client for the same reason as the header above.
+            .addInterceptor(AppSignature.interceptor)
             .build()
     }
 }

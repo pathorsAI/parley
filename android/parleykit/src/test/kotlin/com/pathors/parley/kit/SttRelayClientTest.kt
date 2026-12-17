@@ -41,6 +41,7 @@ class SttRelayClientTest {
     @After
     fun tearDown() {
         client?.cancel()
+        AppSignature.reset()
         server.shutdown()
     }
 
@@ -423,5 +424,58 @@ class SttRelayClientTest {
         assertTrue(event is SttRelayEvent.Error)
         assertEquals(429, (event as SttRelayEvent.Error).httpStatus)
         assertFalse(event.isUnauthorized)
+    }
+
+    // ── which refused handshakes a redialling caller must stop on ───────────
+    // An unsigned or wrongly keyed build is refused the same way on every
+    // redial once the cloud enforces app signatures, so 426 and a non-skew 403
+    // are fatal; a skew 403 stores the clock offset and leaves the ordinary
+    // redial to succeed. (No signing key is installed here, so these responses
+    // reach the listener exactly as the server sent them.)
+
+    @Test
+    fun handshake426IsFatal(): Unit = runBlocking {
+        assertFatal(true, MockResponse().setResponseCode(426).setBody("""{"error":"app_update_required"}"""))
+    }
+
+    @Test
+    fun handshake403InvalidSignatureIsFatal(): Unit = runBlocking {
+        assertFatal(true, MockResponse().setResponseCode(403).setBody("""{"error":"app_signature_invalid"}"""))
+    }
+
+    @Test
+    fun handshake403WithoutABodyIsFatal(): Unit = runBlocking {
+        assertFatal(true, MockResponse().setResponseCode(403))
+    }
+
+    @Test
+    fun handshake403SkewIsNotFatalAndStoresTheOffset(): Unit = runBlocking {
+        val serverTime = System.currentTimeMillis() / 1000 + 600
+        val event = assertFatal(
+            false,
+            MockResponse().setResponseCode(403).setBody("""{"error":"app_signature_skew","serverTime":$serverTime}"""),
+        )
+        assertTrue(event.signatureSkew)
+        assertTrue(AppSignature.clockOffsetSeconds in 595L..605L)
+    }
+
+    @Test
+    fun ordinaryHandshakeFailuresStayRedialable(): Unit = runBlocking {
+        assertFatal(false, MockResponse().setResponseCode(429).setBody("""{"error":"too_many_sessions"}"""))
+    }
+
+    @Test
+    fun handshake401IsNotFatalHandshakeButUnauthorized(): Unit = runBlocking {
+        val event = assertFatal(false, MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized"}"""))
+        assertTrue(event.isUnauthorized)
+    }
+
+    private suspend fun assertFatal(fatal: Boolean, response: MockResponse): SttRelayEvent.Error {
+        server.enqueue(response)
+        val relay = newClient()
+        relay.connect()
+        val event = withTimeout(5_000) { relay.events.first() } as SttRelayEvent.Error
+        assertEquals(event.toString(), fatal, event.isFatalHandshake)
+        return event
     }
 }

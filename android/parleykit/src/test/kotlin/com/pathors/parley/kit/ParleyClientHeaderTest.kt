@@ -30,6 +30,7 @@ class ParleyClientHeaderTest {
     @After
     fun tearDown() {
         ParleyClientHeader.reset()
+        AppSignature.reset()
         server.shutdown()
     }
 
@@ -94,6 +95,8 @@ class ParleyClientHeaderTest {
     @Test
     fun `the relay's WebSocket upgrade carries it too`(): Unit = runBlocking {
         ParleyClientHeader.install("android", "1.16", "9")
+        // And `X-Parley-Signature`, installed the same way (see AppSignature).
+        AppSignature.install({ AppSigningKey("android-1", SIGNING_KEY) }, listOf(server.url("/").toString()))
         server.enqueue(
             MockResponse().withWebSocketUpgrade(
                 object : WebSocketListener() {
@@ -125,6 +128,13 @@ class ParleyClientHeaderTest {
             assertNotNull(upgrade)
             assertEquals("android/1.16 (9)", upgrade!!.getHeader(ParleyClientHeader.NAME))
             assertEquals("Bearer cloud-token", upgrade.getHeader("Authorization"))
+            val signature = upgrade.getHeader(AppSignature.HEADER)
+            assertNotNull(signature)
+            val ts = signature!!.substringAfter(";t=").substringBefore(";").toLong()
+            assertEquals(
+                AppSignature.headerValue(SIGNING_KEY, "android-1", ts, "GET", "/stt/v2/stream", "cloud-token"),
+                signature,
+            )
         } finally {
             relay.cancel()
         }
@@ -133,6 +143,9 @@ class ParleyClientHeaderTest {
     private companion object {
         /** `android` 1.16 with the build left off. */
         const val WITHOUT_BUILD = "android/1.16"
+
+        /** The shared spec's test key. */
+        const val SIGNING_KEY = "test-key-do-not-use-0123456789abcdefghijklmnopqr"
 
         /** The cloud's parser, verbatim from the shared spec (§1). */
         val CLOUD_PATTERN = Regex("""^(ios|android|macos|windows|linux)/([^\s()]{1,32})(?:\s\((\d{1,10})\))?$""")
