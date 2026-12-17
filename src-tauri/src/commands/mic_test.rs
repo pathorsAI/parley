@@ -33,6 +33,7 @@ pub fn start_mic_test(
     };
     let mic = Microphone {
         device_name: input_device,
+        app: None,
     };
     let mut rx = match spawn_capture(&coord, MicUser::MicTest, mic, gate, "test") {
         Ok(rx) => rx,

@@ -477,6 +477,7 @@ fn start_meeting_captures(
 ) -> Vec<tauri::async_runtime::JoinHandle<()>> {
     let mic = Microphone {
         device_name: input_device,
+        app: Some(app.clone()),
     };
     #[cfg(target_os = "macos")]
     let sys = crate::audio::system_macos::SystemAudio { app: app.clone() };
@@ -514,6 +515,7 @@ fn start_meeting_captures(
 ) -> Vec<tauri::async_runtime::JoinHandle<()>> {
     let mic = Microphone {
         device_name: input_device,
+        app: Some(app.clone()),
     };
     // The mic is the only source here, so a failure to open it is a failure
     // to record — no second stream can carry the meeting. The shared

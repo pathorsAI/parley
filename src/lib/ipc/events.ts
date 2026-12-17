@@ -134,7 +134,9 @@ export interface MeetingErrorPayload {
 }
 
 export interface MeetingWarningPayload {
-  /** "system-audio-silent" | "system-audio-unavailable" */
+  /** "system-audio-silent" | "system-audio-unavailable" |
+   *  "microphone-lost" | "microphone-restored" (the mic came back after a
+   *  "microphone-lost") */
   code: string;
   message?: string;
 }
