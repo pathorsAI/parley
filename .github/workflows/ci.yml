@@ -190,6 +190,13 @@ jobs:
           # starts a fresh cache instead.
           key: msvc-${{ env.VCToolsVersion }}
 
+      # The release workflow runs this script the same way, and nothing else
+      # exercises it on Windows: v0.39.1's Windows build failed in it when the
+      # runner image lost `unzip`. It leaves the real DLLs in
+      # src-tauri/onnxruntime; the placeholder step below then changes nothing.
+      - name: Fetch ONNX Runtime (the release workflow's script)
+        run: bash src-tauri/scripts/fetch-onnxruntime.sh
+
       - name: Provide placeholder build inputs
         # Same stand-ins as the macOS job, for the Windows resource list in
         # tauri.windows.conf.json.

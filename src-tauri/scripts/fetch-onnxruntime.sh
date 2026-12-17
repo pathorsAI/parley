@@ -37,7 +37,15 @@ fetch_package() {
     echo "Microsoft.ML.OnnxRuntime ${VERSION}: hash mismatch (got $got)" >&2
     exit 1
   fi
-  unzip -q -o "$TMP/ort.nupkg" "$@" -d "$TMP"
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o "$TMP/ort.nupkg" "$@" -d "$TMP"
+  else
+    # The Windows runner's bash has no unzip (v0.39.1's Windows build stopped
+    # here). Windows ships bsdtar as tar.exe, which reads zip archives; name it
+    # by path because the tar on a Git Bash PATH is GNU tar, which does not.
+    local bsdtar="${SYSTEMROOT:-C:\\Windows}\\System32\\tar.exe"
+    "$bsdtar" -xf "$(cygpath -w "$TMP/ort.nupkg")" -C "$(cygpath -w "$TMP")" "$@"
+  fi
 }
 
 BIN="runtimes"
