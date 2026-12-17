@@ -78,6 +78,16 @@ function matchCounter(matchIdx: number, total: number): string {
   return `${current}/${total}`;
 }
 
+/** The match the find bar is on (the index is clamped), or null with no matches. */
+function currentMatchOf(matchIds: readonly string[], matchIdx: number): string | null {
+  return matchIds.length > 0 ? matchIds[Math.min(matchIdx, matchIds.length - 1)] : null;
+}
+
+/** The id of the row at `index`, or null for "no row" (-1). */
+function rowIdAt(rows: readonly TranscriptSegment[], index: number): string | null {
+  return index >= 0 ? rows[index].id : null;
+}
+
 /** The open recording has a summary, action items or findings that were made
  *  before its transcript was last edited. */
 function outputsMadeBeforeLastEdit(s: ReturnType<typeof useStore.getState>): boolean {
@@ -201,7 +211,7 @@ export function ReplayTranscript({
     const q = trimmedQuery.toLowerCase();
     return rows.filter((r) => r.text.toLowerCase().includes(q)).map((r) => r.id);
   }, [rows, trimmedQuery]);
-  const currentMatchId = matchIds.length > 0 ? matchIds[Math.min(matchIdx, matchIds.length - 1)] : null;
+  const currentMatchId = currentMatchOf(matchIds, matchIdx);
   // "Replace all" counts OCCURRENCES, not lines — a line can hold the misheard
   // name twice, and the number on the button is the blast radius.
   const occurrenceCount = useMemo(
@@ -388,7 +398,7 @@ export function ReplayTranscript({
   const activeIdx = useReplayPlayheadSelector((ms) => activeIndexAt(rows, fixedPlayheadMs ?? ms));
   // In preview the active line only lights while there is playback (playhead > 0).
   const activeShown = useReplayPlayheadSelector((ms) => !preview || (fixedPlayheadMs ?? ms) > 0);
-  const activeId = activeIdx >= 0 ? rows[activeIdx].id : null;
+  const activeId = rowIdAt(rows, activeIdx);
 
   // Keep the active row visible while playing — unless a search is in progress,
   // so playback doesn't yank the view away from the match being inspected.
