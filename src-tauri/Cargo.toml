@@ -171,3 +171,22 @@ whisper-rs = { version = "=0.16.0", features = ["log_backend", "vulkan"] }
 # faster. The package override covers the package's build script as well.
 [profile.dev.package.knf-rs-sys]
 debug-assertions = false
+
+# Release builds (the shipped app; `tauri build` uses this profile).
+# - lto = "thin" + codegen-units = 1: cross-crate inlining and dead-code
+#   removal for a smaller, faster binary. Cargo runs LTO for the app binary
+#   only: the lib's crate types include rlib, which cannot be LTO'd, so the
+#   lib is built as objects plus bitcode for the binary to consume, and its
+#   staticlib/cdylib outputs link without LTO. The delay-load hooks
+#   (vulkan_delayload.rs) survive LTO: they are #[no_mangle] #[used] statics,
+#   which LTO keeps as exported, used symbols, and build.rs's /INCLUDE names
+#   them to the linker (CI runs vulkan_delayload_check in --release).
+# - strip = "debuginfo": already Cargo's default when debug info is off;
+#   spelled out so a later `debug = ...` does not silently ship it.
+# - Not panic = "abort": audio/aec.rs catches panics from the echo canceller
+#   (catch_unwind) to fall back to the raw microphone. Not opt-level "s"/"z":
+#   whisper's Rust side and the audio path are hot loops, size is secondary.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
