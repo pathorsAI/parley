@@ -177,6 +177,13 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
     /// The bearer token is captured now, when the request is built; a transfer
     /// the system holds for a long time carries it unchanged. See
     /// `BackgroundUploadPlan.resourceTimeout` for how that is bounded.
+    ///
+    /// The app signature is made now too, and the transfer carries that
+    /// timestamp for as long as the system holds it — which is why the cloud
+    /// accepts a timestamp up to 7 days old on this route and the multipart
+    /// part route, and nowhere else. `BackgroundAudioUpload` re-signs the
+    /// request right before it creates the task, so the clock starts when the
+    /// transfer does.
     public nonisolated func audioUploadRequest(id: String, bytes: Int) -> URLRequest {
         makeRequest(
             "recordings/\(id)/audio", method: "PUT", contentType: "audio/ogg",
@@ -244,15 +251,24 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
     public func downloadAudio(
         id: String, onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> Data {
-        let request = makeRequest(
-            "recordings/\(id)/audio", method: "GET", timeout: Self.batchUploadTimeout)
-        let (stream, response) = try await session.bytes(for: request)
-        let http = (response as? HTTPURLResponse) ?? HTTPURLResponse()
-        guard (200..<300).contains(http.statusCode) else {
+        var skewRetried = false
+        var (stream, response): (URLSession.AsyncBytes, URLResponse)
+        while true {
+            let request = makeRequest(
+                "recordings/\(id)/audio", method: "GET", timeout: Self.batchUploadTimeout)
+            (stream, response) = try await session.bytes(for: request)
+            let http = (response as? HTTPURLResponse) ?? HTTPURLResponse()
+            if (200..<300).contains(http.statusCode) { break }
             // The body is the error message, and it is small. Draining it is
             // also what releases the connection.
             var body = Data()
             for try await byte in stream { body.append(byte) }
+            // A GET has no body to re-send, so a clock-skew refusal is retried
+            // once with a fresh signature, like every buffered call.
+            if !skewRetried, AppSignature.adoptSkew(status: http.statusCode, body: body) {
+                skewRetried = true
+                continue
+            }
             throw CloudError(
                 status: http.statusCode, message: String(data: body, encoding: .utf8) ?? "")
         }
@@ -687,29 +703,42 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
             comps.queryItems = query
             if let built = comps.url { url = built }
         }
-        // Through `ParleyClientIdentity` so the build header is on every call,
-        // buffered or streamed, without any of them having to remember it.
-        var req = ParleyClientIdentity.request(url: url)
-        if let timeout { req.timeoutInterval = timeout }
-        req.httpMethod = method
-        req.httpBody = body
-        if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
-        if let token = tokenProvider() {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        // Through `ParleyClientIdentity` so the build header and the app
+        // signature are on every call, buffered or streamed, without any of
+        // them having to remember it. The signature is applied there, last,
+        // after the method and `Authorization` are set.
+        return ParleyClientIdentity.request(url: url, method: method, bearerToken: tokenProvider()) {
+            req in
+            if let timeout { req.timeoutInterval = timeout }
+            req.httpBody = body
+            if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+            for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
         }
-        return req
     }
 
     private func requestWithResponse(
         _ path: String, method: String = "GET", body: Data? = nil, contentType: String? = nil,
         query: [URLQueryItem] = [], timeout: TimeInterval? = nil, headers: [String: String] = [:]
     ) async throws -> (Data, HTTPURLResponse) {
-        let req = makeRequest(
-            path, method: method, body: body, contentType: contentType, query: query,
-            timeout: timeout, headers: headers)
-        let (data, resp) = try await session.data(for: req)
-        let http = (resp as? HTTPURLResponse) ?? HTTPURLResponse()
+        var (data, http) = try await send(
+            makeRequest(
+                path, method: method, body: body, contentType: contentType, query: query,
+                timeout: timeout, headers: headers))
+        // Clock skew (app signature v1): the server said our timestamp is out
+        // of its window and told us its time. The offset is stored by
+        // `adoptSkew`, so this request is rebuilt — fresh timestamp, fresh
+        // signature — and sent exactly once more. Every request here carries
+        // its body as `Data`, so it can be sent again as is. A second skew
+        // answer is an ordinary error: no loop.
+        if AppSignature.adoptSkew(status: http.statusCode, body: data) {
+            (data, http) = try await send(
+                makeRequest(
+                    path, method: method, body: body, contentType: contentType, query: query,
+                    timeout: timeout, headers: headers))
+        }
+        // 426 `app_update_required` and 403 `app_signature_invalid` fall
+        // through to the plain `CloudError` below. Neither is 401, so neither
+        // signs the user out (`CloudError.isAuthExpired`).
         guard (200..<300).contains(http.statusCode) else {
             let message = String(data: data, encoding: .utf8) ?? ""
             throw CloudError(
@@ -717,5 +746,10 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
                 retryAfter: ChatRetryPolicy.retryAfter(http.value(forHTTPHeaderField: "Retry-After")))
         }
         return (data, http)
+    }
+
+    private func send(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, resp) = try await session.data(for: req)
+        return (data, (resp as? HTTPURLResponse) ?? HTTPURLResponse())
     }
 }

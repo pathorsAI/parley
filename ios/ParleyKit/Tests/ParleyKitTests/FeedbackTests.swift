@@ -51,7 +51,8 @@ final class ParleyClientIdentityTests: XCTestCase {
     }
 
     func testEveryRequestThePackageStartsCarriesTheHeader() {
-        let request = ParleyClientIdentity.request(url: URL(string: "https://api.parley.tw/me")!)
+        let request = ParleyClientIdentity.request(
+            url: URL(string: "https://api.parley.tw/me")!, bearerToken: nil)
         XCTAssertEqual(
             request.value(forHTTPHeaderField: "X-Parley-Client"), ParleyClientIdentity.current)
         XCTAssertTrue(parses(ParleyClientIdentity.current))

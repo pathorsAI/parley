@@ -17,6 +17,9 @@ struct ParleyApp: App {
     /// `.font()`, so their appearance proxies are configured once here, before
     /// the first scene is built. See `ParleyAppearance.swift`.
     init() {
+        // First, before anything in this process can build a cloud request:
+        // a release build's requests carry the app signature (AppSigningKey).
+        AppSigningKey.register()
         ParleyAppearance.apply()
         // Before anything can sign in: the checklist's first-launch migration
         // reads whether a session token is *already* in the Keychain, and it

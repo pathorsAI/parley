@@ -41,6 +41,9 @@ ios/App/build/
 # Derived data for the App Store screenshot run (ios/AppStore/capture-screenshots.sh)
 ios/App/.build-screenshots/
 ios/ParleyKit/.build/
+# The app signing key's generated Swift (ios/scripts/gen-app-signing-key.sh),
+# written at build time; with a key it holds the masked key.
+ios/App/Generated/
 
 # Python bytecode, e.g. from py_compile checks on .github/scripts
 __pycache__/
