@@ -255,20 +255,40 @@ pub fn spawn_capture<S: AudioSource>(
     }
 }
 
-/// The live meeting's recording: its PCM (16 kHz mono i16) in RAM, encoded to
-/// Ogg/Opus on stop and saved into the local history, and — when the journal
-/// could be opened — the same audio streamed to disk as it is captured, so a
-/// crash or force-quit before stop no longer loses the meeting (see
-/// `recording_journal`).
+/// The live meeting's recording (16 kHz mono i16). Its home is the journal
+/// on disk (see `recording_journal`), which the saved file is built from on
+/// stop. RAM keeps only what the journal cannot vouch for yet: the samples
+/// after its last flushed page — a second or two while it is healthy, and
+/// everything from that page on if it could not be opened or a write failed,
+/// so a failing disk never costs audio. Without a journal (the mic check, or a
+/// meeting whose journal would not open) that is the whole recording.
 pub struct Recording {
-    pub pcm: Vec<i16>,
     pub journal: Option<crate::recording_journal::RecordingJournal>,
-    /// Every sample pushed, whether or not it is kept in `pcm`.
+    /// Every sample pushed, whether or not it is kept in RAM.
     pub samples: u64,
-    /// Whether `pcm` keeps the audio. A meeting encodes its RAM copy on stop;
-    /// a dictation's journal IS its recording, and a RAM copy only cost
+    /// Samples `[tail_start, samples)`: the part not yet durable in the
+    /// journal (all of it without a journal). Empty for a dictation.
+    tail: Vec<i16>,
+    /// The sample index of `tail[0]`; always a whole number of frames.
+    tail_start: u64,
+    /// Whether RAM backs up the journal at all. A meeting's does; a
+    /// dictation's journal IS its recording, and a RAM copy only cost
     /// ~1.9 MB a minute (115 MB for an uncapped hour) to read its length.
-    keep_pcm: bool,
+    keep_tail: bool,
+}
+
+/// A stopped [`Recording`] with its journal closed: what the saved file is
+/// built from (`recording_journal::assemble`).
+#[derive(Debug)]
+pub struct ClosedRecording {
+    /// The journal's id and file, if the meeting had one.
+    pub journal: Option<(String, std::path::PathBuf)>,
+    /// Every sample recorded.
+    pub samples: u64,
+    /// The leading frames to take from the journal file.
+    pub journal_frames: u64,
+    /// The samples after those frames, from RAM.
+    pub tail: Vec<i16>,
 }
 
 impl Default for Recording {
@@ -278,35 +298,114 @@ impl Default for Recording {
 }
 
 impl Recording {
-    /// A meeting's recording: RAM copy plus (optional) crash journal.
+    /// A meeting's recording: the journal (when it could be opened), backed
+    /// by RAM for whatever the journal does not have on disk yet.
     pub fn new(journal: Option<crate::recording_journal::RecordingJournal>) -> Self {
         Self {
-            pcm: Vec::new(),
             journal,
             samples: 0,
-            keep_pcm: true,
+            tail: Vec::new(),
+            tail_start: 0,
+            keep_tail: true,
         }
     }
 
     /// A dictation's recording: the journal on disk, and only a count in RAM.
     pub fn journal_only(journal: crate::recording_journal::RecordingJournal) -> Self {
         Self {
-            pcm: Vec::new(),
-            journal: Some(journal),
-            samples: 0,
-            keep_pcm: false,
+            keep_tail: false,
+            ..Self::new(Some(journal))
         }
     }
 
-    /// Append a chunk to the buffer and the crash journal. The session meter
-    /// calls it, and so does the record-only sink of separate-tracks mode.
+    /// Append a chunk to the journal (and to RAM until the journal has it on
+    /// a flushed page). The session meter calls it, and so does the
+    /// record-only sink of separate-tracks mode.
     pub(crate) fn push(&mut self, chunk: &[i16]) {
         self.samples += chunk.len() as u64;
-        if self.keep_pcm {
-            self.pcm.extend_from_slice(chunk);
-        }
         if let Some(j) = &self.journal {
             j.push(chunk);
+        }
+        if !self.keep_tail {
+            return;
+        }
+        self.tail.extend_from_slice(chunk);
+        if let Some(j) = &self.journal {
+            self.release_durable(j.durable_frames());
+        }
+    }
+
+    /// Let go of the RAM copy of everything before frame `durable`.
+    fn release_durable(&mut self, durable: u64) {
+        let durable_at = durable * crate::replay_audio::FRAME_SAMPLES as u64;
+        if durable_at > self.tail_start {
+            let n = ((durable_at - self.tail_start) as usize).min(self.tail.len());
+            self.tail.drain(..n);
+            self.tail_start += n as u64;
+        }
+    }
+
+    /// The PCM held in RAM right now.
+    #[cfg(test)]
+    pub fn buffered(&self) -> &[i16] {
+        &self.tail
+    }
+
+    /// The whole recording as PCM, for a recording without a journal (the
+    /// mic check): there RAM holds all of it.
+    pub fn into_pcm(self) -> Vec<i16> {
+        debug_assert!(self.journal.is_none() && self.tail_start == 0);
+        self.tail
+    }
+
+    /// Close the journal (blocking until it is written) and say what the
+    /// saved file is to be built from: the journal's durable frames, then the
+    /// RAM tail after them.
+    pub fn close(self) -> ClosedRecording {
+        let Recording {
+            journal,
+            samples,
+            mut tail,
+            tail_start,
+            ..
+        } = self;
+        let Some(journal) = journal else {
+            return ClosedRecording {
+                journal: None,
+                samples,
+                journal_frames: 0,
+                tail,
+            };
+        };
+        let id = journal.id().to_string();
+        let path = journal.path().to_path_buf();
+        let end = journal.close();
+        if end.complete {
+            // Every sample is in the file: RAM has nothing to add.
+            return ClosedRecording {
+                journal: Some((id, path)),
+                samples,
+                journal_frames: end.frames,
+                tail: Vec::new(),
+            };
+        }
+        log::warn!(
+            "recording: journal incomplete ({} frames on disk), the rest comes from RAM",
+            end.frames
+        );
+        let durable_at = end.frames * crate::replay_audio::FRAME_SAMPLES as u64;
+        // `tail_start` only ever moved up to a durable frame, and durable
+        // frames never shrink, so the tail covers `durable_at` onwards.
+        if tail_start > durable_at {
+            log::error!("recording: RAM lost track of the journal ({tail_start} > {durable_at})");
+        }
+        let skip = (durable_at.saturating_sub(tail_start) as usize).min(tail.len());
+        tail.drain(..skip);
+        ClosedRecording {
+            journal: Some((id, path)),
+            samples,
+            journal_frames: end.frames,
+            tail,
         }
     }
 }
@@ -1441,8 +1540,8 @@ mod meter_tests {
         let samples = meter.await.unwrap();
         assert_eq!(samples, 5);
         assert_eq!(
-            recorder.lock().unwrap().as_ref().unwrap().pcm,
-            vec![1, 2, 3, 4, 5]
+            recorder.lock().unwrap().as_ref().unwrap().buffered(),
+            [1, 2, 3, 4, 5]
         );
         let mut got = Vec::new();
         while let Some(chunk) = next.rx.recv().await {
@@ -1486,8 +1585,8 @@ mod meter_tests {
         // Billed: the chunk delivered, plus the one the dead stream refused.
         assert_eq!(streamed.load(Ordering::SeqCst), 4);
         assert_eq!(
-            recorder.lock().unwrap().as_ref().unwrap().pcm,
-            vec![1, 1, 2, 2, 3, 3, 4, 4]
+            recorder.lock().unwrap().as_ref().unwrap().buffered(),
+            [1, 1, 2, 2, 3, 3, 4, 4]
         );
     }
 
@@ -1507,12 +1606,43 @@ mod meter_tests {
             rec.push(&[7i16; 1600]);
         }
         assert_eq!(rec.samples, 160_000);
-        assert!(rec.pcm.is_empty());
-        assert_eq!(rec.pcm.capacity(), 0);
-        // A meeting's recording still keeps its RAM copy.
+        assert!(rec.buffered().is_empty());
+        assert_eq!(rec.tail.capacity(), 0);
+        // A meeting without a journal keeps all of it in RAM.
         let mut meeting = Recording::default();
         meeting.push(&[1, 2, 3]);
-        assert_eq!((meeting.pcm.len(), meeting.samples), (3, 3));
+        assert_eq!((meeting.buffered().len(), meeting.samples), (3, 3));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// While its journal is healthy a meeting does not keep its audio in RAM:
+    /// only what the journal has not yet put on a flushed page, a second or
+    /// two, however long the meeting runs.
+    #[test]
+    fn a_healthy_journal_leaves_at_most_a_page_or_two_in_ram() {
+        let dir =
+            std::env::temp_dir().join(format!("parley-rec-bounded-{}", uuid::Uuid::new_v4()));
+        let meta = crate::recording_journal::JournalMeta {
+            meeting_id: "bounded".into(),
+            started_at_ms: 0,
+        };
+        let journal = crate::recording_journal::RecordingJournal::start(&dir, &meta).unwrap();
+        let mut rec = Recording::new(Some(journal));
+        let second: Vec<i16> = (0..16_000).map(|i| ((i % 80) * 300) as i16).collect();
+        let mut most = 0;
+        for s in 1..=30u64 {
+            rec.push(&second);
+            most = most.max(rec.buffered().len());
+            // The page of second `s` closes as it is encoded.
+            rec.journal.as_ref().unwrap().wait_durable(s * 50);
+        }
+        assert_eq!(rec.samples, 30 * 16_000);
+        assert!(most <= 2 * 16_000, "RAM held {most} samples");
+        assert!(rec.tail.capacity() <= 4 * 16_000, "RAM grew to {}", rec.tail.capacity());
+        let closed = rec.close();
+        assert!(closed.tail.is_empty());
+        assert_eq!(closed.journal_frames, 30 * 50 + 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Without a recording there is nothing to keep going for: a refused chunk
@@ -1530,8 +1660,8 @@ mod meter_tests {
         drop(tx);
     }
 
-    /// The crash copy gets exactly what the RAM recording gets: a paused
-    /// stretch is in neither.
+    /// The journal gets exactly what the recording counts: a paused stretch
+    /// is in neither.
     #[tokio::test]
     async fn a_meeting_journals_what_it_records() {
         let dir =
@@ -1554,15 +1684,17 @@ mod meter_tests {
             Arc::default(),
         ));
         tx.send(vec![100; 32_000]).unwrap(); // 2 s recorded
-        while recorder.lock().unwrap().as_ref().unwrap().pcm.len() < 32_000 {
+        while recorder.lock().unwrap().as_ref().unwrap().samples < 32_000 {
             tokio::task::yield_now().await;
         }
         paused.store(true, Ordering::SeqCst);
         tx.send(vec![100; 32_000]).unwrap(); // 2 s paused: dropped
         drop(tx);
         meter.await.unwrap();
-        let Recording { pcm, journal, .. } = recorder.lock().unwrap().take().unwrap();
-        assert_eq!(pcm.len(), 32_000);
+        let Recording {
+            samples, journal, ..
+        } = recorder.lock().unwrap().take().unwrap();
+        assert_eq!(samples, 32_000);
         journal.unwrap().close();
         let out = dir.join("out.ogg");
         let ms = crate::recording_journal::repair(

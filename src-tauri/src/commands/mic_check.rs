@@ -223,7 +223,7 @@ fn cut(app: &AppHandle, coord: &MicCoordinator, run: &Running) {
     coord.stop_if(MicUser::MicTest, &run.gate);
     // The audio is complete once the mic is released; enroll the voiceprint
     // from it (taking it, so a second cut finds nothing).
-    let pcm = run.recorder.lock().unwrap_or_else(|e| e.into_inner()).take().map(|r| r.pcm);
+    let pcm = run.recorder.lock().unwrap_or_else(|e| e.into_inner()).take().map(Recording::into_pcm);
     if let Some(pcm) = pcm {
         crate::voiceprint::enroll_from_mic_check(app.clone(), pcm);
     }
