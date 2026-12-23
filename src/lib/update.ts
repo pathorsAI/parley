@@ -1,4 +1,4 @@
-import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { toast } from "sonner";
@@ -15,7 +15,7 @@ import * as ipc from "./ipc/commands";
  * does it download, verify, install, and relaunch. Never updates mid-meeting.
  *
  * NOTE: `check`, `relaunch` and `invoke` are imported STATICALLY (not
- * dynamically). A dynamic import of `relaunch` AFTER downloadAndInstall would try
+ * dynamically). A dynamic import of `relaunch` AFTER installUpdate would try
  * to fetch its JS chunk from the app bundle that the install just replaced on
  * disk — the import then rejects and the app never restarts. Loading them at
  * startup avoids touching the swapped bundle. They're side-effect-free in the
@@ -25,7 +25,7 @@ import * as ipc from "./ipc/commands";
 
 const TOAST_ID = "app-update";
 
-// The live Update handle (carries downloadAndInstall); not serializable.
+// The live Update handle (its `rid` is what installUpdate takes); not serializable.
 let pending: Update | null = null;
 
 /** Translate with the current UI language (this module isn't a React component). */
@@ -62,26 +62,6 @@ export async function checkForUpdate(opts?: { silent?: boolean }): Promise<{ ver
 }
 
 /**
- * The downloadAndInstall progress callback: reports the whole-number percent
- * downloaded to `onPct` once the size is known.
- */
-function progressReporter(onPct: (pct: number) => void): (e: DownloadEvent) => void {
-  let total = 0;
-  let got = 0;
-  return (e) => {
-    if (e.event === "Started") total = e.data.contentLength ?? 0;
-    else if (e.event === "Progress") {
-      got += e.data.chunkLength;
-      if (total > 0) onPct(Math.min(100, Math.round((got / total) * 100)));
-    } else if (e.event === "Finished") {
-      // "Finished" is the end of the DOWNLOAD. The signature is verified and
-      // the bundle installed only after this, so don't call it installed yet.
-      log.info("update: download finished, verifying + installing");
-    }
-  };
-}
-
-/**
  * Download + verify + install `update` (progress to `onPct`), then relaunch.
  * Rejects when nothing was installed; resolves false when the install finished
  * but the relaunch failed (the caller tells the user to reopen).
@@ -92,16 +72,18 @@ async function installAndRelaunch(update: Update, onPct: (pct: number) => void):
   // login item would come back with `--autostart` and keep its window hidden
   // — right after the user clicked "Update & restart". This one-shot marker
   // tells the next launch to show the window anyway (src-tauri/src/autostart.rs).
-  // Written BEFORE downloadAndInstall: on Windows the install exits the
+  // Written BEFORE installUpdate: on Windows the install exits the
   // process from inside that call, so relaunch() below never runs there.
   // Best effort — a missing marker costs a hidden window, not the update.
   await ipc.markShowOnNextLaunch().catch((error: unknown) => {
     log.warn("update: could not mark the next launch to show the window", { error: String(error) });
   });
   try {
-    await update.downloadAndInstall(progressReporter(onPct));
+    // Our own command, not the plugin's downloadAndInstall: that one messages
+    // the page per network chunk and froze it (src-tauri/src/commands/update.rs).
+    await ipc.installUpdate({ rid: update.rid, onProgress: onPct });
   } catch (e) {
-    // downloadAndInstall failed (network, or "The signature verification
+    // installUpdate failed (network, or "The signature verification
     // failed" when the feed's signature doesn't match the file it points
     // at). NOTHING was installed: drop the show-on-next-launch marker
     // (nothing will relaunch).

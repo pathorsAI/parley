@@ -1,4 +1,4 @@
-import { invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { Channel, invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import type { HistoryEntry } from "../history/types";
 import type { LocalSttHardware, LocalSttModel } from "../transcription/localModels";
 import type { McpServerInfo } from "../mcp/connect";
@@ -436,6 +436,11 @@ export const trayActive = () => invoke<boolean>("tray_active");
 export const quitAcknowledged = () => invoke<void>("quit_acknowledged");
 export const launchAtLoginStatus = () => invoke<boolean>("launch_at_login_status");
 export const setLaunchAtLogin = (args: { enabled: boolean }) => invoke<boolean>("set_launch_at_login", args);
+type OnPercent = (pct: number) => void;
+/** Download, verify and install the update `rid` (from the updater plugin's
+ *  `check`); each new whole percent downloaded goes to `onProgress`. */
+export const installUpdate = (args: { rid: number; onProgress: OnPercent }) =>
+  invoke<void>("install_update", { rid: args.rid, onProgress: new Channel<number>(args.onProgress) });
 export const markShowOnNextLaunch = () => invoke<void>("mark_show_on_next_launch");
 export const clearShowOnNextLaunch = () => invoke<void>("clear_show_on_next_launch");
 

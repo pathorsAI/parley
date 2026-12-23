@@ -168,6 +168,7 @@ pub fn run() {
             commands::session_files::write_session,
             commands::session_files::read_session_commands,
             commands::session_files::append_session_command_result,
+            commands::update::install_update,
             commands::window_frame::animate_window_frame,
             commands::cue::play_cue,
             menu::native_edit,
