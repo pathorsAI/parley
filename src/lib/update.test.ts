@@ -4,20 +4,26 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 // Tauri IPC `invoke` (the show-on-next-launch marker in
 // src-tauri/src/autostart.rs), the toast, and the store (only for the UI
 // language). Every call lands in one ordered `calls` log, because the order is
-// the point: the marker must exist BEFORE downloadAndInstall, which on Windows
+// the point: the marker must exist BEFORE install_update, which on Windows
 // exits the process from inside the call.
 const m = vi.hoisted(() => ({
   calls: [] as string[],
   check: vi.fn(),
   relaunch: vi.fn(),
   invoke: vi.fn(),
+  install: vi.fn(),
   openUrl: vi.fn(),
   toast: Object.assign(vi.fn(), { loading: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: () => m.check() }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: () => m.relaunch() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (url: string) => m.openUrl(url) }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => m.invoke(...args) }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => m.invoke(...args),
+  Channel: class {
+    constructor(public onmessage: (message: unknown) => void) {}
+  },
+}));
 vi.mock("sonner", () => ({ toast: m.toast }));
 vi.mock("./tauriEvents", () => ({ isTauri: () => true }));
 vi.mock("./store", () => ({ useStore: { getState: () => ({ settings: { language: "en" } }) } }));
@@ -28,16 +34,18 @@ vi.mock("./log", () => ({
 
 import { DOWNLOAD_URL, checkForUpdate, forceUpdate } from "./update";
 
-/** An Update stand-in whose downloadAndInstall settles the way `outcome` says. */
-function fakeUpdate(outcome: "installs" | "fails") {
-  return {
-    version: "9.9.9",
-    body: "",
-    downloadAndInstall: vi.fn(async () => {
-      m.calls.push("downloadAndInstall");
-      if (outcome === "fails") throw new Error("signature mismatch");
-    }),
-  };
+/** The handle `check` returned, which install_update must be given. */
+const RID = 7;
+
+/** An Update stand-in; its install_update settles the way `outcome` says,
+ *  after reporting `pcts`. */
+function fakeUpdate(outcome: "installs" | "fails", pcts: number[] = []) {
+  m.install.mockImplementation(async (args: { rid: number; onProgress: { onmessage: (pct: number) => void } }) => {
+    expect(args.rid).toBe(RID);
+    pcts.forEach((pct) => args.onProgress.onmessage(pct));
+    if (outcome === "fails") throw new Error("signature mismatch");
+  });
+  return { rid: RID, version: "9.9.9", body: "" };
 }
 
 /** Surface the update toast and click its "Update & restart" action. */
@@ -54,8 +62,10 @@ beforeEach(() => {
   m.relaunch.mockReset().mockImplementation(async () => {
     m.calls.push("relaunch");
   });
-  m.invoke.mockReset().mockImplementation(async (cmd: string) => {
+  m.install.mockReset();
+  m.invoke.mockReset().mockImplementation(async (cmd: string, args: unknown) => {
     m.calls.push(cmd);
+    if (cmd === "install_update") await m.install(args);
   });
   m.toast.mockReset();
   m.toast.loading.mockReset();
@@ -69,14 +79,14 @@ describe("update & restart", () => {
   it("marks the next launch to show the window before downloading, then relaunches", async () => {
     await clickUpdateAndRestart(fakeUpdate("installs"));
     await vi.waitFor(() => expect(m.calls).toContain("relaunch"));
-    expect(m.calls).toEqual(["mark_show_on_next_launch", "downloadAndInstall", "relaunch"]);
+    expect(m.calls).toEqual(["mark_show_on_next_launch", "install_update", "relaunch"]);
     expect(m.toast.error).not.toHaveBeenCalled();
   });
 
-  it("clears the marker when downloadAndInstall fails, since nothing will relaunch", async () => {
+  it("clears the marker when the install fails, since nothing will relaunch", async () => {
     await clickUpdateAndRestart(fakeUpdate("fails"));
     await vi.waitFor(() => expect(m.calls).toContain("clear_show_on_next_launch"));
-    expect(m.calls).toEqual(["mark_show_on_next_launch", "downloadAndInstall", "clear_show_on_next_launch"]);
+    expect(m.calls).toEqual(["mark_show_on_next_launch", "install_update", "clear_show_on_next_launch"]);
     expect(m.toast.error).toHaveBeenCalled();
   });
 
@@ -91,7 +101,7 @@ describe("update & restart", () => {
     expect(message).not.toMatch(/reopen/);
     expect(options.action?.label).toBe("Retry");
     options.action?.onClick();
-    await vi.waitFor(() => expect(update.downloadAndInstall).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(m.install).toHaveBeenCalledTimes(2));
   });
 
   it("tells the user to reopen only when the install succeeded and the relaunch didn't", async () => {
@@ -108,7 +118,7 @@ describe("update & restart", () => {
     });
     await clickUpdateAndRestart(fakeUpdate("installs"));
     await vi.waitFor(() => expect(m.toast.error).toHaveBeenCalled());
-    expect(m.calls).toEqual(["mark_show_on_next_launch", "downloadAndInstall", "relaunch"]);
+    expect(m.calls).toEqual(["mark_show_on_next_launch", "install_update", "relaunch"]);
   });
 
   it("still updates when the marker cannot be written", async () => {
@@ -118,7 +128,7 @@ describe("update & restart", () => {
     });
     await clickUpdateAndRestart(fakeUpdate("installs"));
     await vi.waitFor(() => expect(m.calls).toContain("relaunch"));
-    expect(m.calls).toEqual(["mark_show_on_next_launch", "downloadAndInstall", "relaunch"]);
+    expect(m.calls).toEqual(["mark_show_on_next_launch", "install_update", "relaunch"]);
   });
 });
 
@@ -128,19 +138,12 @@ describe("forceUpdate", () => {
     m.check.mockResolvedValueOnce(fakeUpdate("installs"));
     const pcts: number[] = [];
     expect(await forceUpdate((p) => pcts.push(p))).toBe("relaunched");
-    expect(m.calls).toEqual(["mark_show_on_next_launch", "downloadAndInstall", "relaunch"]);
+    expect(m.calls).toEqual(["mark_show_on_next_launch", "install_update", "relaunch"]);
     expect(m.openUrl).not.toHaveBeenCalled();
   });
 
   it("reports download progress", async () => {
-    const update = fakeUpdate("installs");
-    update.downloadAndInstall.mockImplementation(async (...args: unknown[]) => {
-      const onEvent = args[0] as (e: unknown) => void;
-      onEvent({ event: "Started", data: { contentLength: 200 } });
-      onEvent({ event: "Progress", data: { chunkLength: 50 } });
-      onEvent({ event: "Progress", data: { chunkLength: 150 } });
-      onEvent({ event: "Finished" });
-    });
+    const update = fakeUpdate("installs", [25, 100]);
     m.check.mockResolvedValueOnce(update);
     const pcts: number[] = [];
     await forceUpdate((p) => pcts.push(p));
@@ -164,7 +167,7 @@ describe("forceUpdate", () => {
     expect(await forceUpdate(() => {})).toBe("opened");
     expect(m.calls).toEqual([
       "mark_show_on_next_launch",
-      "downloadAndInstall",
+      "install_update",
       "clear_show_on_next_launch",
       `open ${DOWNLOAD_URL}`,
     ]);

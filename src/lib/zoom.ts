@@ -1,5 +1,6 @@
 import { isTauri } from "./tauriEvents";
 import { log } from "./log";
+import { limitsZoomChanged } from "./window/limits";
 
 /**
  * Webview zoom, per window, persisted across launches. WKWebView has no
@@ -22,6 +23,7 @@ function clamp(z: number): number {
 let zoom = 1;
 
 async function apply(next: number): Promise<void> {
+  limitsZoomChanged(next);
   const { getCurrentWebview } = await import("@tauri-apps/api/webview");
   await getCurrentWebview().setZoom(next);
 }

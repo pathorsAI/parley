@@ -1,3 +1,4 @@
+import { MAIN_MIN, startSizeLimits } from "../window/limits";
 import { useEffect } from "react";
 import { isTauri } from "../platform";
 import { log } from "../log";
@@ -45,8 +46,6 @@ const DOCK_SETTLE_MS = 120;
 /** A docked window's gap under the menu bar, and the corner spots' gap from
  *  the screen's left and right edges. */
 const DOCK_GAP = 8;
-/** The main window's own minimum (tauri.conf.json), restored afterwards. */
-const MAIN_MIN = { width: 900, height: 600 } as const;
 /** The main window's default size (tauri.conf.json). */
 export const MAIN_DEFAULT = { width: 1200, height: 800 } as const;
 /** Gap kept between the floating window and the screen's edges. */
@@ -361,7 +360,7 @@ const fitsMain = (r: { width: number; height: number }) =>
 
 /**
  * Put the main window back to being the main window: not always on top, its
- * 900 x 600 minimum, and a normal size if it is smaller than that. A build
+ * size limits (lib/window/limits.ts), and a normal size if it is smaller than that. A build
  * that floated the main window during meetings could leave it capsule-sized
  * and pinned when a reload lost its restore. A no-op on a healthy window.
  */
@@ -376,7 +375,7 @@ async function repairMainWindow(): Promise<void> {
     const scale = await win.scaleFactor();
     const size = await win.innerSize();
     await win.setAlwaysOnTop(false);
-    await win.setMinSize(new LogicalSize(MAIN_MIN.width, MAIN_MIN.height));
+    await startSizeLimits();
     if (fitsMain({ width: size.width / scale, height: size.height / scale })) return;
     const monitor = await currentMonitor();
     const area = monitor?.workArea;
