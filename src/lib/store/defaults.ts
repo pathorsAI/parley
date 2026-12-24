@@ -87,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sonioxApiKey: "",
   deepgramApiKey: "",
   assemblyaiApiKey: "",
+  geminiSttModel: "",
   localSttModel: DEFAULT_LOCAL_STT_MODEL,
   localSttModelChosen: false,
   inputDevice: "",

@@ -85,7 +85,15 @@ describe("transcribeRecording start gate", () => {
 
   it("does not re-check upload support (the picker gate owns that)", async () => {
     await transcribeRecording(settingsFor({ transcriptionProvider: "gemini", geminiApiKey: "g" }), "/rec/call.m4a");
-    expect(fileCalls()).toEqual([expect.objectContaining({ provider: "gemini" })]);
+    expect(fileCalls()).toEqual([expect.objectContaining({ provider: "gemini", model: null })]);
+  });
+
+  it("sends the Gemini Model ID typed in Settings", async () => {
+    await transcribeRecording(
+      settingsFor({ transcriptionProvider: "gemini", geminiApiKey: "g", geminiSttModel: "gemini-x" }),
+      "/rec/call.m4a",
+    );
+    expect(fileCalls()).toEqual([expect.objectContaining({ provider: "gemini", model: "gemini-x" })]);
   });
 });
 

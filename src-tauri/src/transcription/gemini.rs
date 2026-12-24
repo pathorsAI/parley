@@ -145,6 +145,33 @@ fn on_payload(builder: &mut SegmentBuilder, interim: &mut String, payload: &str)
 // --- Batch (generateContent with inline audio) ---------------------------------
 
 const GEMINI_BATCH_BASE: &str = "https://generativelanguage.googleapis.com";
+/// File transcription's model when the user has not typed a Model ID in
+/// Settings. Google retires model ids on a schedule (gemini-2.5-flash, the
+/// previous default, started answering 404 to new keys), so this is only a
+/// default: the user's own id always wins (see [`batch_model`]).
+const DEFAULT_BATCH_MODEL: &str = "gemini-3.5-flash-lite";
+
+/// The model id to address: the caller's, without a pasted `models/` prefix,
+/// or the default when it is absent or blank.
+fn batch_model(requested: Option<&str>) -> &str {
+    let id = requested.unwrap_or_default().trim();
+    let id = id.strip_prefix("models/").unwrap_or(id);
+    if id.is_empty() {
+        DEFAULT_BATCH_MODEL
+    } else {
+        id
+    }
+}
+
+/// A model Google no longer serves (or never had) answers 404 with a long JSON
+/// body; say which model it was and where to change it, ahead of that body.
+fn explain_batch_error(model: &str, error: String) -> String {
+    if error.contains("HTTP 404") {
+        format!("Gemini model \"{model}\" is not available for this API key. Set another Model ID in Settings > Transcription. ({error})")
+    } else {
+        error
+    }
+}
 
 #[derive(Deserialize, Default)]
 struct GemResponse {
@@ -188,7 +215,7 @@ fn batch_prompt(vocabulary: &[String]) -> String {
 pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<TranscriptionResult, String> {
     use base64::Engine as _;
     let b64 = base64::engine::general_purpose::STANDARD.encode(&req.audio);
-    let model = req.model.unwrap_or("gemini-2.5-flash");
+    let model = batch_model(req.model);
     let base = req.base_or(GEMINI_BATCH_BASE);
     let url = format!(
         "{base}/v1beta/models/{model}:generateContent?key={}",
@@ -209,7 +236,9 @@ pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<Transcripti
         .send()
         .await
         .map_err(|e| format!("Gemini request failed: {e}"))?;
-    let g: GemResponse = read_json(resp, "gemini transcribe").await?;
+    let g: GemResponse = read_json(resp, "gemini transcribe")
+        .await
+        .map_err(|e| explain_batch_error(model, e))?;
     let text = g
         .candidates
         .first()
@@ -283,6 +312,27 @@ pub async fn run_session(
 mod tests {
     use super::*;
     use crate::transcription::common::testing::{builder, rows, seg};
+
+    #[test]
+    fn the_batch_model_is_the_users_id_or_the_default() {
+        assert_eq!(batch_model(None), DEFAULT_BATCH_MODEL);
+        assert_eq!(batch_model(Some("  ")), DEFAULT_BATCH_MODEL);
+        assert_eq!(batch_model(Some("models/")), DEFAULT_BATCH_MODEL);
+        assert_eq!(batch_model(Some(" gemini-x ")), "gemini-x");
+        assert_eq!(batch_model(Some("models/gemini-x")), "gemini-x");
+    }
+
+    #[test]
+    fn only_a_404_is_explained_as_an_unavailable_model() {
+        let explained = explain_batch_error(
+            "gemini-x",
+            "gemini transcribe: HTTP 404 Not Found: {}".into(),
+        );
+        assert!(explained.starts_with("Gemini model \"gemini-x\" is not available"));
+        assert!(explained.contains("HTTP 404 Not Found"));
+        let other = "gemini transcribe: HTTP 429 Too Many Requests: {}".to_string();
+        assert_eq!(explain_batch_error("gemini-x", other.clone()), other);
+    }
 
     #[test]
     fn input_transcription_grows_the_tail_until_the_turn_completes() {

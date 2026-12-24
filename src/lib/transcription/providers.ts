@@ -44,10 +44,15 @@ export function sttApiKey(settings: Settings, id: SttProviderId): string {
 
 /**
  * The model id a start command should run, or null to let the backend use the
- * provider's own default. Only an on-device provider picks one in Settings.
+ * provider's own default. An on-device provider always picks one in Settings.
+ * Gemini takes an optional Model ID for FILE transcription only (`upload`):
+ * its live sessions run a different, Live API model family, so the same id
+ * would be refused there.
  */
-export function sttModel(settings: Settings, id: SttProviderId): string | null {
-  return STT_BY_ID[id].credential === "localModel" ? settings.localSttModel : null;
+export function sttModel(settings: Settings, id: SttProviderId, upload = false): string | null {
+  if (STT_BY_ID[id].credential === "localModel") return settings.localSttModel;
+  if (id === "gemini" && upload) return settings.geminiSttModel?.trim() || null;
+  return null;
 }
 
 /**

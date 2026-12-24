@@ -409,6 +409,11 @@ export interface Settings {
   sonioxApiKey: string;
   deepgramApiKey: string;
   assemblyaiApiKey: string;
+  /** Gemini Model ID for FILE transcription (re-transcribing a saved
+   *  recording) when `transcriptionProvider` is "gemini"; empty = the app's
+   *  default. Google retires model ids, so the user can type the current one.
+   *  Live transcription uses a different (Live API) model family and ignores it. */
+  geminiSttModel: string;
   /** On-device (whisper.cpp) model id used when `transcriptionProvider` is
    *  "local" — one of the catalog ids `local_stt_models` returns. It can name a
    *  model that is not downloaded yet: the user picks first, then downloads, and
