@@ -56,8 +56,15 @@ function errMsg(e: unknown): string {
  * pipeline picks up whatever is still missing.
  */
 export function IngestWizard() {
-  const { t } = useI18n();
   const open = useStore((s) => s.ingestWizardOpen);
+  // Mounted only while open, so the dialog never returns early between hooks
+  // (that crashed the whole window the moment an import opened it) and every
+  // import starts from fresh local state.
+  return open ? <IngestWizardDialog /> : null;
+}
+
+function IngestWizardDialog() {
+  const { t } = useI18n();
   const step = useStore((s) => s.ingestWizardStep);
   const wizardError = useStore((s) => s.ingestWizardError);
   const setStep = useStore((s) => s.setIngestWizardStep);
@@ -99,11 +106,10 @@ export function IngestWizard() {
     setSplitProgress,
     splitFailed,
     setSplitFailed,
-  } = useImportDecision(open, ingestAudioPath);
+  } = useImportDecision(true, ingestAudioPath);
 
   // Diarization staged progress (Rust `diarize://progress` events).
   useEffect(() => {
-    if (!open) return;
     let alive = true;
     let unlisten: (() => void) | undefined;
     listenEvent(DIARIZE_PROGRESS_EVENT, (e) => {
@@ -119,11 +125,10 @@ export function IngestWizard() {
       alive = false;
       unlisten?.();
     };
-  }, [open]);
+  }, []);
 
   // Step driver: launch each async step exactly once on entry.
   useEffect(() => {
-    if (!open) return;
     if (step === "transcribing" && startedRef.current !== "transcribing") {
       startedRef.current = "transcribing";
       void runTranscription();
@@ -132,18 +137,18 @@ export function IngestWizard() {
       void runDiarization();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, step]);
+  }, [step]);
 
   // Analyzing watcher: close when the analysis finishes; surface failures.
   useEffect(() => {
-    if (!open || step !== "analyzing") return;
+    if (step !== "analyzing") return;
     if (analysisStatus === "done") {
       close();
     } else if (analysisStatus === "error") {
       failedRef.current = "analyzing";
       setStep("error", analysisError ?? "Analysis failed");
     }
-  }, [open, step, analysisStatus, analysisError, close, setStep]);
+  }, [step, analysisStatus, analysisError, close, setStep]);
 
   // Distinct speakers (after diarization), each with its longest line as a sample.
   const speakers = useMemo<SpeakerEntry[]>(() => {
@@ -158,8 +163,6 @@ export function IngestWizard() {
     }
     return [...map.values()].sort((a, b) => a.speaker - b.speaker);
   }, [segments]);
-
-  if (!open) return null;
 
   async function runTranscription() {
     if (plan) {
