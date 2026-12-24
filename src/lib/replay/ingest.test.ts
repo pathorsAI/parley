@@ -9,7 +9,7 @@ vi.mock("../log", () => ({
 
 import { useStore } from "../store";
 import type { Settings } from "../types";
-import { arbitrateImportPaths, assertUploadTranscribable, uploadFailureKey } from "./ingest";
+import { arbitrateImportPaths, assertUploadTranscribable, importDroppedPaths, uploadFailureKey } from "./ingest";
 import { STT_BY_ID, sttBatchUrl, sttRelayUrl } from "../transcription/providers";
 import { translate } from "../../i18n/messages";
 
@@ -160,5 +160,28 @@ describe("uploadFailureKey", () => {
         "This recording is too large for hosted transcription — split it into shorter files and upload them separately.",
       ),
     ).toBeNull();
+  });
+});
+
+describe("importDroppedPaths", () => {
+  beforeEach(() => useStore.getState().closeIngestWizard());
+
+  it("takes a video like any recording", () => {
+    expect(arbitrateImportPaths(["/a/Meeting.MOV"])).toEqual({ kind: "audio", path: "/a/Meeting.MOV" });
+    expect(arbitrateImportPaths(["/a/clip.m4v"])).toEqual({ kind: "audio", path: "/a/clip.m4v" });
+  });
+
+  it("says so when nothing dropped can be imported", () => {
+    const { language } = useStore.getState().settings;
+    expect(() => importDroppedPaths(["/a/slides.pdf"])).toThrow(translate(language, "ingest.error.unsupportedFile"));
+    expect(() => importDroppedPaths([])).not.toThrow();
+  });
+
+  it("refuses a second recording while an import is running", () => {
+    const { language } = useStore.getState().settings;
+    useStore.getState().openIngestWizard("/a/first.m4a");
+    useStore.getState().setIngestWizardStep("transcribing");
+    expect(() => importDroppedPaths(["/a/second.m4a"])).toThrow(translate(language, "ingest.error.importRunning"));
+    expect(useStore.getState().ingestAudioPath).toBe("/a/first.m4a");
   });
 });

@@ -45,7 +45,8 @@ export interface IngestOptions {
   recordingId?: string;
 }
 
-/** Audio extensions offered in the native file picker. */
+/** Audio and video extensions offered in the native file picker. A video goes
+ *  through the same path: the backend reads its audio track. */
 const AUDIO_EXTENSIONS = [
   "mp3",
   "m4a",
@@ -58,6 +59,8 @@ const AUDIO_EXTENSIONS = [
   "wma",
   "webm",
   "mp4",
+  "mov",
+  "m4v",
 ];
 
 /** Plain-text transcript extensions (issue #130's text-ingest path). */
@@ -142,12 +145,24 @@ export async function startImportFlow(
 
 /**
  * The drag-drop door (no picker): same arbitration + STT gate as every picker
- * door. Throws the same errors as {@link pickImportFiles}; callers toast them.
+ * door. Throws the same errors as {@link pickImportFiles}, plus two only a drop
+ * can cause: nothing in it is importable, or an import is already past its first
+ * step (reopening the wizard would pull the running one out from under itself).
+ * Callers toast them.
  */
 export function importDroppedPaths(paths: string[]): void {
   const pick = arbitrateImportPaths(paths);
-  if (!pick) return;
-  if (pick.kind === "audio") assertUploadTranscribable(useStore.getState().settings);
+  const { settings, ingestWizardOpen, ingestWizardStep } = useStore.getState();
+  if (!pick) {
+    if (paths.length === 0) return;
+    throw new Error(translate(settings.language, "ingest.error.unsupportedFile"));
+  }
+  if (pick.kind === "audio") {
+    if (ingestWizardOpen && ingestWizardStep !== "count") {
+      throw new Error(translate(settings.language, "ingest.error.importRunning"));
+    }
+    assertUploadTranscribable(settings);
+  }
   routeImportPick(pick, null);
 }
 

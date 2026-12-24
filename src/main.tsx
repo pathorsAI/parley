@@ -14,6 +14,7 @@ import { initMenuCommands } from "./lib/commands/menuBridge";
 import { installSettingsBroadcast } from "./lib/settingsSync";
 import { setNotifier } from "./lib/notify";
 import { toast } from "sonner";
+import { CrashScreen } from "./components/CrashScreen";
 import { ShortcutSheet } from "./components/shell/ShortcutSheet";
 
 // Mirror webview console.* into the rotating log file (no-op outside Tauri).
@@ -199,7 +200,9 @@ function Root() {
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <Suspense fallback={null}>
-      <Root />
+      <CrashScreen>
+        <Root />
+      </CrashScreen>
       {/* ⇧? in every window that is big enough to read it. The voice-typing
           overlay is a transient always-on-top strip — a cheat sheet there would
           have nowhere to go. */}
