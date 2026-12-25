@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.pathors.parley.parleyPreferencesDataStore
 import com.pathors.parley.feedback.Log
 import com.pathors.parley.kit.GettingStartedState
 import com.pathors.parley.kit.GettingStartedStep
@@ -43,7 +43,7 @@ private const val TAG = "GettingStarted"
  * something this phone has or has not been walked through.
  */
 internal val Context.parleyOnboardingStore: DataStore<Preferences> by
-    preferencesDataStore(name = "parley_onboarding")
+    parleyPreferencesDataStore(name = "parley_onboarding")
 
 /**
  * The library's getting-started checklist, persisted — iOS `GettingStartedStore`.

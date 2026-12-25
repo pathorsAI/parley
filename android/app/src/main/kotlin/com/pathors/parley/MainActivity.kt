@@ -2,19 +2,22 @@ package com.pathors.parley
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.lifecycle.lifecycleScope
 import com.pathors.parley.auth.AuthCallback
+import com.pathors.parley.auth.AuthCallbackGate
 import com.pathors.parley.auth.SignInError
+import com.pathors.parley.feedback.Log
 import com.pathors.parley.quickrecord.QuickRecord
 import com.pathors.parley.quickrecord.QuickRecordInbox
 import com.pathors.parley.screenshot.DemoMode
 import com.pathors.parley.ui.ParleyRoot
 import com.pathors.parley.ui.theme.ParleyTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -107,12 +110,57 @@ class MainActivity : ComponentActivity() {
             if (arriving && !replayed) QuickRecordInbox.shared.post()
             return
         }
-        lifecycleScope.launch {
-            when (val result = container.auth.handleAuthCallback(uri)) {
-                is AuthCallback.Success -> container.completeSignIn()
-                is AuthCallback.Failure -> container.setAuthError(SignInError.fromCallback(result.reason))
-                AuthCallback.Ignored -> Unit
+        if (!container.auth.isAuthCallback(uri)) {
+            Log.i(TAG, "deep link ignored: ${uri.scheme}://${uri.host}")
+            return
+        }
+        handleAuthCallback(intent, uri, arriving)
+    }
+
+    /**
+     * The sign-in hand-off, at most once per link.
+     *
+     * The link is taken out of the activity's intent as soon as it is read:
+     * the token in it is a live credential, and a copy left behind would be
+     * handed back on every recreation — re-storing a token that may have been
+     * signed out since, or repeating "Sign-in didn't finish" for an old error. [AuthCallbackGate] covers the copies the platform keeps
+     * itself (Recents).
+     *
+     * The work runs on the application scope, not this activity's: the
+     * activity can be recreated as the Custom Tab closes, and that must not
+     * cancel storing the token, `GET /me`, or the sync after it.
+     */
+    private fun handleAuthCallback(intent: Intent, uri: Uri, arriving: Boolean) {
+        val container = parleyContainer
+        // In place, not a copy through setIntent: this is the object the
+        // platform hands back to a recreated activity.
+        intent.data = null
+        val where = "${uri.scheme}://${uri.host}"
+        if (!AuthCallbackGate.shouldHandle(arriving, intent.flags)) {
+            Log.i(TAG, "auth callback skipped (replayed): $where")
+            return
+        }
+        Log.i(TAG, "auth callback received: $where")
+        val progress = container.signInProgress
+        progress.callbackArrived()
+        container.appScope.launch {
+            try {
+                when (val result = container.auth.handleAuthCallback(uri)) {
+                    is AuthCallback.Success -> container.completeSignIn(result.token)
+                    // A cancel maps to no message, and still ends the attempt.
+                    is AuthCallback.Failure -> progress.finished(SignInError.fromCallback(result.reason))
+                    AuthCallback.Ignored -> progress.finished(null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "auth callback could not be completed", e)
+                progress.finished(SignInError.DIDNT_FINISH)
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "MainActivity"
     }
 }
