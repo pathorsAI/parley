@@ -107,38 +107,53 @@ class MeetingService : Service() {
             }
 
             ACTION_PAUSE, ACTION_RESUME -> {
-                if (!ensureForeground()) {
-                    foregroundRefused()
-                    return START_NOT_STICKY
-                }
-                val session = _activeSession.value
-                if (session == null) {
-                    stopSelfAndForeground()
-                    return START_NOT_STICKY
-                }
-                // A fresh instance (the action outlived the old one) has to
-                // watch the session too, or the notification never flips.
-                if (observerJob == null) observe(session)
-                if (intent.action == ACTION_PAUSE) session.pause() else session.resume()
+                handlePauseOrResume(pause = intent.action == ACTION_PAUSE)
                 return START_NOT_STICKY
             }
 
             ACTION_DEMO_NOTIFICATION -> {
-                // The notification and nothing else — see [startDemoNotification].
-                if (!BuildConfig.DEBUG || !DemoMode.isActive) {
-                    ensureForeground()
-                    stopSelfAndForeground()
-                    return START_NOT_STICKY
-                }
-                createChannel()
-                // Back-date the chronometer so it agrees with the elapsed time the
-                // demo session is already showing on screen. A video in which the
-                // notification says 00:28 while the app says 2:02 reads as a bug.
-                val elapsed = intent.getLongExtra(EXTRA_DEMO_ELAPSED_MS, 0L)
-                if (!startForegroundNotification(System.currentTimeMillis() - elapsed)) stopSelfAndForeground()
+                handleDemoNotification(intent)
                 return START_NOT_STICKY
             }
         }
+        startOrAdoptSession()
+        return START_NOT_STICKY
+    }
+
+    /** Pause or resume the active session from a notification action. */
+    private fun handlePauseOrResume(pause: Boolean) {
+        if (!ensureForeground()) {
+            foregroundRefused()
+            return
+        }
+        val session = _activeSession.value
+        if (session == null) {
+            stopSelfAndForeground()
+            return
+        }
+        // A fresh instance (the action outlived the old one) has to
+        // watch the session too, or the notification never flips.
+        if (observerJob == null) observe(session)
+        if (pause) session.pause() else session.resume()
+    }
+
+    /** The notification and nothing else — see [startDemoNotification]. */
+    private fun handleDemoNotification(intent: Intent) {
+        if (!BuildConfig.DEBUG || !DemoMode.isActive) {
+            ensureForeground()
+            stopSelfAndForeground()
+            return
+        }
+        createChannel()
+        // Back-date the chronometer so it agrees with the elapsed time the
+        // demo session is already showing on screen. A video in which the
+        // notification says 00:28 while the app says 2:02 reads as a bug.
+        val elapsed = intent.getLongExtra(EXTRA_DEMO_ELAPSED_MS, 0L)
+        if (!startForegroundNotification(System.currentTimeMillis() - elapsed)) stopSelfAndForeground()
+    }
+
+    /** No action: start a new recording, adopt one in progress, or leave. */
+    private fun startOrAdoptSession() {
         val session = _activeSession.value
         when {
             // beginRecording() posts the notification itself, with the
@@ -158,7 +173,6 @@ class MeetingService : Service() {
                 stopSelfAndForeground()
             }
         }
-        return START_NOT_STICKY
     }
 
     /**
