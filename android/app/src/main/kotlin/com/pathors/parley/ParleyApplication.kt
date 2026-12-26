@@ -36,6 +36,7 @@ import com.pathors.parley.kit.SttRelayClient
 import com.pathors.parley.library.FolderColorStore
 import com.pathors.parley.library.SaveLocationStore
 import com.pathors.parley.library.StartedDrafts
+import com.pathors.parley.ime.MeetingDictationHandoff
 import com.pathors.parley.ime.VoiceTypingSettings
 import com.pathors.parley.meeting.ImportSession
 import com.pathors.parley.meeting.importPartTitle
@@ -294,6 +295,17 @@ class AppContainer(private val app: Application) {
      * the same file in its App Group; here the keyboard shares the process.
      */
     val lexicon: LexiconStore = LexiconStore(File(app.filesDir, LexiconStore.FILE_NAME))
+
+    /**
+     * Pauses a recording meeting while the keyboard dictates, and resumes it
+     * once the dictation's transcript is settled. Process-wide because both
+     * the meeting and the keyboard are; see [MeetingDictationHandoff].
+     */
+    val meetingHandoff: MeetingDictationHandoff = MeetingDictationHandoff(
+        meeting = { MeetingService.activeSession.value },
+        scope = appScope,
+        log = { Log.i("MeetingDictationHandoff", it) },
+    )
 
     /** Keeps [lexicon] in step with the account (`GET`/`PUT /v1/dictionary`). */
     val dictionarySync: DictionarySyncModel = DictionarySyncModel(
@@ -718,6 +730,9 @@ class AppContainer(private val app: Application) {
             scheduleUploadJob = {
                 if (!DemoMode.isActive && auth.currentToken() != null) BackfillJob.schedule(app)
             },
+            // The user's Resume beats a pause the voice keyboard made, and stops
+            // a dictation still recording over the meeting's microphone.
+            onResumedByUser = meetingHandoff::onMeetingResumedByUser,
         )
 
     /**

@@ -112,7 +112,12 @@ class DictationService : Service() {
         val owner = intent?.getLongExtra(EXTRA_OWNER, DictationFieldGate.NO_OWNER)
             ?: DictationFieldGate.NO_OWNER
         val existing = _activeSession.value
-        when (DictationAdoption.decide(existing?.state?.value, existing?.ownerToken ?: DictationFieldGate.NO_OWNER, owner)) {
+        // A session nobody will ever commit (its keyboard died with it, so it
+        // sat finished in activeSession), or a live one from another field.
+        // Handing either to this caller would type its words into a field they
+        // were never meant for, so it is replaced — and disposed only once the
+        // new one has started (below).
+        val replaced = when (DictationAdoption.decide(existing?.state?.value, existing?.ownerToken ?: DictationFieldGate.NO_OWNER, owner)) {
             DictationAdoption.Action.ADOPT -> {
                 // The same field asked twice, faster than the first session got
                 // anywhere. Watch it rather than open a second microphone.
@@ -121,15 +126,8 @@ class DictationService : Service() {
                 return START_NOT_STICKY
             }
 
-            // A session nobody will ever commit (its keyboard died with it, so it
-            // sat finished in activeSession), or a live one from another field.
-            // Handing either to this caller would type its words into a field
-            // they were never meant for.
-            DictationAdoption.Action.REPLACE -> {
-                if (_activeSession.compareAndSet(existing, null)) existing?.dispose()
-            }
-
-            DictationAdoption.Action.START -> Unit
+            DictationAdoption.Action.REPLACE -> existing
+            DictationAdoption.Action.START -> null
         }
 
         // Order is load-bearing: foreground first, microphone second. See the
@@ -142,6 +140,7 @@ class DictationService : Service() {
             settings = VoiceTypingSettings(applicationContext),
             ownerToken = owner,
             hintTerms = container.lexicon::recognitionTerms,
+            meetingHandoff = container.meetingHandoff,
         )
         val foreground = ensureForeground()
         _activeSession.value = session
@@ -153,6 +152,13 @@ class DictationService : Service() {
             // only hand back silence. Fail visibly instead of transcribing nothing.
             session.refuse(DictationFailure.MIC_UNAVAILABLE)
         }
+        // After the new session has begun its meeting handoff, not before: a
+        // meeting paused for the old one stays paused across the swap instead
+        // of resuming for a moment and pausing again. The new capture waits for
+        // the old session's record to be released before opening its own
+        // (MeetingDictationHandoff.awaitMicFree), and dispose is idempotent, so
+        // a clear() that got there first is harmless.
+        replaced?.dispose()
         return START_NOT_STICKY
     }
 

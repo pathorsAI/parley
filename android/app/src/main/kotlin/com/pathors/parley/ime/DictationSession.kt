@@ -17,13 +17,16 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where one dictation is in its life. The keyboard renders straight off this. */
@@ -139,10 +142,41 @@ class DictationSession(
      * — what iOS `DictationCoordinator` sends as its vocabulary.
      */
     private val hintTerms: () -> List<String> = { emptyList() },
-) {
+    /**
+     * Pauses a meeting that is recording for as long as this dictation lasts,
+     * transcript included — see [MeetingDictationHandoff]. Null: no meeting to
+     * coordinate with.
+     */
+    private val meetingHandoff: MeetingDictationHandoff? = null,
+) : MicBorrower {
+
+    /**
+     * Serializes [start], [refuse] and [dispose], so two starts cannot begin two
+     * handoff generations and a dispose racing a start cannot orphan one.
+     */
+    private val lifecycleLock = Any()
+
+    /** Set once by [dispose], under [lifecycleLock]. */
+    private var disposed = false
+
+    /** This dictation's [MeetingDictationHandoff] generation, once [start]ed. */
+    @Volatile private var handoffGeneration = MeetingDictationHandoff.NO_GENERATION
 
     private val _state = MutableStateFlow<DictationState>(DictationState.Idle)
-    val state: StateFlow<DictationState> = _state.asStateFlow()
+    override val state: StateFlow<DictationState> = _state.asStateFlow()
+
+    /** Every write to [_state] goes through [advance] or [settle], under this. */
+    private val stateLock = Any()
+
+    private val _micFree = MutableStateFlow(true)
+
+    /**
+     * True while this dictation holds no `AudioRecord`: before the capture
+     * reaches the microphone (so a dictation that fails early costs a paused
+     * meeting no wait at all), and again once the record it opened has been
+     * released. A meeting paused for this dictation is resumed only after it.
+     */
+    override val micFree: StateFlow<Boolean> = _micFree.asStateFlow()
 
     /**
      * What the input connection should be showing as composing text. Empty until
@@ -181,8 +215,8 @@ class DictationSession(
     private val transcriptLock = Any()
 
     @Volatile private var relay: SttRelayClient? = null
-    private var captureJob: Job? = null
-    private var eventsJob: Job? = null
+    @Volatile private var captureJob: Job? = null
+    @Volatile private var eventsJob: Job? = null
     private var tickerJob: Job? = null
     private var capJob: Job? = null
 
@@ -206,15 +240,48 @@ class DictationSession(
      * gets here first owns the outcome — the same discipline
      * `MeetingSession.saveMutex` enforces, and for the same reason: a relay error
      * and the user's own stop routinely arrive in the same millisecond, and the
-     * loser must not overwrite the winner's state.
+     * loser must not overwrite the winner's state. Written under [stateLock],
+     * together with the state itself, so no Connecting, Listening or Finishing
+     * can land after it either.
      */
-    private val terminal = AtomicBoolean(false)
+    @Volatile private var terminal = false
 
-    /** Begin. Safe to call twice; the second call is a no-op. */
+    /** Begin. Safe to call twice — and after [dispose] — as a no-op. */
     fun start() {
-        if (_state.value !is DictationState.Idle) return
-        _state.value = DictationState.Connecting
-        captureJob = scope.launch { runCapture() }
+        synchronized(lifecycleLock) {
+            val startable = !disposed && _state.value is DictationState.Idle &&
+                advance(DictationState.Connecting)
+            if (startable) {
+                // Before the capture is even launched, so a recording meeting is
+                // already letting go of its microphone by the time ours opens.
+                // The handoff watches [state] and [micFree] and gives the
+                // meeting back once both say this dictation is done with it;
+                // [dispose] asks it to as well, whichever comes first.
+                handoffGeneration = meetingHandoff?.begin(this) ?: MeetingDictationHandoff.NO_GENERATION
+                captureJob = scope.launch { runCapture() }
+            }
+        }
+    }
+
+    /**
+     * The handoff's watchdog gave up on this dictation (it never reached a
+     * terminal state). End it as a failure that keeps the words heard so far,
+     * and cancel whatever it was suspended in — a token refresh, the drain,
+     * the polish — so the microphone and the socket are let go of for real.
+     */
+    override fun expire() {
+        stopCapture()
+        fail(DictationFailure.UNKNOWN, "dictation did not finish in time")
+    }
+
+    /**
+     * The user resumed the meeting this dictation paused. Still capturing:
+     * stop, as the key would, and keep the words. Already transcribing: the
+     * microphone is free, so the transcription is left alone.
+     */
+    override fun yieldMic() {
+        val now = _state.value
+        if (now == DictationState.Connecting || now == DictationState.Listening) requestStop()
     }
 
     /**
@@ -245,11 +312,8 @@ class DictationSession(
     fun cancel() {
         if (cancelled) return
         cancelled = true
-        stopRequested = true
-        mic.stop()
-        if (terminal.compareAndSet(false, true)) {
-            _state.value = DictationState.Cancelled
-        }
+        stopCapture()
+        settle { DictationState.Cancelled }
         teardown()
     }
 
@@ -260,17 +324,64 @@ class DictationSession(
      * silence, so the honest outcome is a failure the keyboard can show.
      */
     fun refuse(reason: DictationFailure) {
-        if (_state.value !is DictationState.Idle) return
-        fail(reason, null)
+        synchronized(lifecycleLock) {
+            if (!disposed && _state.value is DictationState.Idle) fail(reason, null)
+        }
     }
 
-    /** Release everything. Called by [DictationService] once the state is read. */
+    /**
+     * Release everything. Called by [DictationService] once the state is read,
+     * or when the session is replaced.
+     *
+     * Does **not** end the meeting handoff on the spot: the reader thread may
+     * still hold this dictation's `AudioRecord` for a moment after
+     * `mic.stop()`. [MeetingDictationHandoff.requestEnd] wakes the handoff's
+     * watcher, which waits for [micFree] before giving the meeting back.
+     */
     fun dispose() {
+        val generation = synchronized(lifecycleLock) {
+            if (disposed) return
+            disposed = true
+            handoffGeneration
+        }
         cancelled = true
-        stopRequested = true
-        mic.stop()
+        stopCapture()
         teardown()
         scope.cancel()
+        // A session disposed while still live (another field took over, the
+        // keyboard was destroyed) never publishes a terminal state, so the
+        // handoff's watcher would wait for its watchdog without this.
+        meetingHandoff?.requestEnd(generation)
+    }
+
+    /** Stop for good: no more audio, and nothing the capture is suspended in carries on. */
+    private fun stopCapture() {
+        stopRequested = true
+        mic.stop()
+        captureJob?.cancel()
+    }
+
+    // ── state ────────────────────────────────────────────────────────────────
+
+    /** Publish a non-terminal [next] — never over a terminal state. */
+    private fun advance(next: DictationState): Boolean = synchronized(stateLock) {
+        if (!terminal) _state.value = next
+        !terminal
+    }
+
+    /**
+     * Publish the terminal state [make] builds, unless one is already out.
+     * [make] runs only for the winner, under the lock.
+     *
+     * @return whether this call published.
+     */
+    private fun settle(make: () -> DictationState): Boolean = synchronized(stateLock) {
+        val first = !terminal
+        if (first) {
+            terminal = true
+            _state.value = make()
+        }
+        first
     }
 
     // ── the capture ──────────────────────────────────────────────────────────
@@ -279,6 +390,11 @@ class DictationSession(
      * The capture with a floor under it: [capture] maps the failures it knows
      * about, and this turns anything else into a [DictationState.Failed] that
      * keeps the words already heard.
+     *
+     * However the capture ends — settled, failed, cancelled, expired — the
+     * relay is closed on the way out. An ending that tore down before the
+     * capture had even opened its socket (a watchdog firing during the token
+     * fetch) is covered too.
      */
     private suspend fun runCapture() {
         try {
@@ -288,7 +404,22 @@ class DictationSession(
         } catch (t: Throwable) {
             Log.e(TAG, "dictation failed", t)
             fail(DictationFailure.UNKNOWN, t.message)
+        } finally {
+            teardown()
         }
+    }
+
+    /**
+     * After a suspension point: whether to carry on. False when the dictation
+     * ended meanwhile; a stop requested meanwhile is settled here as an
+     * ordinary (possibly empty) dictation.
+     */
+    private suspend fun proceedAfterSuspension(): Boolean {
+        if (terminal || cancelled) return false
+        if (!stopRequested) return true
+        // The key was tapped twice faster than the capture got going.
+        finishUp()
+        return false
     }
 
     private suspend fun capture() {
@@ -297,6 +428,7 @@ class DictationSession(
             fail(DictationFailure.NOT_SIGNED_IN, null)
             return
         }
+        if (!proceedAfterSuspension()) return
 
         val client = SttRelayClient(
             SttRelayClient.Options(
@@ -323,26 +455,70 @@ class DictationSession(
         // seconds that round trip is most of the interaction.
         client.open()
 
-        if (stopRequested) {
-            // The key was tapped twice faster than the socket opened.
-            finishUp()
-            return
+        // A meeting paused for this dictation releases its AudioRecord on its
+        // reader thread, not in the pause call: two records open at once is
+        // the collision the pause exists to avoid. Waited for after the socket
+        // is opening, so the handshake overlaps it.
+        val micFree = meetingHandoff?.awaitMicFree(handoffGeneration) ?: true
+        // A yes from awaitMicFree reserves the microphone for this generation,
+        // so no other dictation is told yes until we give it back. Given back
+        // the moment the capture is over — or never started — and before the
+        // drain and the polish, which do not need it.
+        val settle = try {
+            listen(micFree)
+        } finally {
+            meetingHandoff?.releaseMicReservation(handoffGeneration)
+        }
+        if (settle && !cancelled) finishUp()
+    }
+
+    /**
+     * From the handoff's answer to the microphone closing again.
+     *
+     * @return whether to settle the words with [finishUp]: the capture ended
+     *   normally (`mic.stop()` was called — by the user, by the cap, or by the
+     *   service being taken down), or a stop arrived before it began.
+     */
+    private suspend fun listen(micFree: Boolean): Boolean {
+        if (terminal || cancelled) return false
+        // The key was tapped twice faster than the capture got going.
+        if (stopRequested) return true
+        if (!micFree) {
+            // Opening ours anyway is exactly the collision: fail instead.
+            fail(DictationFailure.MIC_UNAVAILABLE, "the meeting did not release the microphone")
+            return false
         }
 
-        _state.value = DictationState.Listening
+        if (!advance(DictationState.Listening)) return false
         startTicker()
         startCap()
 
         try {
-            mic.start().collect { chunk -> relay?.enqueuePcm(chunk) }
+            captureAudio()
         } catch (e: MicCaptureException) {
             fail(micFailure(e), e.message)
-            return
+            return false
         }
+        return true
+    }
 
-        // The flow completed normally, which means `mic.stop()` was called — by
-        // the user, by the cap, or by the service being taken down.
-        if (!cancelled) finishUp()
+    /**
+     * The microphone, with [micFree] around it: false from just before the
+     * record can open, true again only once [MicCapture.released] says it was
+     * let go of. The flow completes after its `awaitClose` has released the
+     * record, so the wait is a formality — bounded, and immune to the
+     * cancellation that may have ended the collection.
+     */
+    private suspend fun captureAudio() {
+        _micFree.value = false
+        try {
+            mic.start().collect { chunk -> relay?.enqueuePcm(chunk) }
+        } finally {
+            withContext(NonCancellable) {
+                withTimeoutOrNull(MIC_RELEASE_WAIT_MS) { mic.released.first { it } }
+            }
+            _micFree.value = true
+        }
     }
 
     private fun onRelayEvent(event: SttRelayEvent) {
@@ -386,9 +562,9 @@ class DictationSession(
      * firing can arrive together, and `end` must only be sent once.
      */
     private suspend fun finishUp() {
-        if (terminal.get()) return
+        if (terminal) return
         if (!settling.compareAndSet(false, true)) return
-        _state.value = DictationState.Finishing
+        if (!advance(DictationState.Finishing)) return
         tickerJob?.cancel()
         capJob?.cancel()
 
@@ -403,18 +579,20 @@ class DictationSession(
         // been read out of the channel yet; the collector finishing does.
         val client = relay
         if (client != null) {
-            runCatching { client.finish() }
+            try {
+                client.finish()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "relay finish failed; settling on what arrived", e)
+            }
             withTimeoutOrNull(DRAIN_TIMEOUT_MS) { eventsJob?.join() }
         }
 
         // Fold after the drain, not before: the flushed tail is the last thing
         // the relay sends and it is usually the end of the sentence.
-        val raw = synchronized(transcriptLock) {
-            transcript.foldPartial()
-            _text.value = transcript.live
-            transcript.committed
-        }
-        if (cancelled || terminal.get()) return
+        val raw = foldPartial()
+        if (cancelled || terminal) return
         if (raw.isBlank()) {
             // Nothing was heard. Not a failure — a key tapped twice, or a silent
             // room. The input method clears the (empty) composing region.
@@ -435,11 +613,12 @@ class DictationSession(
 
     /** The one place [DictationState.Done] is published, guarded by [terminal]. */
     private fun publishDone(text: String, polished: Boolean, regionBlocked: Boolean = false) {
-        if (!terminal.compareAndSet(false, true)) return
-        _state.value = DictationState.Done(
-            text = text, polished = polished, regionBlocked = regionBlocked, reachedLimit = reachedLimit,
-        )
-        teardown()
+        val published = settle {
+            DictationState.Done(
+                text = text, polished = polished, regionBlocked = regionBlocked, reachedLimit = reachedLimit,
+            )
+        }
+        if (published) teardown()
     }
 
     /**
@@ -449,27 +628,40 @@ class DictationSession(
      * errors reach the caller so it can show a notice for a region block.
      */
     private suspend fun polishedOrNull(raw: String): String? {
-        if (!runCatching { settings.polishEnabledNow() }.getOrDefault(true)) return null
+        val enabled = try {
+            settings.polishEnabledNow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            true // An unreadable setting falls back to the default: on.
+        }
+        if (!enabled) return null
         if (!TranscriptPolisher.shouldPolish(raw)) return null
         return withTimeoutOrNull(TranscriptPolisher.POLISH_BUDGET_MS) {
             TranscriptPolisher.polish(raw = raw, chat = cloud)
         }
     }
 
+    /**
+     * End badly, keeping the words heard so far. The winner also stops the
+     * microphone and cancels the capture, so nothing it was suspended in — a
+     * token fetch, the drain, the polish — carries on behind a terminal state.
+     */
     private fun fail(reason: DictationFailure, detail: String?) {
         if (cancelled) return
-        if (!terminal.compareAndSet(false, true)) return
-        val partial = synchronized(transcriptLock) {
-            transcript.foldPartial()
-            _text.value = transcript.live
-            transcript.committed
+        val published = settle {
+            DictationState.Failed(reason = reason, partialText = foldPartial(), detail = detail)
         }
-        _state.value = DictationState.Failed(
-            reason = reason,
-            partialText = partial,
-            detail = detail,
-        )
+        if (!published) return
+        stopCapture()
         teardown()
+    }
+
+    /** Fold the tentative tail into the committed text and show it; the committed text. */
+    private fun foldPartial(): String = synchronized(transcriptLock) {
+        transcript.foldPartial()
+        _text.value = transcript.live
+        transcript.committed
     }
 
     /**
@@ -530,6 +722,9 @@ class DictationSession(
 
         /** How long to wait for the relay's flushed tail before giving up on it. */
         private const val DRAIN_TIMEOUT_MS = 3_000L
+
+        /** Bound on waiting for the record to be released after the flow ended. */
+        private const val MIC_RELEASE_WAIT_MS = 2_000L
 
         private const val TICK_MS = 200L
     }
