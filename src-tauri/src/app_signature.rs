@@ -497,7 +497,7 @@ mod tests {
         for key in [
             None,
             Some((Vec::new(), "desktop-1".to_string())),
-            Some((test_key().as_slice().to_vec(), String::new())),
+            Some((test_key(), String::new())),
         ] {
             let s = Signer::new(key, "https://api.parley.tw");
             assert_eq!(s.sign("GET", "https://api.parley.tw/me", "t"), None);
