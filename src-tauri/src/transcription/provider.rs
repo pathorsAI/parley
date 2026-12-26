@@ -152,7 +152,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
     },
     ProviderSpec {
         id: "gemini",
-        default_model: "gemini-2.0-flash-live-001",
+        default_model: "gemini-transcribe-live-1",
         credential: Credential::ApiKey,
         diarization: false,
         live: |app, config, source, pcm| Box::pin(gemini::run_session(app, config, source, pcm)),
