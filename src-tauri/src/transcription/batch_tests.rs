@@ -646,7 +646,7 @@ async fn run_gemini(
 async fn gemini_inlines_the_audio_and_returns_one_segment() {
     use base64::Engine as _;
     let server = serve(vec![(
-        "POST /v1beta/models/gemini-2.5-flash:generateContent",
+        "POST /v1beta/models/gemini-3.5-flash-lite:generateContent",
         vec![(
             200,
             r#"{"candidates":[{"content":{"parts":[{"text":"  Hello world  "}]}}]}"#,

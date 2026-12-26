@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Check, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { log } from "../../lib/log";
 import { isTauri } from "../../lib/tauriEvents";
@@ -93,6 +94,22 @@ export function TranscriptionCategory({
         KeyInputWrapper={SttKeyInputField}
         keyInputClassName="max-w-sm"
       />
+      {settings.transcriptionProvider === "gemini" && (
+        <Field label={t("settings.transcription.geminiModel")} htmlFor={`${fieldId}-gemini-model`}>
+          <div className="flex max-w-sm flex-col gap-1">
+            <Input
+              id={`${fieldId}-gemini-model`}
+              value={settings.geminiSttModel ?? ""}
+              placeholder={t("settings.transcription.geminiModelPlaceholder")}
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={(e) => patch({ geminiSttModel: e.target.value })}
+            />
+            <p className="text-[11px] text-muted-foreground">{t("settings.transcription.geminiModelHint")}</p>
+          </div>
+        </Field>
+      )}
       {!sttInfo.diarization && (
         <p className="max-w-md rounded-md border border-warning-border bg-warning px-3 py-2 text-[11px] leading-relaxed text-warning-foreground">
           {t("settings.transcription.noDiarizationWarning")}

@@ -25,7 +25,8 @@ export interface TranscriptionRequest {
   /** The credential as `sttApiKey` resolves it (a vendor key, the cloud
    *  session token, or the on-device sentinel). */
   apiKey: string;
-  /** The on-device model id; null = the provider's own default. */
+  /** The on-device model id, or the Gemini Model ID typed in Settings (uploads
+   *  only); null = the provider's own default. */
   model: string | null;
   diarization: boolean;
   /** Hosted live relay, tagged with this kind's billing feature; live kinds only. */
@@ -110,7 +111,7 @@ function buildRequest(
     provider,
     info,
     apiKey,
-    model: sttModel(settings, provider),
+    model: sttModel(settings, provider, kind === "upload"),
     diarization: info.diarization,
     relayUrl: feature ? sttRelayUrl(provider, feature) : undefined,
     batchUrl: kind === "upload" ? sttBatchUrl(provider) : undefined,

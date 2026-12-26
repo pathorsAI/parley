@@ -54,6 +54,14 @@ describe("local STT provider", () => {
     expect(sttApiKey(s, "soniox")).toBe("k");
   });
 
+  it("sends the typed Gemini Model ID for file transcription only", () => {
+    const s = settingsFor({ transcriptionProvider: "gemini", geminiSttModel: " gemini-x \n" });
+    expect(sttModel(s, "gemini", true)).toBe("gemini-x");
+    // Live sessions use a Live API model, which this id is not.
+    expect(sttModel(s, "gemini")).toBeNull();
+    expect(sttModel(settingsFor({ transcriptionProvider: "gemini" }), "gemini", true)).toBeNull();
+  });
+
   it("defaults the setting to the recommended model", () => {
     expect(base.localSttModel).toBe(DEFAULT_LOCAL_STT_MODEL);
   });
