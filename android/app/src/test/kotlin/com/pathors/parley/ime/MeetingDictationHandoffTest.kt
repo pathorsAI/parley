@@ -76,11 +76,11 @@ class MeetingDictationHandoffTest {
         // The real pause only asks the reader thread; the record is let go of
         // later — tests release it explicitly.
         override fun pauseForHandoff(): Long? =
-            latch.toggle(PauseToggle.PAUSE) { events += "handoff-pause" }
+            latch.toggle(PauseToggle.PAUSE) { events += HANDOFF_PAUSE }
 
         override fun resumeIfStill(epoch: Long): Boolean =
             latch.toggle(PauseToggle.RESUME, expectedEpoch = epoch) {
-                events += "handoff-resume"
+                events += HANDOFF_RESUME
                 micReleased.value = false
             } != null
 
@@ -89,7 +89,7 @@ class MeetingDictationHandoffTest {
 
         // The user's buttons.
         fun userPause() {
-            latch.toggle(PauseToggle.PAUSE) { events += "user-pause" }
+            latch.toggle(PauseToggle.PAUSE) { events += USER_PAUSE }
         }
 
         /** How many times the user's resume actually reopened the record. */
@@ -103,7 +103,7 @@ class MeetingDictationHandoffTest {
          */
         fun userResume() {
             latch.toggle(PauseToggle.RESUME) { epoch ->
-                events += "user-resume"
+                events += USER_RESUME
                 val gate = onResumedByUser(this)
                 if (gate == null) {
                     reopenMic()
@@ -139,8 +139,8 @@ class MeetingDictationHandoffTest {
             events += "discarded"
         }
 
-        val handoffResumes: Int get() = events.count { it == "handoff-resume" }
-        val handoffPauses: Int get() = events.count { it == "handoff-pause" }
+        val handoffResumes: Int get() = events.count { it == HANDOFF_RESUME }
+        val handoffPauses: Int get() = events.count { it == HANDOFF_PAUSE }
     }
 
     /** A dictation as the handoff sees it — what [DictationSession] publishes. */
@@ -259,7 +259,7 @@ class MeetingDictationHandoffTest {
         dictation.done()
         runCurrent()
         assertEquals(MeetingState.Recording, meeting.state.value)
-        assertEquals(listOf("handoff-pause", "handoff-resume"), meeting.events)
+        assertEquals(listOf(HANDOFF_PAUSE, HANDOFF_RESUME), meeting.events)
         assertFalse(handoff.holdsMeeting)
         assertEquals(0, handoff.activeCount)
     }
@@ -439,7 +439,7 @@ class MeetingDictationHandoffTest {
         runCurrent()
 
         assertEquals(MeetingState.Paused, meeting.state.value)
-        assertEquals(listOf("user-pause"), meeting.events)
+        assertEquals(listOf(USER_PAUSE), meeting.events)
     }
 
     @Test
@@ -454,7 +454,7 @@ class MeetingDictationHandoffTest {
         runCurrent()
 
         assertEquals(MeetingState.Recording, meeting.state.value)
-        assertEquals(listOf("handoff-pause", "user-resume"), meeting.events)
+        assertEquals(listOf(HANDOFF_PAUSE, USER_RESUME), meeting.events)
         assertFalse(handoff.holdsMeeting)
     }
 
@@ -525,7 +525,7 @@ class MeetingDictationHandoffTest {
         dictation.done()
         runCurrent()
         assertEquals(MeetingState.Recording, meeting.state.value)
-        assertEquals(listOf("handoff-pause", "user-resume"), meeting.events)
+        assertEquals(listOf(HANDOFF_PAUSE, USER_RESUME), meeting.events)
         assertEquals(0, handoff.activeCount)
     }
 
@@ -1288,7 +1288,7 @@ class MeetingDictationHandoffTest {
         // Paused by awaitMicFree itself, and not yet answered: the meeting's
         // reader still holds its record.
         assertEquals(MeetingState.Paused, meeting.state.value)
-        assertEquals(listOf("handoff-pause"), meeting.events)
+        assertEquals(listOf(HANDOFF_PAUSE), meeting.events)
         assertTrue(handoff.holdsMeeting)
         assertFalse(micFree.isCompleted)
 
@@ -1326,5 +1326,11 @@ class MeetingDictationHandoffTest {
         const val CONNECTING_MS = 3_000L
         const val DICTATIONS = 64
         const val WORKERS = 8
+
+        // Entries in FakeMeeting.events.
+        const val HANDOFF_PAUSE = "handoff-pause"
+        const val HANDOFF_RESUME = "handoff-resume"
+        const val USER_PAUSE = "user-pause"
+        const val USER_RESUME = "user-resume"
     }
 }

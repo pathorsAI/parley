@@ -107,10 +107,10 @@ class PauseLatchTest {
         val insidePause = CountDownLatch(1)
         val releasePause = CountDownLatch(1)
         val pauseDone = AtomicBoolean(false)
-        val pauser = failures.thread("pauser") {
+        val pauser = failures.thread(PAUSER) {
             latch.toggle(PauseToggle.PAUSE) {
                 insidePause.countDown()
-                check(releasePause.await(5, TimeUnit.SECONDS)) { "pause never released" }
+                check(releasePause.await(5, TimeUnit.SECONDS)) { PAUSE_NEVER_RELEASED }
                 pauseDone.set(true)
             }
         }
@@ -150,10 +150,10 @@ class PauseLatchTest {
         val failures = Failures()
         val insidePause = CountDownLatch(1)
         val releasePause = CountDownLatch(1)
-        val pauser = failures.thread("pauser") {
+        val pauser = failures.thread(PAUSER) {
             latch.toggle(PauseToggle.PAUSE) {
                 insidePause.countDown()
-                check(releasePause.await(5, TimeUnit.SECONDS)) { "pause never released" }
+                check(releasePause.await(5, TimeUnit.SECONDS)) { PAUSE_NEVER_RELEASED }
             }
         }
         pauser.start()
@@ -180,11 +180,11 @@ class PauseLatchTest {
         val insidePause = CountDownLatch(1)
         val releasePause = CountDownLatch(1)
         val pauseResult = AtomicReference<Long?>()
-        val pauser = failures.thread("pauser") {
+        val pauser = failures.thread(PAUSER) {
             pauseResult.set(
                 latch.toggle(PauseToggle.PAUSE) {
                     insidePause.countDown()
-                    check(releasePause.await(5, TimeUnit.SECONDS)) { "pause never released" }
+                    check(releasePause.await(5, TimeUnit.SECONDS)) { PAUSE_NEVER_RELEASED }
                 },
             )
         }
@@ -292,5 +292,10 @@ class PauseLatchTest {
         fun rethrow() {
             first.get()?.let { throw AssertionError("worker thread failed", it) }
         }
+    }
+
+    private companion object {
+        const val PAUSER = "pauser"
+        const val PAUSE_NEVER_RELEASED = "pause never released"
     }
 }
