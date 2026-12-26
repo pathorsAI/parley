@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.pathors.parley.BuildConfig
 import com.pathors.parley.MainActivity
 import com.pathors.parley.R
+import com.pathors.parley.feedback.Log
 import com.pathors.parley.parleyContainer
 import com.pathors.parley.screenshot.DemoMode
 import java.text.DateFormat
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+private const val TAG = "MeetingService"
 
 /**
  * Keeps a [MeetingSession] recording while the app is in the background.
@@ -56,6 +59,11 @@ import kotlinx.coroutines.launch
  * release build) therefore go through [ensureForeground] first: the
  * notification flashes up for an instant, which is cheap, and the process
  * survives, which is not.
+ *
+ * `startForeground` itself can be refused — from the background on Android 12+
+ * (`ForegroundServiceStartNotAllowedException`), or without the microphone on
+ * Android 14+ (`SecurityException`). A refusal is not allowed to crash the
+ * app: see [foregroundRefused] for what happens to a recording caught by one.
  */
 class MeetingService : Service() {
 
@@ -99,35 +107,53 @@ class MeetingService : Service() {
             }
 
             ACTION_PAUSE, ACTION_RESUME -> {
-                ensureForeground()
-                val session = _activeSession.value
-                if (session == null) {
-                    stopSelfAndForeground()
-                    return START_NOT_STICKY
-                }
-                // A fresh instance (the action outlived the old one) has to
-                // watch the session too, or the notification never flips.
-                if (observerJob == null) observe(session)
-                if (intent.action == ACTION_PAUSE) session.pause() else session.resume()
+                handlePauseOrResume(pause = intent.action == ACTION_PAUSE)
                 return START_NOT_STICKY
             }
 
             ACTION_DEMO_NOTIFICATION -> {
-                // The notification and nothing else — see [startDemoNotification].
-                if (!BuildConfig.DEBUG || !DemoMode.isActive) {
-                    ensureForeground()
-                    stopSelfAndForeground()
-                    return START_NOT_STICKY
-                }
-                createChannel()
-                // Back-date the chronometer so it agrees with the elapsed time the
-                // demo session is already showing on screen. A video in which the
-                // notification says 00:28 while the app says 2:02 reads as a bug.
-                val elapsed = intent.getLongExtra(EXTRA_DEMO_ELAPSED_MS, 0L)
-                startForegroundNotification(System.currentTimeMillis() - elapsed)
+                handleDemoNotification(intent)
                 return START_NOT_STICKY
             }
         }
+        startOrAdoptSession()
+        return START_NOT_STICKY
+    }
+
+    /** Pause or resume the active session from a notification action. */
+    private fun handlePauseOrResume(pause: Boolean) {
+        if (!ensureForeground()) {
+            foregroundRefused()
+            return
+        }
+        val session = _activeSession.value
+        if (session == null) {
+            stopSelfAndForeground()
+            return
+        }
+        // A fresh instance (the action outlived the old one) has to
+        // watch the session too, or the notification never flips.
+        if (observerJob == null) observe(session)
+        if (pause) session.pause() else session.resume()
+    }
+
+    /** The notification and nothing else — see [startDemoNotification]. */
+    private fun handleDemoNotification(intent: Intent) {
+        if (!BuildConfig.DEBUG || !DemoMode.isActive) {
+            ensureForeground()
+            stopSelfAndForeground()
+            return
+        }
+        createChannel()
+        // Back-date the chronometer so it agrees with the elapsed time the
+        // demo session is already showing on screen. A video in which the
+        // notification says 00:28 while the app says 2:02 reads as a bug.
+        val elapsed = intent.getLongExtra(EXTRA_DEMO_ELAPSED_MS, 0L)
+        if (!startForegroundNotification(System.currentTimeMillis() - elapsed)) stopSelfAndForeground()
+    }
+
+    /** No action: start a new recording, adopt one in progress, or leave. */
+    private fun startOrAdoptSession() {
         val session = _activeSession.value
         when {
             // beginRecording() posts the notification itself, with the
@@ -136,8 +162,7 @@ class MeetingService : Service() {
             session == null -> beginRecording()
 
             session.state.value.isInProgress -> {
-                ensureForeground()
-                observe(session)
+                if (ensureForeground()) observe(session) else foregroundRefused()
             }
 
             // A session that has finished but has not been cleared yet (the
@@ -148,18 +173,46 @@ class MeetingService : Service() {
                 stopSelfAndForeground()
             }
         }
-        return START_NOT_STICKY
     }
 
     /**
      * Post the ongoing notification if this instance has not already. The
      * guard against stopping without ever having started foreground — see the
-     * class docs.
+     * class docs. False when the platform refused; the paths that were only
+     * going to stop anyway carry on regardless.
      */
-    private fun ensureForeground() {
-        if (inForeground) return
+    private fun ensureForeground(): Boolean {
+        if (inForeground) return true
         createChannel()
-        startForegroundNotification(System.currentTimeMillis())
+        return startForegroundNotification(System.currentTimeMillis())
+    }
+
+    /**
+     * The platform would not let this instance into the foreground, so the
+     * microphone is no longer ours. A recording under way is saved through the
+     * interrupted path — the same one [onDestroy] takes — rather than left
+     * capturing silence; with nothing recording, the service just stops. See
+     * [ForegroundRefusal].
+     */
+    private fun foregroundRefused() {
+        val session = _activeSession.value
+        if (session == null || ForegroundRefusal.plan(session.state.value) == ForegroundRefusal.Plan.STOP) {
+            stopSelfAndForeground()
+            return
+        }
+        val container = applicationContext.parleyContainer
+        // The application scope, as in [stopRecording]: the save must outlive
+        // this instance.
+        container.appScope.launch {
+            runCatching {
+                session.stopInterrupted(
+                    MeetingFailure.MIC_UNAVAILABLE,
+                    "the recording service was refused the foreground",
+                )
+            }
+            container.drainPendingBackfills()
+            stopSelfAndForeground()
+        }
     }
 
     /**
@@ -208,7 +261,12 @@ class MeetingService : Service() {
     private fun beginRecording() {
         createChannel()
         val startedAt = System.currentTimeMillis()
-        startForegroundNotification(startedAt)
+        // Refused before a single sample was captured: there is nothing to
+        // save, and starting a session now would only record silence.
+        if (!startForegroundNotification(startedAt)) {
+            stopSelfAndForeground()
+            return
+        }
         val session = applicationContext.parleyContainer.newMeetingSession(
             context = applicationContext,
             title = defaultTitle(this, startedAt),
@@ -346,15 +404,31 @@ class MeetingService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-    private fun startForegroundNotification(startedAt: Long) {
+    /**
+     * Post the notification and enter the foreground. False, and logged, when
+     * the platform refuses — never a crash; the pattern `ime/DictationService`
+     * uses.
+     */
+    private fun startForegroundNotification(startedAt: Long): Boolean {
         val notification = buildNotification(paused = false, whenMs = startedAt)
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            notification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-        )
-        inForeground = true
+        return try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            )
+            inForeground = true
+            true
+        } catch (e: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException (API 31+) is one of these.
+            Log.w(TAG, "foreground start refused", e)
+            false
+        } catch (e: SecurityException) {
+            // A microphone-typed foreground service without RECORD_AUDIO (API 34+).
+            Log.w(TAG, "foreground start refused", e)
+            false
+        }
     }
 
     private fun createChannel() {
@@ -397,13 +471,12 @@ class MeetingService : Service() {
          */
         val activeSession: StateFlow<MeetingSession?> = _activeSession.asStateFlow()
 
-        /** Start recording. RECORD_AUDIO must already be granted. */
-        fun start(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, MeetingService::class.java),
-            )
-        }
+        /**
+         * Start recording. RECORD_AUDIO must already be granted. False when the
+         * platform refused to start the service (logged): nothing is recording.
+         */
+        fun start(context: Context): Boolean =
+            startService(context, Intent(context, MeetingService::class.java))
 
         /**
          * Show the real ongoing notification without recording anything — debug
@@ -428,7 +501,7 @@ class MeetingService : Service() {
          */
         fun startDemoNotification(context: Context, elapsedMs: Long = 0L) {
             if (!BuildConfig.DEBUG || !DemoMode.isActive) return
-            ContextCompat.startForegroundService(
+            startService(
                 context,
                 Intent(context, MeetingService::class.java)
                     .setAction(ACTION_DEMO_NOTIFICATION)
@@ -437,28 +510,16 @@ class MeetingService : Service() {
         }
 
         /** Stop, save and upload. The session stays in [activeSession] until [clear]. */
-        fun requestStop(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, MeetingService::class.java).setAction(ACTION_STOP),
-            )
-        }
+        fun requestStop(context: Context): Boolean =
+            startService(context, Intent(context, MeetingService::class.java).setAction(ACTION_STOP))
 
         /** Pause the recording; the microphone is released until [requestResume]. */
-        fun requestPause(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, MeetingService::class.java).setAction(ACTION_PAUSE),
-            )
-        }
+        fun requestPause(context: Context): Boolean =
+            startService(context, Intent(context, MeetingService::class.java).setAction(ACTION_PAUSE))
 
         /** Resume a paused recording on the same file. */
-        fun requestResume(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, MeetingService::class.java).setAction(ACTION_RESUME),
-            )
-        }
+        fun requestResume(context: Context): Boolean =
+            startService(context, Intent(context, MeetingService::class.java).setAction(ACTION_RESUME))
 
         /**
          * Throw the recording away: no file, no upload, no library entry.
@@ -467,11 +528,25 @@ class MeetingService : Service() {
          * already settled. Discarding is a decision, and after the failure paths
          * learned to preserve audio it is the one decision that deletes.
          */
-        fun requestDiscard(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, MeetingService::class.java).setAction(ACTION_DISCARD),
-            )
+        fun requestDiscard(context: Context): Boolean =
+            startService(context, Intent(context, MeetingService::class.java).setAction(ACTION_DISCARD))
+
+        /**
+         * `startForegroundService`, refused without a crash. Android 12+ throws
+         * `ForegroundServiceStartNotAllowedException` (an [IllegalStateException])
+         * when the app may not start one from where it is, and 14+ a
+         * [SecurityException] for a microphone-typed service it may not run.
+         * Either is logged and reported as false.
+         */
+        private fun startService(context: Context, intent: Intent): Boolean = try {
+            ContextCompat.startForegroundService(context, intent)
+            true
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "could not start the meeting service: ${intent.action ?: "start"}", e)
+            false
+        } catch (e: SecurityException) {
+            Log.w(TAG, "could not start the meeting service: ${intent.action ?: "start"}", e)
+            false
         }
 
         /**

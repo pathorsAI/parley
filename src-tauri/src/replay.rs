@@ -737,12 +737,18 @@ mod tests {
             cache_file_name(hash, cache_suffix(provider, model).as_deref())
         };
         assert_eq!(name("ab12", "soniox", Some("stt-async-v5")), "v2-ab12.json");
-        for provider in ["deepgram", "assemblyai", "openai", "gemini", "parley"] {
+        for provider in ["deepgram", "assemblyai", "openai", "parley"] {
             assert_eq!(
                 name("ab12", provider, Some("m")),
                 format!("v2-ab12-{provider}.json")
             );
         }
+        // Gemini keys by its file-transcription model: switching models must
+        // not hand back the previous model's transcript.
+        assert_eq!(
+            name("ab12", "gemini", Some("models/gemini-x")),
+            "v2-ab12-gemini-gemini-x.json"
+        );
         assert_eq!(
             name("ab12", "local", Some("whisper-small-q5_1")),
             "v2-ab12-local-whisper-small-q5_1.json"

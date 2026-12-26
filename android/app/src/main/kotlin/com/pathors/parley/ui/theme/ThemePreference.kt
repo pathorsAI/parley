@@ -10,7 +10,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.pathors.parley.parleyPreferencesDataStore
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -49,7 +49,7 @@ enum class ThemePreference(val storageValue: String) {
  * `android:allowBackup="false"`.
  */
 private val Context.parleySettingsStore: DataStore<Preferences> by
-    preferencesDataStore(name = "parley_settings")
+    parleyPreferencesDataStore(name = "parley_settings")
 
 /**
  * Reads and writes [ThemePreference].

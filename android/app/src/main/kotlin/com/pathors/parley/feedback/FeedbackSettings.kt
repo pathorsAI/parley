@@ -6,7 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.pathors.parley.parleyPreferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
  * Its own store, like every other device setting: signing out clears the auth
  * store, and must not take this switch with it.
  */
-private val Context.parleyFeedbackStore: DataStore<Preferences> by preferencesDataStore(name = "parley_feedback")
+private val Context.parleyFeedbackStore: DataStore<Preferences> by parleyPreferencesDataStore(name = "parley_feedback")
 
 /**
  * The one feedback setting a person controls — "Send crash reports

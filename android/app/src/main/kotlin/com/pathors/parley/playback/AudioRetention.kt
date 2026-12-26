@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.map
  * with it, and the auth store is the one thing that gets cleared.
  */
 private val Context.parleyPlaybackStore: DataStore<Preferences> by
-    androidx.datastore.preferences.preferencesDataStore(name = "parley_playback")
+    com.pathors.parley.parleyPreferencesDataStore(name = "parley_playback")
 
 /**
  * "Keep the audio of recordings made here on this phone."

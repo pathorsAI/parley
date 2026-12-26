@@ -37,10 +37,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -345,11 +347,29 @@ class MeetingSession(
      * once the foreground service has stopped and no screen is showing.
      */
     private val scheduleUploadJob: suspend () -> Unit = {},
-) : LiveMeeting {
+    /**
+     * The user resumed this meeting with [resume] — the voice keyboard's
+     * handoff (`ime/MeetingDictationHandoff.onMeetingResumedByUser`), so it
+     * lets go of a pause it no longer owns and stops a dictation that would
+     * otherwise record on top of the meeting.
+     *
+     * Runs under the [PauseLatch] lock, atomically with the resume itself, so
+     * no pause can slip in between the two. It must not block and must not
+     * call back into this session.
+     *
+     * Returns null when nothing else holds the microphone, and the record
+     * reopens at once; otherwise a [MicReopenGate] the resume waits on, off
+     * the lock, before reopening it — see [reopenMic].
+     */
+    private val onResumedByUser: (PausableMeeting) -> MicReopenGate? = { null },
+) : LiveMeeting, PausableMeeting {
     private val mic = MicCapture(context)
 
     private val _state = MutableStateFlow<MeetingState>(MeetingState.Idle)
     override val state: StateFlow<MeetingState> = _state.asStateFlow()
+
+    /** Pause and resume, numbered — see [PauseLatch] and [pauseForHandoff]. */
+    private val pauseLatch = PauseLatch(_state)
 
     private val _segments = MutableStateFlow<List<TranscriptSegment>>(emptyList())
     override val segments: StateFlow<List<TranscriptSegment>> = _segments.asStateFlow()
@@ -401,9 +421,25 @@ class MeetingSession(
      */
     @Volatile private var sidecar: SegmentsSidecar? = null
     private var captureJob: Job? = null
-    private var eventsJob: Job? = null
+
+    /*
+     * The relay-leg jobs below are written under the [PauseLatch] lock by
+     * pause, resume and the redial paths, and read from the stop paths and
+     * the relay's own collectors on other threads — hence volatile.
+     */
+    @Volatile private var eventsJob: Job? = null
     private var tickerJob: Job? = null
-    private var reconnectJob: Job? = null
+    @Volatile private var reconnectJob: Job? = null
+
+    /** The leg [resume] is dialling; cancelled by [pause] and every ending. */
+    @Volatile private var resumeDialJob: Job? = null
+
+    /**
+     * A user resume waiting for the voice keyboard to release its record
+     * before reopening ours ([reopenMic]); cancelled by [pause] and every
+     * ending, like [resumeDialJob].
+     */
+    @Volatile private var micReopenJob: Job? = null
     private var storageJob: Job? = null
     private var micMonitor: AudioManager.AudioRecordingCallback? = null
     private var foregroundMonitor: Application.ActivityLifecycleCallbacks? = null
@@ -424,7 +460,7 @@ class MeetingSession(
     @Volatile private var clock: RecordingClock = RecordingClock.Paused(0)
 
     /** A leg ended by [pause], still flushing its last utterance. */
-    private var parkedLeg: Job? = null
+    @Volatile private var parkedLeg: Job? = null
 
     @Volatile private var finishRequested = false
 
@@ -651,8 +687,8 @@ class MeetingSession(
         return true
     }
 
-    private fun newRelay(token: String, leg: Int, timeOffsetMs: Long) =
-        SttRelayClient(meetingRelayOptions(token, leg, timeOffsetMs, hintTerms()))
+    private fun newRelay(token: String, leg: Int, timeOffsetMs: Long, hints: List<String> = hintTerms()) =
+        SttRelayClient(meetingRelayOptions(token, leg, timeOffsetMs, hints))
 
     /**
      * Reopen the relay while the microphone keeps running.
@@ -680,8 +716,16 @@ class MeetingSession(
      * out, and the new leg was offset to "now", so the words spoken during a
      * blip never reached the relay at all (#284). Now the bridge holds them and
      * the next leg starts from the first held chunk.
+     *
+     * Under the [PauseLatch] lock, like pause and resume, so a pause cannot
+     * land between retiring the leg and scheduling its replacement.
      */
     private fun scheduleReconnect() {
+        pauseLatch.atomically(::scheduleReconnectLocked)
+    }
+
+    /** Under the [PauseLatch] lock; [epoch] is the pause epoch the redial belongs to. */
+    private fun scheduleReconnectLocked(epoch: Long) {
         if (finishRequested || reconnectJob != null) return
         // Connecting too: offline at the tap, the first handshake can fail
         // before the session has flipped to Recording, and that must not cost
@@ -700,27 +744,64 @@ class MeetingSession(
         val backoff = reconnect.nextDelayMs()
         Log.i(TAG, "relay dropped; redialling in ${backoff}ms (failure ${reconnect.consecutiveFailures})")
         _issue.value = TranscriptionIssue.RECONNECTING
-        reconnectJob = scope.launch {
-            delay(backoff)
-            reconnectJob = null
-            if (finishRequested || !isCapturing()) return@launch
-            val token = auth.currentToken()
-            if (token == null) {
-                bridge.discard()
-                _issue.value = TranscriptionIssue.SIGNED_OUT
-                return@launch
-            }
+        reconnectJob = scope.launch { redial(backoff, epoch) }
+    }
 
-            val next = dialLeg(token) ?: return@launch
-            if (awaitHandshake(next)) _issue.value = null
+    private suspend fun redial(backoffMs: Long, epoch: Long) {
+        delay(backoffMs)
+        val self = currentCoroutineContext()[Job]
+        // Only our own slot: a pause may have cleared it and a later drop filled it.
+        pauseLatch.atomically<Unit> { if (reconnectJob === self) reconnectJob = null }
+        if (finishRequested || !isCapturing()) return
+        val token = auth.currentToken()
+        if (token == null) {
+            signedOut(epoch)
+            return
+        }
+        val next = dialLeg(token, epoch) ?: return
+        if (awaitHandshake(next)) _issue.value = null
+    }
+
+    /** The redial that [epoch]'s resume launched, after its token fetch. */
+    private suspend fun dialAfterResume(epoch: Long) {
+        if (finishRequested || _state.value != MeetingState.Recording) return
+        val token = auth.currentToken()
+        if (token == null) {
+            signedOut(epoch)
+            return
+        }
+        val next = dialLeg(token, epoch) ?: return
+        awaitHandshake(next)
+    }
+
+    /** No token to dial with — unless a pause or resume since [epoch] made it moot. */
+    private fun signedOut(epoch: Long) {
+        pauseLatch.ifCurrent<Unit>(epoch) {
+            bridge.discard()
+            _issue.value = TranscriptionIssue.SIGNED_OUT
         }
     }
 
-    /** Attach the next leg to [bridge], listen to it and open it. */
-    private fun dialLeg(token: String): SttRelayClient? {
-        // Re-checked here, after the caller's token fetch: a pause or stop that
-        // landed during it must not get a fresh leg.
-        if (finishRequested || !isCapturing()) return null
+    /**
+     * Attach the next leg to [bridge], listen to it and open it — only if no
+     * pause or resume has applied since [epoch], the one the caller started
+     * from before suspending for its token.
+     *
+     * The check and the install are one step under the [PauseLatch] lock: a
+     * pause landing during the token fetch makes this a no-op, and one landing
+     * after it finds the leg installed and parks it like any other. Nothing is
+     * created before the check, so a stale dial has no client to close.
+     */
+    private fun dialLeg(token: String, epoch: Long): SttRelayClient? {
+        // Read outside the lock: it is the dictionary, not the meeting.
+        val hints = hintTerms()
+        return pauseLatch.ifCurrent(epoch) {
+            if (finishRequested || !isCapturing()) null else installLeg(token, hints)
+        }
+    }
+
+    /** Under the [PauseLatch] lock. See [dialLeg]. */
+    private fun installLeg(token: String, hints: List<String>): SttRelayClient? {
         relayLeg += 1
         val leg = relayLeg
         // The bridge decides the offset, because the bridge is what knows
@@ -728,9 +809,10 @@ class MeetingSession(
         // wall clock ("now") would file the gap's speech after the words
         // that followed it — and would drift from the file whenever the
         // microphone itself paused.
-        val next = bridge.attach { offsetMs -> newRelay(token, leg, offsetMs) } ?: return null
+        val next = bridge.attach { offsetMs -> newRelay(token, leg, offsetMs, hints) } ?: return null
         relay = next
         eventsJob = scope.launch { next.events.collect { onRelayEvent(next, leg, it) } }
+        // Never blocks: the socket connects on OkHttp's threads.
         next.open()
         return next
     }
@@ -741,12 +823,14 @@ class MeetingSession(
      * is the last thing it would have delivered anyway.
      */
     private fun retireRelay() {
-        val events = eventsJob
-        eventsJob = null
-        val dying = relay
-        relay = null
-        events?.cancel()
-        runCatching { dying?.cancel() }
+        pauseLatch.atomically<Unit> {
+            val events = eventsJob
+            eventsJob = null
+            val dying = relay
+            relay = null
+            events?.cancel()
+            runCatching { dying?.cancel() }
+        }
     }
 
     private fun isCapturing(): Boolean =
@@ -929,72 +1013,142 @@ class MeetingSession(
      * audio, and [bridge] counts only chunks it was handed, so both skip the
      * pause the same way and playback sync holds. The wall-clock gap is not
      * represented.
+     *
+     * @return whether it paused.
      */
-    fun pause() {
-        if (!transition(PauseToggle.PAUSE)) return
+    fun pause(): Boolean = pauseNumbered() != null
+
+    /**
+     * [pause] on behalf of the voice keyboard, which needs to know *which*
+     * pause it caused so it can later resume only that one. See [PauseLatch].
+     */
+    override fun pauseForHandoff(): Long? = pauseNumbered()
+
+    override fun resumeIfStill(epoch: Long): Boolean =
+        pauseLatch.toggle(PauseToggle.RESUME, expectedEpoch = epoch) { applied -> applyResume(applied) } != null
+
+    override suspend fun awaitMicReleased(timeoutMs: Long): Boolean =
+        withTimeoutOrNull(timeoutMs) { mic.released.first { it } } != null
+
+    private fun pauseNumbered(): Long? {
+        val epoch = pauseLatch.toggle(PauseToggle.PAUSE) { applyPause() } ?: return null
+        // A pause is a natural moment to be current on disk: nothing new
+        // arrives until resume() except the parked leg's tail. Outside the
+        // lock — it schedules a write.
+        sidecar?.flush()
+        return epoch
+    }
+
+    /**
+     * The pause's side effects, under the [PauseLatch] lock together with the
+     * state change, so a resume on another thread can never interleave with
+     * them. Nothing here blocks: the microphone is only *asked* to let go, and
+     * the leg's flush runs on [scope].
+     */
+    private fun applyPause() {
         clock = clock.paused(SystemClock.elapsedRealtime())
         publishElapsed()
         mic.pause()
-        // A pause is a natural moment to be current on disk: nothing new
-        // arrives until resume() except the parked leg's tail.
-        sidecar?.flush()
-        reconnectJob?.cancel()
-        reconnectJob = null
+        cancelRedials()
         _issue.compareAndSet(TranscriptionIssue.RECONNECTING, null)
         // Chunks still in flight are counted by the bridge but reach no leg.
         // They still reach the file, so file and relay clocks stay aligned.
         bridge.discard()
+        parkLeg()
+    }
+
+    /** Under the [PauseLatch] lock: detach the current leg and let it flush its tail. */
+    private fun parkLeg() {
         val client = relay
         val events = eventsJob
         relay = null
         eventsJob = null
-        if (client != null) {
-            parkedLeg = scope.launch {
-                try {
-                    runCatching { client.finish() }
-                    withTimeoutOrNull(TAIL_TIMEOUT_MS) { events?.join() }
-                } finally {
-                    client.cancel()
-                    events?.cancel()
-                }
+        if (client == null) {
+            events?.cancel()
+            return
+        }
+        parkedLeg = scope.launch {
+            try {
+                runCatching { client.finish() }
+                withTimeoutOrNull(TAIL_TIMEOUT_MS) { events?.join() }
+            } finally {
+                client.cancel()
+                events?.cancel()
             }
         }
+    }
+
+    /**
+     * Stop every pending redial — the reconnect ladder's and the one a resume
+     * launched — and a resume's deferred microphone reopen.
+     */
+    private fun cancelRedials() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        resumeDialJob?.cancel()
+        resumeDialJob = null
+        micReopenJob?.cancel()
+        micReopenJob = null
     }
 
     /**
      * Continue a paused recording on the same file. Redials the relay unless the
      * live transcript already ended for good (quota, signed out), in which case
      * the backfill pass repairs it after upload.
+     *
+     * This is the user's resume, so [onResumedByUser] hears about it — in the
+     * same atomic step.
+     *
+     * @return whether it resumed.
      */
-    fun resume() {
-        if (!transition(PauseToggle.RESUME)) return
+    fun resume(): Boolean =
+        pauseLatch.toggle(PauseToggle.RESUME) { epoch ->
+            // First, so a dictation still capturing is already told to stop
+            // and its release can gate our record reopening.
+            val micGate = onResumedByUser(this)
+            applyResume(epoch, micGate)
+        } != null
+
+    /**
+     * The resume's side effects, under the [PauseLatch] lock — see
+     * [applyPause]. The redial is launched, not run: it suspends for a token,
+     * and [dialLeg] re-checks [epoch] before it installs the leg.
+     */
+    private fun applyResume(epoch: Long, micGate: MicReopenGate? = null) {
         clock = clock.resumed(SystemClock.elapsedRealtime())
         if (_issue.value?.isTerminal == true) {
-            mic.resume()
+            reopenMic(epoch, micGate)
             return
         }
         // Hold before the mic reopens, so the words said while the leg dials
         // reach it instead of the bridge dropping them.
         bridge.hold()
-        mic.resume()
-        scope.launch {
-            if (finishRequested || _state.value != MeetingState.Recording) return@launch
-            val token = auth.currentToken()
-            if (token == null) {
-                bridge.discard()
-                _issue.value = TranscriptionIssue.SIGNED_OUT
-                return@launch
-            }
-            val next = dialLeg(token) ?: return@launch
-            awaitHandshake(next)
-        }
+        reopenMic(epoch, micGate)
+        resumeDialJob?.cancel()
+        resumeDialJob = scope.launch { dialAfterResume(epoch) }
     }
 
-    private fun transition(toggle: PauseToggle): Boolean {
-        while (true) {
-            val current = _state.value
-            val next = current.after(toggle) ?: return false
-            if (_state.compareAndSet(current, next)) return true
+    /**
+     * Under the [PauseLatch] lock. Reopen the microphone — at once when there
+     * is no [gate], as always. With one (the user resumed over a dictation
+     * that was still capturing), wait for it on [scope], off every lock, and
+     * reopen only if no pause, resume or ending has happened since [epoch]:
+     * opening our record while the dictation's reader thread still holds its
+     * own is the collision the handoff exists to avoid.
+     */
+    private fun reopenMic(epoch: Long, gate: MicReopenGate?) {
+        micReopenJob?.cancel()
+        micReopenJob = null
+        if (gate == null) {
+            mic.resume()
+            return
+        }
+        micReopenJob = scope.launch {
+            gate()
+            pauseLatch.ifCurrent<Unit>(epoch) {
+                if (finishRequested) return@ifCurrent null
+                mic.resume()
+            }
         }
     }
 
@@ -1088,8 +1242,9 @@ class MeetingSession(
         // explains why the transcript on screen is short.
         _issue.compareAndSet(TranscriptionIssue.RECONNECTING, null)
         tickerJob?.cancel()
-        reconnectJob?.cancel()
-        reconnectJob = null
+        // Under the latch, so a resume racing the stop cannot launch a redial
+        // after this has cancelled the last one.
+        pauseLatch.atomically<Unit> { cancelRedials() }
         storageJob?.cancel()
         storageJob = null
         runCatching { stopMicMonitor() }

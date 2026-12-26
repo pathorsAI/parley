@@ -70,6 +70,11 @@ pub enum UploadCache {
     /// `{file}-{size}-{id}-{model}.json`: results depend on which on-device
     /// model ran (the model as `local_stt::resolve_model_id` resolves it).
     ByLocalModel,
+    /// `{file}-{size}-{id}-{model}.json`: results depend on which Gemini model
+    /// transcribed the file (the model as `gemini::batch_model` resolves it).
+    /// Older `{file}-{size}-gemini.json` entries came from a retired default
+    /// model and are deliberately no longer read.
+    ByGeminiModel,
 }
 
 /// One provider's registry row.
@@ -101,6 +106,12 @@ impl ProviderSpec {
                 self.id,
                 crate::local_stt::resolve_model_id(model.unwrap_or_default())
             )),
+            // An invalid id never transcribes (so is never cached); key it
+            // apart rather than splice unsafe characters into a file name.
+            UploadCache::ByGeminiModel => Some(match gemini::batch_model(model) {
+                Ok(model) => format!("{}-{model}", self.id),
+                Err(_) => format!("{}-invalid-model", self.id),
+            }),
         }
     }
 }
@@ -157,7 +168,7 @@ pub static PROVIDERS: &[ProviderSpec] = &[
         diarization: false,
         live: |app, config, source, pcm| Box::pin(gemini::run_session(app, config, source, pcm)),
         batch: Some(Batch::Upload(|req| Box::pin(gemini::transcribe_file(req)))),
-        upload_cache: UploadCache::ById,
+        upload_cache: UploadCache::ByGeminiModel,
     },
     // Hosted account mode: Parley Cloud's own streaming protocol (cloud WSS
     // URL + Bearer session token, no provider key) — see
@@ -269,5 +280,22 @@ mod tests {
         assert_eq!(by(Credential::LocalModel), vec!["local"]);
         assert!(!Credential::LocalModel.needs_key());
         assert!(Credential::ApiKey.needs_key() && Credential::CloudSession.needs_key());
+    }
+
+    #[test]
+    fn the_gemini_upload_cache_is_keyed_by_the_effective_model() {
+        let gemini = spec("gemini").unwrap();
+        let key = |m: Option<&str>| gemini.upload_cache_suffix(m).unwrap();
+
+        assert_eq!(key(Some("gemini-a")), "gemini-gemini-a");
+        assert_ne!(key(Some("gemini-a")), key(Some("gemini-b")));
+        // Default vs a custom id are distinct; blank and a pasted prefix
+        // resolve to the same effective model.
+        assert_ne!(key(None), key(Some("gemini-a")));
+        assert_eq!(key(None), key(Some("  ")));
+        assert_eq!(key(Some("models/gemini-a")), key(Some("gemini-a")));
+        // Never the pre-model key, and never an unsafe file name.
+        assert_ne!(key(None), "gemini");
+        assert_eq!(key(Some("../x")), "gemini-invalid-model");
     }
 }

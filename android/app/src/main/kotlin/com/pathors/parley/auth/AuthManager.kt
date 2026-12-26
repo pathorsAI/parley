@@ -6,9 +6,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.pathors.parley.cloud.CloudClient
 import com.pathors.parley.cloud.ParleyHttp
+import com.pathors.parley.feedback.Log
+import com.pathors.parley.parleyPreferencesDataStore
+import java.io.IOException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +29,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
  *
  * iOS keeps the same value in the Keychain; Android has no equivalent that
  * survives a reinstall, so the token simply lives with the app's own files.
+ *
+ * A corrupted file reads as empty — signed out — rather than throwing on every
+ * launch: signing in again is a small price, a crash loop is not.
  */
-private val Context.parleyAuthStore: DataStore<Preferences> by preferencesDataStore(name = "parley_auth")
+private val Context.parleyAuthStore: DataStore<Preferences> by parleyPreferencesDataStore(name = "parley_auth")
+
+private const val TAG = "AuthManager"
 
 /** Outcome of feeding a `parley://` deep link to [AuthManager.handleAuthCallback]. */
 sealed interface AuthCallback {
@@ -87,14 +94,19 @@ class AuthManager(
     /**
      * A [CloudClient] bound to this session: it reads the token per request, and
      * a 401 clears the stored session so the whole UI reflects signed-out from
-     * one place. Build it once and share it — the underlying OkHttp client is
-     * already shared, but one client instance keeps the 401 wiring in one spot.
+     * one place — but only if the token the 401 answered is still the stored
+     * one (see [clearSessionIfMatches]). Build it once and share it — the
+     * underlying OkHttp client is already shared, but one client instance keeps
+     * the 401 wiring in one spot.
      */
     fun cloudClient(): CloudClient = CloudClient(
         baseUrl = baseUrl,
         http = http,
         tokenProvider = ::currentToken,
-        onUnauthorized = ::clearSession,
+        onUnauthorized = { rejected ->
+            Log.i(TAG, "401 from the cloud; hasToken=${rejected != null}")
+            clearSessionIfMatches(rejected)
+        },
     )
 
     /**
@@ -125,11 +137,22 @@ class AuthManager(
     suspend fun handleAuthCallback(uri: Uri): AuthCallback {
         if (!isAuthCallback(uri)) return AuthCallback.Ignored
         uri.getQueryParameter("error")?.takeIf { it.isNotEmpty() }?.let {
+            Log.i(TAG, "auth callback ${uri.scheme}://${uri.host}: failure reason=$it")
             return AuthCallback.Failure(it)
         }
         val token = uri.getQueryParameter("token")?.takeIf { it.isNotEmpty() }
-            ?: return AuthCallback.Failure(NO_TOKEN)
-        saveToken(token)
+        if (token == null) {
+            Log.i(TAG, "auth callback ${uri.scheme}://${uri.host}: hasToken=false")
+            return AuthCallback.Failure(NO_TOKEN)
+        }
+        // A storage error is a sign-in that did not finish, not a crash.
+        try {
+            saveToken(token)
+        } catch (e: IOException) {
+            Log.w(TAG, "auth callback: could not store the session token", e)
+            return AuthCallback.Failure(STORAGE_FAILED)
+        }
+        Log.i(TAG, "auth callback ${uri.scheme}://${uri.host}: hasToken=true, stored")
         return AuthCallback.Success(token)
     }
 
@@ -142,11 +165,34 @@ class AuthManager(
     }
 
     /**
-     * Forget the session locally. Called on a 401 (the token is dead, so there is
-     * nothing to revoke) and as the first step of [signOut].
+     * Forget the session locally, whatever it is. The first step of [signOut],
+     * and account deletion. A 401 goes through [clearSessionIfMatches] instead
+     * (the token is dead, so there is nothing to revoke — but it may no longer
+     * be the stored one).
      */
     suspend fun clearSession() {
         store.edit { it.remove(TOKEN_KEY) }
+    }
+
+    /**
+     * Forget the session only if it is still [expectedToken] — the token a 401
+     * or a failed `GET /me` actually answered. Signing out and straight back in
+     * while a request from the old session is still in flight would otherwise
+     * let that request's 401 sign the brand-new session out. Null clears
+     * unconditionally, as [clearSession] does: a request sent with no token
+     * says nothing about which session to keep.
+     *
+     * The comparison happens inside the same `edit` as the removal, so a token
+     * stored between the read and the write cannot be lost.
+     */
+    suspend fun clearSessionIfMatches(expectedToken: String?) {
+        store.edit { prefs ->
+            if (shouldClear(stored = prefs[TOKEN_KEY], expected = expectedToken)) {
+                prefs.remove(TOKEN_KEY)
+            } else {
+                Log.i(TAG, "kept the session: the rejected token is no longer the stored one")
+            }
+        }
     }
 
     /**
@@ -183,6 +229,20 @@ class AuthManager(
 
         /** [AuthCallback.Failure] reason when the callback carried no token at all. */
         const val NO_TOKEN = "no_token_in_callback"
+
+        /**
+         * [AuthCallback.Failure] reason when the callback carried a token but
+         * it could not be written to storage. Never sent by the hosted page.
+         */
+        const val STORAGE_FAILED = "token_storage_failed"
+
+        /**
+         * Whether [clearSessionIfMatches] removes the stored token. Pure so the
+         * rule is testable without a DataStore. [saveToken] trims what it
+         * stores, so the expected token is compared trimmed too.
+         */
+        internal fun shouldClear(stored: String?, expected: String?): Boolean =
+            expected == null || stored == expected.trim()
 
         private val TOKEN_KEY = stringPreferencesKey("cloud-session-token")
     }

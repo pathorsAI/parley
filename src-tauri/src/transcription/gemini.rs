@@ -232,14 +232,22 @@ const GEMINI_BATCH_BASE: &str = "https://generativelanguage.googleapis.com";
 const DEFAULT_BATCH_MODEL: &str = "gemini-3.5-flash-lite";
 
 /// The model id to address: the caller's, without a pasted `models/` prefix,
-/// or the default when it is absent or blank.
-fn batch_model(requested: Option<&str>) -> &str {
+/// or the default when it is absent or blank. The id is spliced into the
+/// request URL path and the upload cache file name, so anything beyond
+/// `[A-Za-z0-9._-]` (or a `..`) is refused rather than escaped.
+pub(crate) fn batch_model(requested: Option<&str>) -> Result<&str, String> {
     let id = requested.unwrap_or_default().trim();
     let id = id.strip_prefix("models/").unwrap_or(id);
     if id.is_empty() {
-        DEFAULT_BATCH_MODEL
+        return Ok(DEFAULT_BATCH_MODEL);
+    }
+    let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-');
+    if id.chars().all(allowed) && !id.contains("..") {
+        Ok(id)
     } else {
-        id
+        Err(format!(
+            "Gemini Model ID \"{id}\" contains invalid characters (only letters, digits, '.', '_' and '-' are allowed). Fix it in Settings > Transcription."
+        ))
     }
 }
 
@@ -295,7 +303,7 @@ fn batch_prompt(vocabulary: &[String]) -> String {
 pub(crate) async fn transcribe_file(req: BatchRequest<'_>) -> Result<TranscriptionResult, String> {
     use base64::Engine as _;
     let b64 = base64::engine::general_purpose::STANDARD.encode(&req.audio);
-    let model = batch_model(req.model);
+    let model = batch_model(req.model)?;
     let base = req.base_or(GEMINI_BATCH_BASE);
     let url = format!(
         "{base}/v1beta/models/{model}:generateContent?key={}",
@@ -396,11 +404,32 @@ mod tests {
 
     #[test]
     fn the_batch_model_is_the_users_id_or_the_default() {
-        assert_eq!(batch_model(None), DEFAULT_BATCH_MODEL);
-        assert_eq!(batch_model(Some("  ")), DEFAULT_BATCH_MODEL);
-        assert_eq!(batch_model(Some("models/")), DEFAULT_BATCH_MODEL);
-        assert_eq!(batch_model(Some(" gemini-x ")), "gemini-x");
-        assert_eq!(batch_model(Some("models/gemini-x")), "gemini-x");
+        assert_eq!(batch_model(None), Ok(DEFAULT_BATCH_MODEL));
+        assert_eq!(batch_model(Some("  ")), Ok(DEFAULT_BATCH_MODEL));
+        assert_eq!(batch_model(Some("models/")), Ok(DEFAULT_BATCH_MODEL));
+        assert_eq!(batch_model(Some(" gemini-x ")), Ok("gemini-x"));
+        assert_eq!(batch_model(Some("models/gemini-x")), Ok("gemini-x"));
+        assert_eq!(
+            batch_model(Some("gemini-2.5-flash_preview-05-20")),
+            Ok("gemini-2.5-flash_preview-05-20")
+        );
+    }
+
+    #[test]
+    fn a_model_id_that_could_reshape_the_url_is_refused() {
+        for bad in [
+            "gemini/x",
+            "models/../files",
+            "gemini..x",
+            "gemini-x?alt=sse",
+            "gemini-x#frag",
+            "gemini%2Fx",
+            "gemini x",
+        ] {
+            let err = batch_model(Some(bad)).expect_err(bad);
+            assert!(err.contains("invalid characters"), "{bad}: {err}");
+            assert!(err.contains("Settings > Transcription"), "{bad}: {err}");
+        }
     }
 
     #[test]

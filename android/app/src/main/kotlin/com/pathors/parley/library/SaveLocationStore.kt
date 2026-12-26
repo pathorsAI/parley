@@ -5,7 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.pathors.parley.parleyPreferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
  * device setting must not go with it.
  */
 private val Context.parleyLibraryStore: DataStore<Preferences> by
-    preferencesDataStore(name = "parley_library")
+    parleyPreferencesDataStore(name = "parley_library")
 
 /**
  * "Default save location" — where a recording made or imported on this phone
