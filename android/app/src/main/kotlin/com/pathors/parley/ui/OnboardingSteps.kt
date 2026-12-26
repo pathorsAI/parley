@@ -227,13 +227,22 @@ private fun AccountChoosing(container: AppContainer, onBack: () -> Unit) {
         // rest of it after signing in, and lands back on this step.
         if (!flags.completed.value) flags.setAfterSignIn(true)
         flags.setStep(OnboardingStep.ACCOUNT.key)
-        container.setAuthError(null)
         // Sign-in happens in a Custom Tab on our own origin; the redirect to
         // `parley://auth-callback` stores the token, and that is what swaps
         // this screen out. There is no result callback.
         val launched = CustomTabsLauncher.launchSignIn(context, container.auth)
         noBrowser = !launched
-        container.setSigningIn(launched)
+        container.signInProgress.started(launched)
+    }
+
+    // Closing the Custom Tab (its X, or Back) sends nothing back: the app just
+    // comes to the front again. A return that carries the callback was marked
+    // by `MainActivity` before this resume, so only a bare return ends the
+    // wait here — quietly, since the person closed it themselves.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (container.signInProgress.returnedWithoutCallback()) {
+            Log.i("Onboarding", "sign-in tab closed without a callback")
+        }
     }
 
     StepPage {
@@ -259,7 +268,7 @@ private fun AccountChoosing(container: AppContainer, onBack: () -> Unit) {
                 signingIn = signingIn,
                 failure = signInFailure(noBrowser, error),
                 onSignIn = signIn,
-                onRetry = { container.setSigningIn(false) },
+                onRetry = { container.signInProgress.finished(null) },
             )
         }
 
@@ -354,8 +363,9 @@ private fun CloudSignInActions(
                 color = palette.secondary,
                 textAlign = TextAlign.End,
             )
-            // The Custom Tab hands nothing back when it is simply
-            // closed, so the way out of "waiting" is an explicit retry.
+            // Closing the Custom Tab ends the wait on the way back (see
+            // AccountChoosing); this is the way out when the browser is
+            // still open somewhere behind the app.
             TextButton(onClick = onRetry) {
                 Text(stringResource(R.string.action_retry))
             }

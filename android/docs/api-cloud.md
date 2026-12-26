@@ -20,7 +20,7 @@ com.pathors.parley
 
 ```kotlin
 val auth = AuthManager(context)          // token in Preferences DataStore
-val cloud = auth.cloudClient()           // bearer + 401 → clearSession()
+val cloud = auth.cloudClient()           // bearer + 401 → clearSessionIfMatches(rejectedToken)
 val uploader = MeetingUploader.create(context, cloud)
 ```
 
@@ -36,7 +36,8 @@ browser session.
 ```kotlin
 CustomTabsLauncher.launchSignIn(context, auth)      // opens signInUrl()
 
-// MainActivity.onCreate / onNewIntent:
+// MainActivity.onCreate / onNewIntent — only a link arriving now
+// (AuthCallbackGate), cleared from the intent once read, handled on appScope:
 when (val result = auth.handleAuthCallback(intent.data ?: return)) {
     is AuthCallback.Success -> { /* token persisted; refresh cloud.me() */ }
     is AuthCallback.Failure -> showError(result.reason)   // an error CODE, not copy
@@ -48,11 +49,12 @@ when (val result = auth.handleAuthCallback(intent.data ?: return)) {
 | --- | --- |
 | `signInUrl(callback = "parley://auth-callback")` | `https://api.parley.tw/sign-in?to=<callback>`. The param is **`to`** — the backend's `validReturnTarget` (cloud `src/signin.ts`) reads `to` and allows any `parley://` target or an http loopback, falling back to `parley://auth-callback`. |
 | `isAuthCallback(uri)` | `parley://auth-callback` (the manifest intent filter) and `parley://auth/…` (the iOS form) both count. |
-| `handleAuthCallback(uri)` | Extracts `?token=`, persists it. `?error=` → `Failure(code)`; no token → `Failure("no_token_in_callback")`. The app then confirms a stored token with `GET /me` (`AppContainer.completeSignIn`, iOS `completeSignIn`): a 401 or no user discards it. The sign-in screen never shows the code — `SignInError` maps every failure to "Sign-in didn't finish", and `access_denied` (backing out of a provider's consent screen) to nothing. |
+| `handleAuthCallback(uri)` | Extracts `?token=`, persists it. `?error=` → `Failure(code)`; no token → `Failure("no_token_in_callback")`; a storage `IOException` → `Failure("token_storage_failed")`. The app then confirms a stored token with `GET /me` (`AppContainer.completeSignIn`, iOS `completeSignIn`): a 401 or no user discards it. The sign-in screen never shows the code — `SignInError` maps every failure to "Sign-in didn't finish", and `access_denied` (backing out of a provider's consent screen) to nothing. |
 | `tokenFlow: Flow<String?>` / `isSignedIn: Flow<Boolean>` | Whether a token is **stored** — not whether it is valid. |
 | `currentToken(): String?` | One-shot read. |
 | `saveToken(token)` | Persist directly (debug token adoption). |
-| `clearSession()` | Forget locally. Wired to `CloudClient`'s 401 hook. |
+| `clearSession()` | Forget locally, unconditionally (sign-out, account deletion). |
+| `clearSessionIfMatches(token)` | Forget locally only if `token` is still the stored one. Wired to `CloudClient`'s 401 hook, which passes the token the rejected request carried — so a late 401 from before a re-sign-in cannot sign the new session out. |
 | `signOut()` | Clears locally **first**, then best-effort `POST /auth/sign-out`. Desktop order: a failed revoke must never leave the app looking signed in. |
 
 The token lives in a Preferences DataStore at
@@ -142,7 +144,7 @@ Retrying will never clear it, so say that instead of "try again".
 
 | Status | Property | Meaning |
 | --- | --- | --- |
-| 401 | `isAuthExpired` | Session is dead. `onUnauthorized` has already fired (→ `clearSession()`); show the sign-in wall. |
+| 401 | `isAuthExpired` | Session is dead. `onUnauthorized` has already fired (→ `clearSessionIfMatches(rejectedToken)`); show the sign-in wall. |
 | 402 | `isQuotaExhausted` | Hosted quota gone. Not retryable until `HostedQuota.periodResetTs`. |
 | 403 | `isForbidden` | Resource-level. **Never** sign the user out — the session is fine. |
 | 404 | `isNotFound` | |

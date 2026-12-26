@@ -5,7 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.pathors.parley.parleyPreferencesDataStore
 import com.pathors.parley.feedback.Log
 import android.content.res.AssetManager
 import com.pathors.parley.kit.AnnouncementGate
@@ -31,7 +31,7 @@ private const val TAG = "Announcements"
  * must not bring an old sheet back.
  */
 internal val Context.parleyAnnouncementsStore: DataStore<Preferences> by
-    preferencesDataStore(name = "parley_announcements")
+    parleyPreferencesDataStore(name = "parley_announcements")
 
 /**
  * Which announcements this phone is done with, persisted — iOS

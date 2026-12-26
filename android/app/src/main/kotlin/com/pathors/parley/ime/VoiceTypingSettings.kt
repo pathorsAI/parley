@@ -6,7 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.preferencesDataStore
+import com.pathors.parley.parleyPreferencesDataStore
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.map
  * and out of cloud backup with everything else via `android:allowBackup="false"`.
  */
 private val Context.parleyVoiceTypingStore: DataStore<Preferences> by
-    preferencesDataStore(name = "parley_voice_typing")
+    parleyPreferencesDataStore(name = "parley_voice_typing")
 
 /**
  * The voice keyboard's own preferences. Cheap to construct — it only resolves the

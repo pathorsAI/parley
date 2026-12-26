@@ -9,7 +9,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.pathors.parley.auth.AuthManager
 import com.pathors.parley.auth.SignInError
+import com.pathors.parley.auth.SignInProgress
 import com.pathors.parley.cloud.CloudClient
+import com.pathors.parley.cloud.CloudException
 import com.pathors.parley.filing.FilingPass
 import com.pathors.parley.meeting.MeetingDraft
 import com.pathors.parley.study.StudyPass
@@ -461,26 +463,23 @@ class AppContainer(private val app: Application) {
     }
 
     /**
+     * The sign-in hand-off: whether one is out in the browser, and why the
+     * last one did not finish. Every ending clears "out in the browser" — see
+     * [SignInProgress].
+     */
+    val signInProgress: SignInProgress = SignInProgress()
+
+    /**
      * Why the last sign-in did not finish (never display copy — the UI maps
      * it), cleared when a sign-in attempt starts or succeeds.
      */
-    private val _authError = MutableStateFlow<SignInError?>(null)
-    val authError: StateFlow<SignInError?> = _authError.asStateFlow()
+    val authError: StateFlow<SignInError?> = signInProgress.error
 
     /**
      * A sign-in is under way: the Custom Tab was launched and nothing has come
-     * back yet. Here rather than in the sign-in button's own state because the
-     * sign-in page's edge glow (`AuroraEdgeGlow`, hosted by `ParleyRoot` so it
-     * can outlast the page) brightens and quickens on it — iOS
-     * `AppState.signingIn`. Cleared by an explicit retry, a failure, or a
-     * sign-in that stuck.
+     * back yet. See [SignInProgress] for why it lives here.
      */
-    private val _signingIn = MutableStateFlow(false)
-    val signingIn: StateFlow<Boolean> = _signingIn.asStateFlow()
-
-    fun setSigningIn(value: Boolean) {
-        _signingIn.value = value
-    }
+    val signingIn: StateFlow<Boolean> = signInProgress.signingIn
 
     /**
      * The import currently running, if any. Application-scoped rather than
@@ -500,13 +499,6 @@ class AppContainer(private val app: Application) {
 
     fun clearImportNotice() {
         _importNotice.value = null
-    }
-
-    fun setAuthError(error: SignInError?) {
-        _authError.value = error
-        // A sign-in that failed is over: the glow eases back to idle and the
-        // button can be pressed again.
-        if (error != null) _signingIn.value = false
     }
 
     /**
@@ -540,12 +532,28 @@ class AppContainer(private val app: Application) {
      * screen back — with "Sign-in didn't finish", rather than leaving the app
      * signed in until the first real call quietly signs it out again. See
      * [SignInError.fromVerification] for what is kept.
+     *
+     * [token] is the one the callback just stored: only that one is discarded,
+     * so a sign-in that has meanwhile been replaced by a newer one is left
+     * alone. Run on [appScope], not an activity's scope — the activity can be
+     * recreated as the Custom Tab closes, and that must not cancel the check
+     * or the sync after it.
      */
-    suspend fun completeSignIn() {
-        val verdict = SignInError.fromVerification(runCatching { cloud.me() })
+    suspend fun completeSignIn(token: String) {
+        val result = runCatching { cloud.me() }
+        val error = result.exceptionOrNull()
+        if (error is CancellationException) throw error
+        val outcome = when {
+            error is CloudException ->"status=${error.status}"
+            error != null -> "error=${error.javaClass.simpleName}"
+            result.getOrNull() == null -> "no user"
+            else -> "ok"
+        }
+        val verdict = SignInError.fromVerification(result)
+        Log.i(TAG, "sign-in verification GET /me: $outcome, kept=${verdict == null}")
         if (verdict != null) {
-            auth.clearSession()
-            setAuthError(verdict)
+            auth.clearSessionIfMatches(token)
+            signInProgress.finished(verdict)
             return
         }
         onSignedIn()
@@ -553,8 +561,7 @@ class AppContainer(private val app: Application) {
 
     /** Called after a sign-in that stuck: push anything that was waiting. */
     fun onSignedIn() {
-        _authError.value = null
-        _signingIn.value = false
+        signInProgress.finished(null)
         drainPendingUploads()
         feedback.flush()
     }

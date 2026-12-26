@@ -28,7 +28,6 @@ import java.time.Instant
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -200,13 +199,16 @@ class CloudException(
  *   header at all — deliberately, because `GET /me` answers `{ user: null }`
  *   with a 200 in that case, which is how "am I signed in?" is asked.
  * @param onUnauthorized invoked exactly when a 401 comes back, before the
- *   [CloudException] is thrown. Wire it to `AuthManager::clearSession`.
+ *   [CloudException] is thrown, with the token *that request* carried (null
+ *   when it carried none). Wire it to `AuthManager::clearSessionIfMatches`: a
+ *   request still in flight from before a sign-out and a fresh sign-in must
+ *   not sign the new session out with its stale 401.
  */
 class CloudClient(
     baseUrl: String = DEFAULT_BASE_URL,
     private val http: OkHttpClient = ParleyHttp.shared,
     private val tokenProvider: suspend () -> String?,
-    private val onUnauthorized: suspend () -> Unit = {},
+    private val onUnauthorized: suspend (rejectedToken: String?) -> Unit = {},
 ) : BatchTranscriptionService, ChatCompletions, DictionarySyncTransport {
     private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
 
@@ -1037,12 +1039,13 @@ class CloudClient(
         signsOutOn401: Boolean = true,
         onSuccess: suspend (Response) -> T,
     ): T {
-        tokenProvider()?.let { builder.header("Authorization", "Bearer $it") }
+        val token = tokenProvider()
+        token?.let { builder.header("Authorization", "Bearer $it") }
         val response = await(client.newCall(builder.build()))
         try {
             if (!response.isSuccessful) {
                 val text = bodyText(response)
-                if (response.code == 401 && signsOutOn401) onUnauthorized()
+                if (response.code == 401 && signsOutOn401) onUnauthorized(token)
                 throw errorFor(response.code, text, RetryAfter.parseMs(response.header(RETRY_AFTER)))
             }
             return onSuccess(response)
@@ -1051,7 +1054,12 @@ class CloudClient(
         }
     }
 
-    /** Suspend on an OkHttp call; cancelling the coroutine cancels the request. */
+    /**
+     * Suspend on an OkHttp call; cancelling the coroutine cancels the request.
+     * A response that lands just as the coroutine is cancelled is never handed
+     * to anyone, so it is closed here — otherwise its connection leaks out of
+     * the shared pool.
+     */
     private suspend fun await(call: Call): Response = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { runCatching { call.cancel() } }
         call.enqueue(object : Callback {
@@ -1060,7 +1068,7 @@ class CloudClient(
             }
 
             override fun onResponse(call: Call, response: Response) {
-                continuation.resume(response)
+                continuation.resume(response) { _, unused, _ -> unused.close() }
             }
         })
     }
