@@ -49,6 +49,7 @@ const MIRRORED = [
   "findings",
   "analysisStatus",
   "systemAudioWarning",
+  "systemAudioCallDeviceWarning",
   "microphoneWarning",
   "transcriptionLink",
   "transcriptionNoAudioSources",
@@ -95,6 +96,7 @@ const EDITABLE = [
   "autoAnalyze",
   "autoAnalyzeSec",
   "systemAudioWarning",
+  "systemAudioCallDeviceWarning",
   // A speaker renamed in the meeting window must not be undone by the next
   // mirror of the main window's names.
   "speakerNames",

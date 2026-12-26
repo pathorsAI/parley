@@ -1462,6 +1462,8 @@ export const zhTW = {
   "meeting.warning.systemAudioBanner": "目前只錄到你的麥克風——對方的聲音不會出現在逐字稿(系統音訊未送達,通常是「系統音訊錄製」權限未授權)。",
   "meeting.warning.systemAudioBanner.windows":
     "目前只錄到你的麥克風——對方的聲音不會出現在逐字稿（擷取不到任何輸出裝置，請確認喇叭或耳機已連接）。",
+  "meeting.warning.systemAudioCallDeviceBanner":
+    "對方的聲音可能不會出現在逐字稿——通話是從另一個輸出裝置播放的，而那個裝置錄不到。請到 Windows 的「音效」設定，把耳機同時設為「預設裝置」和「預設通訊裝置」。",
   "meeting.warning.microphoneLostBanner":
     "麥克風中斷了，正在重新連接…你說的話暫時不會被錄到。請確認麥克風或耳機已接上，恢復後會自動繼續錄。",
   "meeting.transcription.reconnectingBanner":
@@ -3369,6 +3371,8 @@ export const en = {
   "meeting.warning.systemAudioBanner": "Only your mic is being recorded — the other party won't appear in the transcript (no system audio; usually the \"System Audio Recording\" permission is missing).",
   "meeting.warning.systemAudioBanner.windows":
     "Only your mic is being recorded — the other party won't appear in the transcript (no output device could be captured; check that speakers or headphones are connected).",
+  "meeting.warning.systemAudioCallDeviceBanner":
+    "The other party may be missing from the transcript — your call plays on a separate output device that couldn't be recorded. In Windows Sound settings, set your headset as both the Default Device and the Default Communication Device.",
   "meeting.warning.microphoneLostBanner":
     "The microphone dropped out — reconnecting… What you say isn't being recorded right now. Check that your mic or headset is connected; recording picks up again on its own.",
   "meeting.transcription.reconnectingBanner":
