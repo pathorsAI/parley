@@ -25,35 +25,30 @@ class RelayLivenessTest {
     }
 
     @Test
-    fun aDeadPeerIsNoticedInsideTheDeadline() {
-        // OkHttp pings every interval and fails when a pong misses by one
-        // interval, so detection can take two of them.
+    fun aPongIsAllowedTheWholeDeadline() {
+        // OkHttp's interval is also its pong timeout. Handing it the 5 s
+        // cadence cut any session whose pong was more than 5 s late — which is
+        // every leg still draining the audio held during a reconnect (#838).
         val liveness = RelayLiveness.STANDARD
-        assertTrue(
-            "worst case ${liveness.worstCaseDetectionMs}ms must fit in ${liveness.deadlineMs}ms",
-            liveness.worstCaseDetectionMs <= liveness.deadlineMs,
-        )
+        assertEquals(liveness.deadlineMs, liveness.okHttpPingIntervalMs)
     }
 
     @Test
-    fun theIntervalIsClampedToHalfTheDeadline() {
-        // A cadence slower than half the deadline would let the worst case
-        // overshoot it, so it is clamped rather than taken literally.
-        val eager = RelayLiveness(pingIntervalMs = 12_000, deadlineMs = 15_000)
-        assertEquals(7_500L, eager.okHttpPingIntervalMs)
-        assertTrue(eager.worstCaseDetectionMs <= eager.deadlineMs)
-    }
-
-    @Test
-    fun aFasterCadenceThanTheClampIsHonoured() {
+    fun theCadenceDoesNotShortenThePongTimeout() {
         val brisk = RelayLiveness(pingIntervalMs = 1_000, deadlineMs = 15_000)
-        assertEquals(1_000L, brisk.okHttpPingIntervalMs)
+        assertEquals(15_000L, brisk.okHttpPingIntervalMs)
     }
 
     @Test
-    fun theIntervalNeverRoundsDownToNothing() {
-        // `deadline / 2` is integer division; a one-millisecond deadline must
-        // still produce a ping interval OkHttp reads as "on".
+    fun aDeadPeerIsNoticedWithinTwoDeadlines() {
+        // One interval until the next ping, one more for its pong to be missed.
+        val liveness = RelayLiveness.STANDARD
+        assertEquals(liveness.deadlineMs * 2, liveness.worstCaseDetectionMs)
+    }
+
+    @Test
+    fun theIntervalIsNeverZero() {
+        // Zero turns OkHttp's pings off altogether.
         val absurd = RelayLiveness(pingIntervalMs = 1, deadlineMs = 1)
         assertTrue(absurd.okHttpPingIntervalMs > 0)
     }
