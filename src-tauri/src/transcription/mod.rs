@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(row("deepgram"), ("nova-3", true));
         assert_eq!(row("assemblyai"), ("", false));
         assert_eq!(row("openai"), ("gpt-4o-transcribe", false));
-        assert_eq!(row("gemini"), ("gemini-2.0-flash-live-001", false));
+        assert_eq!(row("gemini"), ("gemini-transcribe-live-1", false));
         assert_eq!(row("parley"), ("", true));
         assert_eq!(row("local"), (crate::local_stt::DEFAULT_MODEL_ID, false));
     }
