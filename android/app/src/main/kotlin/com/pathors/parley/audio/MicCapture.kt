@@ -268,9 +268,36 @@ class MicCapture @JvmOverloads constructor(
      */
     val activeRoute: String? get() = activeInput?.type?.let(AudioRouteLabel::of)
 
+    private val _released = MutableStateFlow(false)
+
+    /**
+     * True while this capture holds no `AudioRecord` and will not open one
+     * until [resume]: the reader has parked for a [pause], or the capture is
+     * over. False from the moment a record is published.
+     *
+     * [pause] only *asks*: the reader thread releases the record on its next
+     * loop. Someone about to open their own `AudioRecord` — the voice keyboard,
+     * while a meeting is paused for it — waits on this, because two records
+     * open at once is exactly the collision that silences one of them. Starts
+     * false so that a capture paused before its first open is not mistaken for
+     * a released one; the first open sees the pause and parks.
+     *
+     * Never stale-true while a record may be opening: [start] and [resume]
+     * clear it *before* the reader can reach `openAndStart`, and the parked
+     * reader sets it only while the pause is still requested. Every write
+     * happens under [wake], ordered against [stopRequested] and
+     * [pauseRequested]. A [stop] before collection ever began sets it too —
+     * no record will ever open.
+     */
+    val released: StateFlow<Boolean> = _released.asStateFlow()
+
     /** Set by [stop] and never cleared — see "One-shot per instance" in the class docs. */
     @Volatile
     private var stopRequested: Boolean = false
+
+    /** True once [start]'s flow has been collected. Written under [wake]. */
+    @Volatile
+    private var collecting: Boolean = false
 
     @Volatile
     private var pauseRequested: Boolean = false
@@ -345,7 +372,15 @@ class MicCapture @JvmOverloads constructor(
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
+            // Over before it began: nothing was opened, nothing will be.
+            markReleased()
             throw MicCaptureException.PermissionDenied()
+        }
+        // Before the reader thread exists, so nobody waiting on [released]
+        // can see a stale true while the first record is being opened.
+        synchronized(wake) {
+            collecting = true
+            if (!stopRequested) _released.value = false
         }
 
         val sender = ChunkSender(this@callbackFlow)
@@ -363,6 +398,7 @@ class MicCapture @JvmOverloads constructor(
             runCatching { liveRecord?.stop() }
             runCatching { liveRecord?.release() }
             liveRecord = null
+            markReleased()
             _level.value = 0f
         }
     }
@@ -374,8 +410,13 @@ class MicCapture @JvmOverloads constructor(
      * docs.
      */
     fun stop() {
-        stopRequested = true
-        signal()
+        synchronized(wake) {
+            stopRequested = true
+            // Never collected: no record will ever open, so it is free now
+            // rather than whenever a reader that will never run says so.
+            if (!collecting) _released.value = true
+            wake.notifyAll()
+        }
     }
 
     /**
@@ -387,10 +428,25 @@ class MicCapture @JvmOverloads constructor(
         signal()
     }
 
-    /** Reopen the microphone after [pause]. Idempotent, any thread, a no-op after [stop]. */
+    /**
+     * Reopen the microphone after [pause]. Idempotent, any thread, a no-op after [stop].
+     *
+     * Clears [released] in the same step, before the parked reader can wake
+     * and reopen: a `pause → released → resume → pause` burst must never
+     * leave a true from the first pause standing while the reopen is in
+     * flight.
+     */
     fun resume() {
-        pauseRequested = false
-        signal()
+        synchronized(wake) {
+            pauseRequested = false
+            if (!stopRequested) _released.value = false
+            wake.notifyAll()
+        }
+    }
+
+    /** The capture holds no record and is over, or never began. */
+    private fun markReleased() {
+        synchronized(wake) { _released.value = true }
     }
 
     // ------------------------------------------------------- external events
@@ -526,6 +582,8 @@ class MicCapture @JvmOverloads constructor(
             recovery.apply(CaptureRecovery.Event.Stopped)
             signal()
             runCatching { watchdogThread.join(THREAD_JOIN_MILLIS) }
+            // After readThenRelease's own finally has released the record.
+            markReleased()
             _level.value = 0f
         }
     }
@@ -536,6 +594,9 @@ class MicCapture @JvmOverloads constructor(
         captureSource = opened.source
         activeInput = opened.input
         liveRecord = opened.record
+        // Already false — start() and resume() cleared it before the open —
+        // but a recovery reopen gets here without either.
+        _released.value = false
         lastChunkAtMs = SystemClock.elapsedRealtime()
         _micRecovery.value = MicRecoveryState.Holding
     }
@@ -547,8 +608,13 @@ class MicCapture @JvmOverloads constructor(
     }
 
     private fun readThenRelease(opened: OpenedRecord, sender: ChunkSender): Step {
-        val exit = readLoop(opened, sender)
-        release(opened)
+        // In a finally: an unexpected throw out of the read loop still lets go
+        // of the record before supervise()'s finally reports it released.
+        val exit = try {
+            readLoop(opened, sender)
+        } finally {
+            release(opened)
+        }
         return when (exit) {
             ReadExit.Finished -> Step.Over
             ReadExit.Paused -> Step.Parked
@@ -569,6 +635,13 @@ class MicCapture @JvmOverloads constructor(
      */
     private fun awaitResume(sender: ChunkSender): Step {
         parked = true
+        // readThenRelease has already stopped and released the record by the
+        // time a pause parks here — this is the moment the input is free.
+        // Only while the pause still stands: a resume() that already landed
+        // has cleared the flag for the reopen below, and must not be undone.
+        synchronized(wake) {
+            if (pauseRequested && !stopRequested) _released.value = true
+        }
         _level.value = 0f
         _micRecovery.value = MicRecoveryState.Holding
         // A paused capture wants nothing back: no slow retry, no chain from a
