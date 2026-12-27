@@ -57,7 +57,10 @@ final class MeetingRecorder: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle {
-        didSet { Self.holdsTheMicrophone = Self.holdsMic(phase) }
+        didSet {
+            Self.holdsTheMicrophone = Self.holdsMic(phase)
+            syncSilenceGuard()
+        }
     }
 
     /// Whether *any* meeting anywhere in the app currently has the microphone.
@@ -110,7 +113,9 @@ final class MeetingRecorder: ObservableObject {
     /// recording — and the meeting is waiting to take it back. The clock is
     /// stopped and nothing is being written, exactly as in a pause, but this
     /// one undoes itself: see `MeetingHold`.
-    @Published private(set) var heldBySystem = false
+    @Published private(set) var heldBySystem = false {
+        didSet { syncSilenceGuard() }
+    }
     /// The last start was refused because the microphone permission is off.
     /// Its own flag rather than a reading of `status`: the view needs to put
     /// the way to Settings under the sentence, and asking again cannot — once
@@ -122,7 +127,20 @@ final class MeetingRecorder: ObservableObject {
     /// How the live transcript is doing, separately from `status`, so the view
     /// can draw "reconnecting" as the temporary state it is instead of styling
     /// it like the sentence that says the transcript is over.
-    @Published private(set) var transcription: TranscriptionHealth = .idle
+    @Published private(set) var transcription: TranscriptionHealth = .idle {
+        didSet { syncSilenceGuard() }
+    }
+    /// The silence guard's question, while it is up: nobody has spoken for a
+    /// quarter of an hour, and the meeting ends itself unless someone says it
+    /// is still going. See `SilenceGuard`.
+    @Published private(set) var silencePrompt: SilencePrompt?
+
+    struct SilencePrompt: Equatable {
+        /// When the meeting ends itself if nobody answers. Nil while the
+        /// guard's clock is stopped (a call holding the microphone): the
+        /// question stays up, with no countdown to be wrong about.
+        let endsAt: Date?
+    }
     /// The recording that has landed in the cloud, and what it landed as. Nil
     /// until an upload settles, and nil again the moment the next meeting
     /// starts.
@@ -191,6 +209,10 @@ final class MeetingRecorder: ObservableObject {
         let micRecoveries: Int
         let transcriptSegments: Int
         let lastSegmentEndMs: UInt64
+        /// The silence guard ended this meeting because nobody answered its
+        /// question. The screens that show the meeting next say so, in one
+        /// line: a recording that stopped by itself needs a reason.
+        var endedBySilence = false
 
         /// Whether this meeting's microphone dropped often enough to ask about,
         /// and the prompt has not been used up on it. Shared by the two places
@@ -288,6 +310,47 @@ final class MeetingRecorder: ObservableObject {
     /// stream rather than something to reconnect from.
     private var finishRequested = false
 
+    /// Asks whether a meeting nobody is talking in is over, and ends it when
+    /// nobody answers. Lives from the microphone opening to the upload being
+    /// filed, which is the last thing to ask it anything (where to cut).
+    private var silence: SilenceGuard?
+    private var silenceTask: Task<Void, Never>?
+    /// How the meeting was ended, when the guard had a hand in it.
+    private var silenceEnding: SilenceEnding?
+    /// Samples the microphone has fed the file, counted where the guard is
+    /// (the main actor), so a loud chunk can be placed on the recording.
+    private var fedSamples = 0
+    /// For the guard's own End: `stop` needs the account to file the
+    /// recording, and the guard fires with the phone locked, when no view is
+    /// around to hand it over. Weak: the app owns the recorder's screen.
+    private weak var app: AppState?
+    /// Kept for the recorder's life, which is the app's: the record screen
+    /// holds it as a `@StateObject` on a tab that is never torn down.
+    private var silenceActions: [NSObjectProtocol] = []
+
+    private enum SilenceEnding {
+        /// Nobody answered the question.
+        case timedOut
+        /// Someone answered "End meeting".
+        case confirmed
+    }
+
+    init() {
+        // The notification's two buttons. They arrive with the phone locked,
+        // so they come straight here rather than through a view.
+        let center = NotificationCenter.default
+        silenceActions = [
+            center.addObserver(forName: SilenceNotifications.keepRecording, object: nil, queue: .main) {
+                [weak self] _ in
+                Task { @MainActor in self?.keepRecording() }
+            },
+            center.addObserver(forName: SilenceNotifications.endMeeting, object: nil, queue: .main) {
+                [weak self] _ in
+                Task { @MainActor in await self?.endFromSilencePrompt() }
+            },
+        ]
+    }
+
     /// How often and how fast to redial. The offset each new leg needs comes
     /// from the bridge rather than the wall clock — the bridge is what knows
     /// where in the recording the audio it held was spoken. `.meeting` never
@@ -298,8 +361,9 @@ final class MeetingRecorder: ObservableObject {
 
     /// Begin recording. A second call while a meeting is live is a no-op — the
     /// guard that makes the double-tap harmless.
-    func start(token: String?) async {
+    func start(token: String?, app: AppState) async {
         guard phase == .idle else { return }
+        self.app = app
         // The dictation keyboard may be holding the microphone open for its
         // window. There is one microphone: take it before opening a meeting's
         // own capture, rather than leaving two `AudioCapture`s to rebuild the
@@ -332,6 +396,7 @@ final class MeetingRecorder: ObservableObject {
         leg = 0
         reconnectAttempts = 0
         transcription = .idle
+        stopSilenceGuard()
         audio.reset()
         feeding.withLock { $0 = true }
 
@@ -363,9 +428,11 @@ final class MeetingRecorder: ObservableObject {
                 guard feeding.withLock({ $0 }) else { return }
                 recorder?.append(samples)
                 audio.send(samples)
+                let count = samples.count
                 Task { @MainActor in
                     self?.micLevel = level
                     self?.micSample &+= 1
+                    self?.noteAudio(level: level, samples: count)
                 }
             },
             onStatus: { [weak self] captureStatus in
@@ -392,6 +459,7 @@ final class MeetingRecorder: ObservableObject {
 
         capture = cap
         phase = .recording
+        startSilenceGuard()
         // The microphone is open, which is the first moment that is actually
         // true: the button flipped on the tap and the timer has been running
         // since, so a rise fired there would have been a claim about a capture
@@ -455,6 +523,8 @@ final class MeetingRecorder: ObservableObject {
         phase = .paused
         apply(hold.apply(.userPaused))
         micLevel = 0
+        // Whoever pressed Pause is in the room: that answers the question.
+        answerSilencePrompt()
     }
 
     func resume() {
@@ -462,6 +532,7 @@ final class MeetingRecorder: ObservableObject {
         phase = .recording
         feeding.withLock { $0 = true }
         apply(hold.apply(.userResumed))
+        answerSilencePrompt()
     }
 
     /// End the meeting: stop the microphone, let the relay flush its last
@@ -472,6 +543,7 @@ final class MeetingRecorder: ObservableObject {
         finishRequested = true
         phase = .finishing
         endHold()
+        haltSilenceGuard()
         // Here rather than after the awaits below: closing the microphone,
         // draining the relay and uploading are seconds of work, and a beat that
         // waited for them would be answering a later question than the one that
@@ -523,6 +595,7 @@ final class MeetingRecorder: ObservableObject {
         finishRequested = true
         phase = .finishing
         endHold()
+        stopSilenceGuard()
         // A third outcome gets the third beat, exactly as dictation's ✕ does —
         // and it is that same beat, because throwing something away is one
         // meaning (see `Haptics.recordingDiscarded`). Never from the lock
@@ -909,6 +982,7 @@ final class MeetingRecorder: ObservableObject {
         } else {
             segments.append(seg)
         }
+        if SilenceGuard.isSpeech(seg) { silence?.heardSpeech(at: Date()) }
         // Keep the tail rendered last, matching the live feed's reading order.
         segments.sort { a, b in
             if a.id.hasSuffix("-tail") != b.id.hasSuffix("-tail") {
@@ -931,6 +1005,11 @@ final class MeetingRecorder: ObservableObject {
     /// (parley#727). The wait for it runs under a background task; when that
     /// runs out the transfer carries on regardless.
     private func upload(app: AppState) async {
+        // Where the guard says the meeting really ended, asked now that the
+        // relay has drained: its last sentence may only just have arrived.
+        let ending = silenceEnding
+        let keepMs = ending == nil ? nil : silence?.keepMs(segments: segments)
+        stopSilenceGuard()
         guard let uploader else {
             phase = .idle
             status = nil
@@ -961,7 +1040,7 @@ final class MeetingRecorder: ObservableObject {
                     segments: segments,
                     defaultSave: meetingFolder?.destination ?? app.defaultSave,
                     title: meetingTitle, filedByUser: meetingFolder != nil,
-                    meetingContext: meetingContext, agenda: agenda)
+                    meetingContext: meetingContext, agenda: agenda, keepMs: keepMs)
             else {
                 status = String(localized: "That recording was too short to keep")
                 return
@@ -980,7 +1059,14 @@ final class MeetingRecorder: ObservableObject {
         }
         // Queued, not lost: the recording exists under this id and will arrive
         // with it, so a report about it can name it.
-        noteFinished(id: queued.id, durationMs: uploader.durationMs)
+        noteFinished(
+            id: queued.id, durationMs: uploader.durationMs, endedBySilence: ending == .timedOut)
+        if ending == .timedOut {
+            AppLog.recording.notice(
+                "meeting ended by the silence guard, kept \(Int(uploader.durationMs), privacy: .public) ms")
+            DiagnosticsJournal.record("meeting_ended_by_silence_guard")
+            SilenceNotifications.announceEnded()
+        }
         app.refreshUploadCounts()
 
         guard app.hasAccount else {
@@ -1031,11 +1117,172 @@ final class MeetingRecorder: ObservableObject {
         }
     }
 
-    private func noteFinished(id: String, durationMs: Double) {
+    private func noteFinished(id: String, durationMs: Double, endedBySilence: Bool) {
         finished = FinishedMeeting(
             id: id, durationMs: durationMs, micRecoveries: micRecoveries,
             transcriptSegments: FeedbackConditions.transcriptSegmentCount(segments),
-            lastSegmentEndMs: FeedbackConditions.lastSegmentEndMs(segments))
+            lastSegmentEndMs: FeedbackConditions.lastSegmentEndMs(segments),
+            endedBySilence: endedBySilence)
+    }
+
+    // MARK: silence guard
+
+    /// The guard's timings. Fifteen minutes and two, as on the desktop.
+    private static var silenceConfig: SilenceGuard.Config {
+        var config = SilenceGuard.Config.standard
+        #if DEBUG
+            // `-ParleySilencePromptSeconds 20 -ParleySilenceGraceSeconds 15`:
+            // the whole sequence in under a minute, for a simulator run.
+            let defaults = UserDefaults.standard
+            let prompt = defaults.double(forKey: "ParleySilencePromptSeconds")
+            let grace = defaults.double(forKey: "ParleySilenceGraceSeconds")
+            if prompt > 0 { config.promptAfter = prompt }
+            if grace > 0 { config.grace = grace }
+            // `-ParleySilenceSpeechLevel 0.5`: a Mac's microphone hears the
+            // desk it sits on, so a simulator run needs a higher bar.
+            let level = defaults.float(forKey: "ParleySilenceSpeechLevel")
+            if level > 0 { config.speechLevel = level }
+        #endif
+        return config
+    }
+
+    /// What the guard needs to know about the meeting right now.
+    private var silenceConditions: SilenceGuard.Conditions {
+        let link: SilenceGuard.Link
+        switch transcription {
+        case .connecting, .live: link = .live
+        case .reconnecting: link = .reconnecting
+        // Signed out, out of quota, refused: no words are coming.
+        case .idle, .stopped: link = .none
+        }
+        return .init(capturing: phase == .recording && !heldBySystem, link: link)
+    }
+
+    private func startSilenceGuard() {
+        let config = Self.silenceConfig
+        silence = SilenceGuard(config: config, conditions: silenceConditions, now: Date())
+        silenceEnding = nil
+        fedSamples = 0
+        silenceTask?.cancel()
+        // Looked at every few seconds, and judged against the clock each time
+        // rather than by counting ticks: the process is kept running by the
+        // open microphone, but nothing promises a sleep wakes on time with the
+        // phone locked, and a late look must only ask late.
+        let interval: Duration = config.grace < 60 ? .seconds(1) : .seconds(5)
+        silenceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self else { return }
+                await self.tickSilenceGuard()
+            }
+        }
+        #if DEBUG
+            // `-ParleySilenceDemoSpeechAt 10`: stand in for the relay with one
+            // final sentence that many seconds in, so a simulator run with no
+            // account can show the cut landing 30 s after the last words.
+            let speechAt = UserDefaults.standard.double(forKey: "ParleySilenceDemoSpeechAt")
+            if speechAt > 0 {
+                transcription = .live
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(speechAt))
+                    guard let self, self.isInMeeting else { return }
+                    let endMs = UInt64(self.fedSamples) * 1_000 / UInt64(OggOpusEncoder.sampleRate)
+                    self.upsert(
+                        TranscriptSegment(
+                            id: "mix-demo", source: "mix", speaker: 0, text: "See you next week.",
+                            isFinal: true, startMs: endMs > 2_000 ? endMs - 2_000 : 0, endMs: endMs))
+                }
+            }
+        #endif
+    }
+
+    /// The meeting is ending: no more questions. The guard itself is kept for
+    /// `upload`, which asks it where to cut.
+    private func haltSilenceGuard() {
+        silenceTask?.cancel()
+        silenceTask = nil
+        if silencePrompt != nil {
+            silencePrompt = nil
+            SilenceNotifications.withdrawQuestion()
+        }
+    }
+
+    private func stopSilenceGuard() {
+        haltSilenceGuard()
+        silence = nil
+        silenceEnding = nil
+    }
+
+    /// A pause, a hold or the relay's state changed. Called from the
+    /// properties themselves, so no transition can forget to.
+    private func syncSilenceGuard() {
+        guard silence != nil else { return }
+        let now = Date()
+        silence?.update(silenceConditions, at: now)
+        if silencePrompt != nil { silencePrompt = SilencePrompt(endsAt: silence?.autoEndDate(at: now)) }
+    }
+
+    private func noteAudio(level: Float, samples: Int) {
+        guard silence != nil else { return }
+        fedSamples += samples
+        silence?.heardAudio(
+            level: level,
+            recordedMs: UInt64(fedSamples) * 1_000 / UInt64(OggOpusEncoder.sampleRate),
+            at: Date())
+    }
+
+    private func tickSilenceGuard() async {
+        guard isInMeeting, silence != nil else { return }
+        let now = Date()
+        switch silence?.tick(at: now) ?? .none {
+        case .none:
+            break
+        case .prompt:
+            AppLog.recording.notice("nobody has spoken for a while; asking whether the meeting is over")
+            silencePrompt = SilencePrompt(endsAt: silence?.autoEndDate(at: now))
+            SilenceNotifications.ask(grace: silence?.config.grace ?? 0)
+        case .dismiss:
+            AppLog.recording.notice("speech resumed; silence question withdrawn")
+            silencePrompt = nil
+            SilenceNotifications.withdrawQuestion()
+        case .end:
+            await endBySilence(.timedOut)
+        }
+    }
+
+    /// "Keep recording", from the strip or the notification: the fifteen
+    /// minutes start again.
+    func keepRecording() {
+        guard silencePrompt != nil else { return }
+        AppLog.recording.notice("silence question answered: still in the meeting")
+        answerSilencePrompt()
+    }
+
+    /// "End meeting", from the strip or the notification. Cut like the guard's
+    /// own end — whoever answered has just confirmed the tail is an empty
+    /// room — but not announced as one: they know why it ended.
+    func endFromSilencePrompt() async {
+        guard silencePrompt != nil else { return }
+        await endBySilence(.confirmed)
+    }
+
+    /// The app came forward: the strip is on screen now, and the notification
+    /// asking the same thing is one too many.
+    func cameForward() {
+        if silencePrompt != nil { SilenceNotifications.withdrawQuestion() }
+    }
+
+    private func answerSilencePrompt() {
+        silence?.keepRecording(at: Date())
+        guard silencePrompt != nil else { return }
+        silencePrompt = nil
+        SilenceNotifications.withdrawQuestion()
+    }
+
+    private func endBySilence(_ ending: SilenceEnding) async {
+        guard isInMeeting, let app else { return }
+        silenceEnding = ending
+        await stop(app: app)
     }
 
     #if DEBUG

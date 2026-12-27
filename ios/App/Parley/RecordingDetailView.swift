@@ -910,6 +910,14 @@ struct RecordingDetailView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 6)
             }
+            // The silence guard ended this meeting: say why it stopped itself.
+            if let finished = endedMeeting?.finished, finished.id == summary.id,
+                finished.endedBySilence
+            {
+                SilenceEndedNote()
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 6)
+            }
             // Here rather than in the transcript: the strip is about the
             // whole recording, and it has to be readable from every tab.
             truncatedStrip(meta)

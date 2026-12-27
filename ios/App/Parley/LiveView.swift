@@ -140,7 +140,18 @@ struct LiveView: View {
             // have been turned on; checking here is what takes the "Open
             // Settings" button down without asking for another tap on record.
             .onChange(of: scenePhase) {
-                if scenePhase == .active { recorder.recheckMicrophonePermission() }
+                guard scenePhase == .active else { return }
+                recorder.recheckMicrophonePermission()
+                recorder.cameForward()
+            }
+            // The silence guard is asking whether the meeting is over. The
+            // question is on this screen, so this screen comes up: from the
+            // Library, and from the notification that asked it.
+            .onChange(of: recorder.silencePrompt != nil) {
+                if recorder.silencePrompt != nil { router.tab = .record }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: SilenceNotifications.openMeeting)) { _ in
+                if recorder.isInMeeting { router.tab = .record }
             }
             // The microphone is not coming back. End the meeting rather than
             // leave a recording on screen that records nothing — the audio up
@@ -276,6 +287,13 @@ struct LiveView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
             }
+            // The meeting ended itself and no result page took it over (the
+            // upload has not settled): say why here.
+            if recorder.finished?.endedBySilence == true {
+                SilenceEndedNote()
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+            }
             if dictation.window.isOpen() {
                 micWindowBar
             }
@@ -292,7 +310,11 @@ struct LiveView: View {
     /// discard, pause and end. The panel takes whatever height is left.
     private var meetingScreen: some View {
         VStack(spacing: 0) {
-            warningStrip
+            if let prompt = recorder.silencePrompt {
+                silenceStrip(prompt)
+            } else {
+                warningStrip
+            }
             meetingTopBar
             transcriptPanel
             controlDock
@@ -562,6 +584,44 @@ struct LiveView: View {
 
     private enum Warning {
         case micHeld, reconnecting, transcriptionStopped
+    }
+
+    /// The silence guard's question, in the warning strip's place and its
+    /// amber: it outranks the three above, because unanswered it ends the
+    /// meeting. The countdown is the system's own timer text, so nothing
+    /// here publishes once a second.
+    private func silenceStrip(_ prompt: MeetingRecorder.SilencePrompt) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if let endsAt = prompt.endsAt {
+                    Text(
+                        "Is the meeting over? It ends on its own in \(Text(timerInterval: Date()...max(Date(), endsAt), countsDown: true).monospacedDigit())."
+                    )
+                } else {
+                    Text("Is the meeting over?")
+                }
+            }
+            .font(.parley.caption)
+            .foregroundStyle(Color(.label))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 20) {
+                Button("Keep recording") { recorder.keepRecording() }
+                    .font(.parley.footnote.weight(.semibold))
+                Button("End meeting") { Task { await recorder.endFromSilencePrompt() } }
+                    .font(.parley.footnote)
+            }
+            .buttonStyle(.borderless)
+            .frame(minHeight: 36)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 2)
+        .background(Theme.warning.opacity(0.12))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.warning.opacity(0.35)).frame(height: 0.5)
+        }
+        .transition(.opacity)
     }
 
     /// Nothing is being recorded outranks the transcript pausing, which
@@ -1449,7 +1509,7 @@ struct LiveView: View {
     private func takeQuickRecord() {
         guard QuickRecordInbox.shared.take() else { return }
         guard !recorder.isBusy, !recorder.isInMeeting, app.hasAccount else { return }
-        Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey)) }
+        Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey), app: app) }
     }
 
     /// Start the meeting a draft's 開始 asked for, as the desktop's
@@ -1493,7 +1553,7 @@ struct LiveView: View {
         // Unstructured, as the record button's: `start` runs on through the
         // transcription handshake, which must not be cancelled by the next
         // request re-keying the task above.
-        Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey)) }
+        Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey), app: app) }
     }
 
     private func toggle() {
@@ -1503,7 +1563,7 @@ struct LiveView: View {
             // permission is the person holding the phone's call, as it is with
             // any other recorder, and asking every single time taught nothing
             // but a reflex tap.
-            Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey)) }
+            Task { await recorder.start(token: KeychainStore.get(AppState.tokenKey), app: app) }
         } else {
             // The gate in RootView normally keeps this unreachable, but a
             // session can expire while the app is open and on this screen.
@@ -1661,5 +1721,17 @@ enum CoachTransport {
             throw CloudError(status: 401, message: "Not signed in")
         }
         return try await cloud.liveSuggest(body)
+    }
+}
+
+/// One line where a meeting the silence guard ended is shown next — the record
+/// screen, or the meeting's result page — saying why it stopped by itself.
+struct SilenceEndedNote: View {
+    var body: some View {
+        Text(verbatim: SilenceNotifications.endedMessage)
+            .font(.parley.footnote)
+            .foregroundStyle(Color(.secondaryLabel))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

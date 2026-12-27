@@ -2884,6 +2884,24 @@
         }
       }
     },
+    "End meeting" : {
+      "comment" : "Answer to the silence guard's question",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End meeting"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束會議"
+          }
+        }
+      }
+    },
     "End now" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3836,6 +3854,42 @@
         }
       }
     },
+    "Is the meeting over?" : {
+      "comment" : "The silence guard's question: nobody has spoken for 15 minutes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Is the meeting over?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議結束了嗎？"
+          }
+        }
+      }
+    },
+    "Is the meeting over? It ends on its own in %@." : {
+      "comment" : "The silence guard's question on the live screen; %@ is a countdown such as 1:43",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Is the meeting over? It ends on its own in %@."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會議結束了嗎？%@ 後會自動結束並儲存。"
+          }
+        }
+      }
+    },
     "It has not reached the cloud. Deleting it cannot be undone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3951,6 +4005,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "繼續會議"
+          }
+        }
+      }
+    },
+    "Keep recording" : {
+      "comment" : "Answer to the silence guard's question",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep recording"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續錄音"
           }
         }
       }
@@ -5298,6 +5370,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有符合的錄音"
+          }
+        }
+      }
+    },
+    "No one has spoken for a while. The meeting ends on its own in %@." : {
+      "comment" : "Notification body for the silence guard's question; %@ is a duration such as 2 minutes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No one has spoken for a while. The meeting ends on its own in %@."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已經一段時間沒有人說話，會議會在 %@後自動結束並儲存。"
+          }
+        }
+      }
+    },
+    "No one spoke for a while, so the meeting was ended and saved." : {
+      "comment" : "Why a meeting stopped by itself (silence guard)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No one spoke for a while, so the meeting was ended and saved."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一段時間沒有人說話，會議已自動結束並儲存。"
           }
         }
       }
