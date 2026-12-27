@@ -14,6 +14,7 @@ import com.pathors.parley.audio.MicCapture
 import com.pathors.parley.audio.MicCaptureException
 import com.pathors.parley.audio.MicRecoveryState
 import com.pathors.parley.audio.OggOpusEncoder
+import com.pathors.parley.audio.OggTrim
 import com.pathors.parley.audio.OpusEncodeException
 import com.pathors.parley.audio.PlatformSilenceEdge
 import com.pathors.parley.audio.StorageHeadroom
@@ -163,6 +164,14 @@ enum class MeetingFailure {
      * [com.pathors.parley.audio.StorageHeadroom].
      */
     STORAGE_FULL,
+
+    /**
+     * Nobody spoke for a quarter of an hour and nobody answered when asked
+     * whether the meeting was over, so the silence guard ended it
+     * ([SilenceGuard]). Not a fault: the recording is saved like any other,
+     * and this is only here so the screen can say why it stopped.
+     */
+    SILENCE,
     UPLOAD_FAILED,
     UNKNOWN,
 }
@@ -256,6 +265,15 @@ interface LiveMeeting {
      * Defaulted for the same reason as [micRecovery].
      */
     val storageLow: StateFlow<Boolean> get() = LiveMeetingDefaults.NOT_LOW
+
+    /**
+     * True while the meeting is being asked whether it is over: nothing has
+     * been said for a quarter of an hour, and it ends itself in two minutes
+     * unless someone speaks or answers. See [SilenceGuard].
+     *
+     * Defaulted for the same reason as [micRecovery].
+     */
+    val silencePrompt: StateFlow<Boolean> get() = LiveMeetingDefaults.NOT_ASKING
 }
 
 /**
@@ -266,6 +284,7 @@ interface LiveMeeting {
 internal object LiveMeetingDefaults {
     val HOLDING: StateFlow<MicRecoveryState> = MutableStateFlow(MicRecoveryState.Holding)
     val NOT_LOW: StateFlow<Boolean> = MutableStateFlow(false)
+    val NOT_ASKING: StateFlow<Boolean> = MutableStateFlow(false)
 }
 
 private const val TAG = "MeetingSession"
@@ -362,6 +381,8 @@ class MeetingSession(
      * the lock, before reopening it — see [reopenMic].
      */
     private val onResumedByUser: (PausableMeeting) -> MicReopenGate? = { null },
+    /** How long the silence guard waits; shortened only by a debug build. */
+    silenceTiming: SilenceTiming = SilenceTiming(),
 ) : LiveMeeting, PausableMeeting {
     private val mic = MicCapture(context)
 
@@ -393,6 +414,12 @@ class MeetingSession(
 
     /** RMS of the last microphone chunk, 0..1 — drives the level meter. */
     override val level: StateFlow<Float> get() = mic.level
+
+    /** Asks whether a meeting gone quiet is over, and ends it unanswered. */
+    private val silenceGuard = SilenceGuard(now = SystemClock::elapsedRealtime, timing = silenceTiming)
+
+    private val _silencePrompt = MutableStateFlow(false)
+    override val silencePrompt: StateFlow<Boolean> = _silencePrompt.asStateFlow()
 
     /** Wall-clock start, carried into the recording's `createdAt`. */
     val startedAtMs: Long = System.currentTimeMillis()
@@ -441,6 +468,7 @@ class MeetingSession(
      */
     @Volatile private var micReopenJob: Job? = null
     private var storageJob: Job? = null
+    private var silenceJob: Job? = null
     private var micMonitor: AudioManager.AudioRecordingCallback? = null
     private var foregroundMonitor: Application.ActivityLifecycleCallbacks? = null
 
@@ -575,6 +603,7 @@ class MeetingSession(
         startMicMonitor()
         startForegroundMonitor()
         startStorageWatch()
+        startSilenceGuard()
 
         val pipeline = CapturePipeline(
             audio = { chunk -> encoder.append(chunk) },
@@ -606,6 +635,9 @@ class MeetingSession(
         when (event) {
             is SttRelayEvent.Segment -> {
                 upsert(event.segment)
+                // The tail still being spoken counts as much as a final run:
+                // either is somebody talking.
+                if (event.segment.text.isNotBlank()) silenceGuard.onSpeech()
                 // Throttled inside; the tentative tail is never persisted, so
                 // only a final is worth a write.
                 if (event.segment.isPersistedFinal()) sidecar?.changed()
@@ -964,6 +996,68 @@ class MeetingSession(
         if (finishRequested) job.cancel()
     }
 
+    /**
+     * Run the [SilenceGuard] for as long as the meeting records. It ticks on
+     * the session's scope, which the foreground service keeps alive, so it
+     * asks and ends whether or not a screen is showing.
+     *
+     * The end is launched as its own job, as [startStorageWatch]'s is:
+     * [quiesce] cancels this one.
+     */
+    private fun startSilenceGuard() {
+        if (finishRequested) return
+        val job = scope.launch {
+            launch { mic.level.collect(silenceGuard::onLevel) }
+            while (true) {
+                delay(SilenceGuard.TICK_MS)
+                when (silenceGuard.tick(listening())) {
+                    SilenceGuard.Step.PROMPT -> {
+                        Log.i(TAG, "nothing heard for a while; asking whether the meeting is over")
+                        _silencePrompt.value = true
+                    }
+
+                    SilenceGuard.Step.DISMISS -> {
+                        Log.i(TAG, "silence prompt withdrawn")
+                        _silencePrompt.value = false
+                    }
+
+                    SilenceGuard.Step.END -> {
+                        val trim = silenceGuard.trimsAfterLastWords
+                        scope.launch { stopForSilence(trim) }
+                        return@launch
+                    }
+
+                    SilenceGuard.Step.NONE -> Unit
+                }
+            }
+        }
+        silenceJob = job
+        if (finishRequested) job.cancel()
+    }
+
+    /** What the guard can go by right now — see [SilenceGuard.Listening]. */
+    private fun listening(): SilenceGuard.Listening {
+        val issue = _issue.value
+        return when {
+            _state.value == MeetingState.Paused -> SilenceGuard.Listening.PAUSED
+            _state.value != MeetingState.Recording -> SilenceGuard.Listening.LINK_DOWN
+            issue == TranscriptionIssue.RECONNECTING -> SilenceGuard.Listening.LINK_DOWN
+            // Out of quota, refused or signed out: no transcript is coming, so
+            // the microphone's level is the only witness left.
+            issue != null -> SilenceGuard.Listening.AUDIO
+            else -> SilenceGuard.Listening.TRANSCRIPT
+        }
+    }
+
+    /**
+     * The prompt's "Keep recording": the meeting is still on, and the guard
+     * starts counting again from now.
+     */
+    fun keepRecording() {
+        if (silenceGuard.keepRecording()) Log.i(TAG, "silence prompt answered: still in the meeting")
+        _silencePrompt.value = false
+    }
+
     private fun upsert(segment: TranscriptSegment) {
         synchronized(byId) {
             if (segment.text.isEmpty()) {
@@ -1049,6 +1143,9 @@ class MeetingSession(
         clock = clock.paused(SystemClock.elapsedRealtime())
         publishElapsed()
         mic.pause()
+        // Pausing is an answer: whoever paused is here.
+        silenceGuard.reset()
+        _silencePrompt.value = false
         cancelRedials()
         _issue.compareAndSet(TranscriptionIssue.RECONNECTING, null)
         // Chunks still in flight are counted by the bridge but reach no leg.
@@ -1197,6 +1294,25 @@ class MeetingSession(
     }
 
     /**
+     * Save and stop because the [SilenceGuard] asked whether the meeting was
+     * over and nobody answered.
+     *
+     * The ordinary stop in every respect but two: the terminal state says why
+     * it ended, and when [trimAfterLastWords] the recording is cut a little
+     * after the last transcribed words instead of carrying the empty room that
+     * followed them.
+     */
+    private suspend fun stopForSilence(trimAfterLastWords: Boolean) {
+        if (!beginFinishing()) return
+        Log.i(TAG, "meeting ended by the silence guard (trim=$trimAfterLastWords)")
+        quiesce()
+        withTimeoutOrNull(CAPTURE_JOIN_TIMEOUT_MS) { captureJob?.join() }
+        bridge.discard()
+        closeRelay()
+        save(interruptedBy = MeetingFailure.SILENCE, detail = null, trimAfterLastWords = trimAfterLastWords)
+    }
+
+    /**
      * [stopInterrupted] for a failure raised *by the capture coroutine itself*.
      *
      * Identical except that it must not wait for the capture job: it is running
@@ -1247,6 +1363,9 @@ class MeetingSession(
         pauseLatch.atomically<Unit> { cancelRedials() }
         storageJob?.cancel()
         storageJob = null
+        silenceJob?.cancel()
+        silenceJob = null
+        _silencePrompt.value = false
         runCatching { stopMicMonitor() }
         runCatching { stopForegroundMonitor() }
         runCatching { mic.stop() }
@@ -1270,7 +1389,11 @@ class MeetingSession(
      * Close the container, hand the file to the upload queue, publish the
      * outcome. Runs at most once per session.
      */
-    private suspend fun save(interruptedBy: MeetingFailure?, detail: String?) =
+    private suspend fun save(
+        interruptedBy: MeetingFailure?,
+        detail: String?,
+        trimAfterLastWords: Boolean = false,
+    ) =
         saveMutex.withLock {
             if (saved) return@withLock
             saved = true
@@ -1297,13 +1420,18 @@ class MeetingSession(
             }
 
             _state.value = MeetingState.Uploading
+            val durationMs = if (trimAfterLastWords) {
+                withContext(Dispatchers.IO) { trimToLastWords(audio, encoder.durationMs) }
+            } else {
+                encoder.durationMs
+            }
             val chosen = choices()
             val id = try {
                 uploader.enqueue(
                     EnqueueRequest(
                         audio = audio,
                         title = chosen.typedTitle ?: title,
-                        durationMs = encoder.durationMs.toDouble(),
+                        durationMs = durationMs.toDouble(),
                         segments = finalSegments(),
                         startedAtMs = startedAtMs,
                         source = RecordingSource.LIVE,
@@ -1423,6 +1551,26 @@ class MeetingSession(
     } catch (t: Throwable) {
         Log.e(TAG, "could not finalise ${encoder.file.name}; keeping what is on disk", t)
         encoder.file.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    /**
+     * Cut [audio] a little after the last transcribed words, for a meeting the
+     * silence guard ended — see [SilenceGuard.keepMs] for where, and for the
+     * meetings it leaves whole. Any trouble leaves the recording as it was: a
+     * file that is too long is still the meeting.
+     *
+     * @return the recording's duration afterwards.
+     */
+    private fun trimToLastWords(audio: File, durationMs: Long): Long {
+        val keepMs = SilenceGuard.keepMs(finalSegments(), durationMs) ?: return durationMs
+        return try {
+            val kept = OggTrim.truncate(audio, keepMs) ?: return durationMs
+            Log.i(TAG, "silence guard kept ${kept}ms of ${durationMs}ms")
+            kept
+        } catch (t: Throwable) {
+            Log.w(TAG, "could not trim ${audio.name}; keeping all of it", t)
+            durationMs
+        }
     }
 
     /**

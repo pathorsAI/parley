@@ -111,6 +111,11 @@ class MeetingService : Service() {
                 return START_NOT_STICKY
             }
 
+            ACTION_KEEP_RECORDING -> {
+                handleKeepRecording()
+                return START_NOT_STICKY
+            }
+
             ACTION_DEMO_NOTIFICATION -> {
                 handleDemoNotification(intent)
                 return START_NOT_STICKY
@@ -135,6 +140,21 @@ class MeetingService : Service() {
         // watch the session too, or the notification never flips.
         if (observerJob == null) observe(session)
         if (pause) session.pause() else session.resume()
+    }
+
+    /** "Keep recording", from the silence prompt on screen or in the notification. */
+    private fun handleKeepRecording() {
+        if (!ensureForeground()) {
+            foregroundRefused()
+            return
+        }
+        val session = _activeSession.value
+        if (session == null) {
+            stopSelfAndForeground()
+            return
+        }
+        if (observerJob == null) observe(session)
+        session.keepRecording()
     }
 
     /** The notification and nothing else — see [startDemoNotification]. */
@@ -233,9 +253,20 @@ class MeetingService : Service() {
     private fun observe(session: MeetingSession) {
         observerJob?.cancel()
         observerJob = serviceScope.launch {
+            // The silence guard asking, or no longer asking: the notification
+            // carries the question and its two answers, so a phone in a pocket
+            // can be answered without opening Parley.
+            launch {
+                session.silencePrompt.collect {
+                    if (inForeground && session.state.value.isInProgress) {
+                        repostNotification(session, session.state.value)
+                    }
+                }
+            }
             var previous: MeetingState? = null
             session.state.collect { state ->
                 if (state is MeetingState.Failed || state is MeetingState.Finished) {
+                    if (endedBySilence(state)) postEndedBySilence()
                     stopSelfAndForeground()
                 }
                 val pauseEdge = state == MeetingState.Paused ||
@@ -246,6 +277,32 @@ class MeetingService : Service() {
         }
     }
 
+    private fun endedBySilence(state: MeetingState): Boolean = when (state) {
+        is MeetingState.Finished -> state.interruptedBy == MeetingFailure.SILENCE
+        is MeetingState.Failed -> state.reason == MeetingFailure.SILENCE
+        else -> false
+    }
+
+    /**
+     * Say that the silence guard ended the meeting, and that it is saved. The
+     * person it is for walked away from the phone, so the record screen's line
+     * alone would wait until they happen to open Parley; this is there when
+     * they next look at the phone. Its own id, because the ongoing
+     * notification leaves with the service.
+     */
+    private fun postEndedBySilence() {
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_recording)
+            .setContentTitle(getString(R.string.notification_silence_ended_title))
+            .setContentText(getString(R.string.notification_silence_ended_text))
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+        getSystemService(NotificationManager::class.java)?.notify(ENDED_NOTIFICATION_ID, notification)
+    }
+
     /**
      * `notify`, not `startForeground` again: a microphone-typed
      * `startForeground` from the background is what Android 14 restricts.
@@ -254,6 +311,7 @@ class MeetingService : Service() {
         val notification = buildNotification(
             paused = state == MeetingState.Paused,
             whenMs = System.currentTimeMillis() - session.elapsedMs.value,
+            asking = session.silencePrompt.value,
         )
         getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
     }
@@ -272,6 +330,8 @@ class MeetingService : Service() {
             title = defaultTitle(this, startedAt),
         )
         _activeSession.value = session
+        // The last meeting's "ended after a long silence" is old news now.
+        getSystemService(NotificationManager::class.java)?.cancel(ENDED_NOTIFICATION_ID)
         observe(session)
         session.start()
     }
@@ -358,21 +418,38 @@ class MeetingService : Service() {
         }
     }
 
-    private fun buildNotification(paused: Boolean, whenMs: Long): Notification {
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java)
-                .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java)
+            .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /**
+     * @param asking the silence guard is asking whether the meeting is over:
+     *   the notification carries the question, with Keep recording and End
+     *   meeting in place of Pause and Stop.
+     */
+    private fun buildNotification(paused: Boolean, whenMs: Long, asking: Boolean = false): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentIntent(open)
+            .setContentIntent(openApp())
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        if (asking && !paused) {
+            return builder
+                .setContentTitle(getString(R.string.notification_silence_prompt_title))
+                .setContentText(getString(R.string.notification_silence_prompt_text))
+                .setWhen(whenMs)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .addAction(0, getString(R.string.action_keep_recording), serviceAction(ACTION_KEEP_RECORDING, 4))
+                .addAction(0, getString(R.string.action_end_meeting), serviceAction(ACTION_STOP, 1))
+                .build()
+        }
         if (paused) {
             builder
                 .setContentTitle(getString(R.string.notification_title_paused))
@@ -449,10 +526,14 @@ class MeetingService : Service() {
         private const val ACTION_DISCARD = "com.pathors.parley.action.DISCARD_MEETING"
         private const val ACTION_PAUSE = "com.pathors.parley.action.PAUSE_MEETING"
         private const val ACTION_RESUME = "com.pathors.parley.action.RESUME_MEETING"
+        private const val ACTION_KEEP_RECORDING = "com.pathors.parley.action.KEEP_RECORDING"
         private const val ACTION_DEMO_NOTIFICATION = "com.pathors.parley.action.DEMO_NOTIFICATION"
         private const val EXTRA_DEMO_ELAPSED_MS = "com.pathors.parley.extra.DEMO_ELAPSED_MS"
         private const val CHANNEL_ID = "meeting-recording"
         private const val NOTIFICATION_ID = 1001
+
+        /** "Ended after a long silence" — outlives the service, unlike [NOTIFICATION_ID]. */
+        private const val ENDED_NOTIFICATION_ID = 1002
 
         /**
          * The live instance, so [clear] can stop a service the UI has finished
@@ -520,6 +601,10 @@ class MeetingService : Service() {
         /** Resume a paused recording on the same file. */
         fun requestResume(context: Context): Boolean =
             startService(context, Intent(context, MeetingService::class.java).setAction(ACTION_RESUME))
+
+        /** Answer the silence prompt: the meeting is still on. */
+        fun requestKeepRecording(context: Context): Boolean =
+            startService(context, Intent(context, MeetingService::class.java).setAction(ACTION_KEEP_RECORDING))
 
         /**
          * Throw the recording away: no file, no upload, no library entry.

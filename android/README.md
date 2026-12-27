@@ -45,6 +45,19 @@ cd android
 ./gradlew installDebug           # onto a connected device/emulator
 ```
 
+### Trying the silence guard
+
+A live meeting asks "is the meeting over?" after 15 minutes without speech and
+ends itself 2 minutes later (`meeting/SilenceGuard.kt`). A debug build reads
+shorter times, in seconds, from a file in the app's external files directory:
+
+```bash
+adb shell 'echo "30 20" > /sdcard/Android/data/com.pathors.parley/files/silence-guard.txt'
+```
+
+That asks after 30 s and ends 20 s later, from the next meeting on. Delete the
+file to go back to the real times. A release build never reads it.
+
 Dependencies are checksum-pinned in `gradle/verification-metadata.xml`. Adding
 or bumping one means regenerating it — see RELEASING.md §8, which also explains
 why all three `aapt2` host classifiers have to stay listed.

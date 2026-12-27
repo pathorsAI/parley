@@ -15,6 +15,8 @@
     <string name="action_stop">停止</string>
     <string name="action_pause_recording">暫停</string>
     <string name="action_resume_recording">繼續錄音</string>
+    <string name="action_keep_recording">繼續錄音</string>
+    <string name="action_end_meeting">結束會議</string>
     <string name="action_copy">複製</string>
     <string name="action_share">分享</string>
     <string name="action_clear">清除</string>
@@ -131,6 +133,8 @@
     <string name="meeting_stopped_mic_permission">提前結束——麥克風權限被關閉</string>
     <string name="meeting_stopped_storage">提前結束——手機儲存空間不足</string>
     <string name="meeting_stopped_other">提前結束——發生了未預期的錯誤</string>
+    <string name="meeting_stopped_silence">已自動結束——15 分鐘沒有人說話</string>
+    <string name="meeting_silence_prompt">已經 15 分鐘沒有人說話，會議結束了嗎？2 分鐘後會自動結束並儲存。</string>
     <string name="meeting_name_placeholder">未命名的會議</string>
     <string name="meeting_name_label">會議名稱</string>
     <string name="meeting_folder_add">放進資料夾</string>
@@ -354,6 +358,10 @@
     <string name="notification_text">點一下回到 Parley。</string>
     <string name="notification_title_paused">會議錄音已暫停</string>
     <string name="notification_text_paused">麥克風已關閉，可在此繼續或停止錄音。</string>
+    <string name="notification_silence_prompt_title">會議結束了嗎？</string>
+    <string name="notification_silence_prompt_text">已經 15 分鐘沒有人說話，2 分鐘後會自動結束並儲存。</string>
+    <string name="notification_silence_ended_title">會議已自動結束</string>
+    <string name="notification_silence_ended_text">15 分鐘沒有人說話，錄音已儲存。</string>
 
     <!-- 交給使用者自己的 AI。與 iOS 字串表逐字相同。 -->
     <string name="handoff_preamble">你是我的會議分析助理。以下是一場會議的完整逐字稿，請先讀完，再回答：</string>

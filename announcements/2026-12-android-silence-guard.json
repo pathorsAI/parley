@@ -1,0 +1,22 @@
+{
+  "id": "2026-12-android-silence-guard",
+  "ships": { "android": "1.32" },
+  "kind": "new",
+  "audience": "all",
+  "copy": {
+    "zh-Hant": {
+      "badge": "新功能",
+      "title": "忘了按結束，Parley 會幫你收尾",
+      "body": "會議中 15 分鐘沒有人說話，Parley 會問你會議是不是結束了，在畫面上或通知裡都能回答。2 分鐘內沒有回應，就自動結束並存檔，不會再錄下好幾個小時的空房間。",
+      "also": "自動結束時，錄音會裁到最後一句話之後 30 秒，沒有逐字稿的會議則完整保留。暫停中或轉錄重新連線時不會計時。",
+      "button": "好"
+    },
+    "en": {
+      "badge": "New",
+      "title": "Forgot to press End? Parley wraps up for you",
+      "body": "When nobody has spoken for 15 minutes, Parley asks whether the meeting is over. Answer on screen or from the notification. With no answer in 2 minutes it ends and saves the meeting, instead of recording hours of an empty room.",
+      "also": "A meeting ended this way is cut 30 seconds after its last words; one with no transcript is kept whole. Time spent paused, or while transcription is reconnecting, does not count.",
+      "button": "Got it"
+    }
+  }
+}
