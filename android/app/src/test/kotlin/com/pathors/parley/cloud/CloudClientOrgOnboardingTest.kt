@@ -132,6 +132,25 @@ class CloudClientOrgOnboardingTest {
     }
 
     @Test
+    fun `an account with an unverified email has no invitations`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(403).setBody(
+                """{"code":"EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION","message":"Email verification required to view or list invitations for the session email"}""",
+            ),
+        )
+
+        assertEquals(emptyList<CloudInvitation>(), client().myInvitations())
+    }
+
+    @Test(expected = CloudException::class)
+    fun `any other refusal to list invitations still throws`() {
+        runBlocking {
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"FORBIDDEN","message":"no"}"""))
+            client().myInvitations()
+        }
+    }
+
+    @Test
     fun `invitations read the wrapped shape and epoch milliseconds`() = runBlocking {
         ok("""{"invitations":[{"id":"i-1","organizationId":"o-1","status":"pending","expiresAt":1900000000000}]}""")
 

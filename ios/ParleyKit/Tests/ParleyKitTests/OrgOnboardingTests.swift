@@ -98,6 +98,30 @@ final class OrgOnboardingTests: XCTestCase {
         XCTAssertEqual(OrgStubProtocol.requests.first?.url?.path, "/auth/organization/list-user-invitations")
     }
 
+    func testAnAccountWithAnUnverifiedEmailHasNoInvitations() async throws {
+        OrgStubProtocol.handler = { [self] _ in
+            (
+                403,
+                json([
+                    "code": "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION",
+                    "message": "Email verification required to view or list invitations for the session email",
+                ])
+            )
+        }
+        let invitations = try await stubbedCloud().myInvitations()
+        XCTAssertEqual(invitations.map(\.id), [])
+    }
+
+    func testAnyOtherRefusalToListInvitationsStillThrows() async {
+        OrgStubProtocol.handler = { [self] _ in (403, json(["code": "FORBIDDEN", "message": "no"])) }
+        do {
+            _ = try await stubbedCloud().myInvitations()
+            XCTFail("expected a CloudError")
+        } catch {
+            XCTAssertEqual((error as? CloudError)?.status, 403)
+        }
+    }
+
     func testInvitationsReadTheWrappedShapeAndEpochMilliseconds() async throws {
         OrgStubProtocol.handler = { [self] _ in
             (
