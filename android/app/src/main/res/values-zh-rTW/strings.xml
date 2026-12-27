@@ -354,6 +354,8 @@
     <!-- Foreground service notification -->
     <string name="notification_channel_name">會議錄音</string>
     <string name="notification_channel_description">Parley 正在錄製會議時顯示。</string>
+    <string name="notification_reminders_channel_name">會議提醒</string>
+    <string name="notification_reminders_channel_description">會議中很久沒有人說話時詢問是否結束，以及通知你 Parley 已自動結束會議。</string>
     <string name="notification_title">正在錄製會議</string>
     <string name="notification_text">點一下回到 Parley。</string>
     <string name="notification_title_paused">會議錄音已暫停</string>

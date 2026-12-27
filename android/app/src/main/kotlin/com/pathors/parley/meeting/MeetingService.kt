@@ -83,6 +83,9 @@ class MeetingService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var observerJob: Job? = null
 
+    /** The silence guard's own notifications, on the channel that rings. */
+    private val silenceNotices by lazy { SilenceNotices(applicationContext) }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -263,18 +266,30 @@ class MeetingService : Service() {
     }
 
     /**
-     * The silence guard asking, or no longer asking: the notification carries
-     * the question and its two answers, so a phone in a pocket can be answered
-     * without opening Parley.
+     * The silence guard asking, or no longer asking. The question goes out as
+     * its own notification on the channel that rings ([SilenceNotices]), so a
+     * phone face-down on the table still gets someone's attention, and comes
+     * down the moment it is answered, withdrawn or moot. The ongoing recording
+     * notification is left exactly as it is.
      */
     private fun onSilencePrompt(session: MeetingSession) {
-        val state = session.state.value
-        if (inForeground && state.isInProgress) repostNotification(session, state)
+        if (showsSilencePrompt(session.silencePrompt.value, session.state.value)) {
+            silenceNotices.showPrompt(
+                open = openApp(),
+                keepRecording = serviceAction(ACTION_KEEP_RECORDING, 4),
+                endMeeting = serviceAction(ACTION_STOP, 1),
+            )
+        } else {
+            silenceNotices.cancelPrompt()
+        }
     }
 
     private fun onSessionState(session: MeetingSession, previous: MeetingState?, state: MeetingState) {
+        // Paused, finishing or over: the question is no longer being asked,
+        // whatever order the two flows report it in.
+        if (!showsSilencePrompt(session.silencePrompt.value, state)) silenceNotices.cancelPrompt()
         if (state is MeetingState.Failed || state is MeetingState.Finished) {
-            if (endedBySilence(state)) postEndedBySilence()
+            if (endedBySilence(state)) silenceNotices.showEnded(openApp())
             stopSelfAndForeground()
         }
         val pauseEdge = state == MeetingState.Paused ||
@@ -289,26 +304,6 @@ class MeetingService : Service() {
     }
 
     /**
-     * Say that the silence guard ended the meeting, and that it is saved. The
-     * person it is for walked away from the phone, so the record screen's line
-     * alone would wait until they happen to open Parley; this is there when
-     * they next look at the phone. Its own id, because the ongoing
-     * notification leaves with the service.
-     */
-    private fun postEndedBySilence() {
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentTitle(getString(R.string.notification_silence_ended_title))
-            .setContentText(getString(R.string.notification_silence_ended_text))
-            .setContentIntent(openApp())
-            .setAutoCancel(true)
-            .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
-        getSystemService(NotificationManager::class.java)?.notify(ENDED_NOTIFICATION_ID, notification)
-    }
-
-    /**
      * `notify`, not `startForeground` again: a microphone-typed
      * `startForeground` from the background is what Android 14 restricts.
      */
@@ -316,7 +311,6 @@ class MeetingService : Service() {
         val notification = buildNotification(
             paused = state == MeetingState.Paused,
             whenMs = System.currentTimeMillis() - session.elapsedMs.value,
-            asking = session.silencePrompt.value,
         )
         getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
     }
@@ -336,7 +330,7 @@ class MeetingService : Service() {
         )
         _activeSession.value = session
         // The last meeting's "ended after a long silence" is old news now.
-        getSystemService(NotificationManager::class.java)?.cancel(ENDED_NOTIFICATION_ID)
+        silenceNotices.cancelEnded()
         observe(session)
         session.start()
     }
@@ -390,6 +384,8 @@ class MeetingService : Service() {
     private fun stopSelfAndForeground() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         inForeground = false
+        // Nothing is left to ask about once the service lets go.
+        silenceNotices.cancelPrompt()
         stopSelf()
     }
 
@@ -397,6 +393,7 @@ class MeetingService : Service() {
         super.onDestroy()
         if (instance === this) instance = null
         serviceScope.cancel()
+        silenceNotices.cancelPrompt()
 
         // A session still recording when the service dies (task swiped away, low
         // memory) has lost its permission to hold the microphone. That is one
@@ -431,12 +428,7 @@ class MeetingService : Service() {
         PendingIntent.FLAG_IMMUTABLE,
     )
 
-    /**
-     * @param asking the silence guard is asking whether the meeting is over:
-     *   the notification carries the question, with Keep recording and End
-     *   meeting in place of Pause and Stop.
-     */
-    private fun buildNotification(paused: Boolean, whenMs: Long, asking: Boolean = false): Notification {
+    private fun buildNotification(paused: Boolean, whenMs: Long): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_recording)
             .setContentIntent(openApp())
@@ -444,17 +436,6 @@ class MeetingService : Service() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        if (asking && !paused) {
-            return builder
-                .setContentTitle(getString(R.string.notification_silence_prompt_title))
-                .setContentText(getString(R.string.notification_silence_prompt_text))
-                .setWhen(whenMs)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
-                .addAction(0, getString(R.string.action_keep_recording), serviceAction(ACTION_KEEP_RECORDING, 4))
-                .addAction(0, getString(R.string.action_end_meeting), serviceAction(ACTION_STOP, 1))
-                .build()
-        }
         if (paused) {
             builder
                 .setContentTitle(getString(R.string.notification_title_paused))
@@ -524,6 +505,7 @@ class MeetingService : Service() {
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+        silenceNotices.ensureChannel()
     }
 
     companion object {
@@ -536,9 +518,6 @@ class MeetingService : Service() {
         private const val EXTRA_DEMO_ELAPSED_MS = "com.pathors.parley.extra.DEMO_ELAPSED_MS"
         private const val CHANNEL_ID = "meeting-recording"
         private const val NOTIFICATION_ID = 1001
-
-        /** "Ended after a long silence" — outlives the service, unlike [NOTIFICATION_ID]. */
-        private const val ENDED_NOTIFICATION_ID = 1002
 
         /**
          * The live instance, so [clear] can stop a service the UI has finished
