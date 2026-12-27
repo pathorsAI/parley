@@ -16,6 +16,8 @@
     <string name="action_stop">Stop</string>
     <string name="action_pause_recording">Pause</string>
     <string name="action_resume_recording">Resume</string>
+    <string name="action_keep_recording">Keep recording</string>
+    <string name="action_end_meeting">End meeting</string>
     <string name="action_copy">Copy</string>
     <string name="action_share">Share</string>
     <string name="action_clear">Clear</string>
@@ -133,6 +135,8 @@
     <string name="meeting_stopped_mic_permission">Stopped early — microphone access was turned off</string>
     <string name="meeting_stopped_storage">Stopped early — this phone ran out of storage</string>
     <string name="meeting_stopped_other">Stopped early — something went wrong</string>
+    <string name="meeting_stopped_silence">Ended automatically — nobody spoke for 15 minutes</string>
+    <string name="meeting_silence_prompt">Nobody has spoken for 15 minutes — is the meeting over? It ends and saves itself in 2 minutes.</string>
     <string name="meeting_name_placeholder">Untitled meeting</string>
     <string name="meeting_name_label">Meeting name</string>
     <string name="meeting_folder_add">Add to folder</string>
@@ -361,6 +365,10 @@
     <string name="notification_text">Tap to return to Parley.</string>
     <string name="notification_title_paused">Meeting recording paused</string>
     <string name="notification_text_paused">The microphone is off. Resume or stop from here.</string>
+    <string name="notification_silence_prompt_title">Is the meeting over?</string>
+    <string name="notification_silence_prompt_text">Nobody has spoken for 15 minutes. It ends and saves itself in 2 minutes.</string>
+    <string name="notification_silence_ended_title">Meeting ended automatically</string>
+    <string name="notification_silence_ended_text">Nobody spoke for 15 minutes. The recording is saved.</string>
 
     <!-- Hand-off to the user's own AI. Word for word the iOS catalogue
          (ios/App/Parley/Localizable.xcstrings): the same meeting hands off

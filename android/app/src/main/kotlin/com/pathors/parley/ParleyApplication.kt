@@ -44,6 +44,7 @@ import com.pathors.parley.kit.ImportSplitPlan
 import com.pathors.parley.meeting.MeetingService
 import com.pathors.parley.meeting.MeetingSession
 import com.pathors.parley.meeting.MeetingState
+import com.pathors.parley.meeting.SilenceTiming
 import com.pathors.parley.kit.GettingStartedStep
 import com.pathors.parley.meeting.RecordingFiles
 import com.pathors.parley.onboarding.AnnouncementStore
@@ -733,7 +734,20 @@ class AppContainer(private val app: Application) {
             // The user's Resume beats a pause the voice keyboard made, and stops
             // a dictation still recording over the meeting's microphone.
             onResumedByUser = meetingHandoff::onMeetingResumedByUser,
+            silenceTiming = debugSilenceTiming(context) ?: SilenceTiming(),
         )
+
+    /**
+     * Debug builds only: `silence-guard.txt` in the app's external files
+     * directory, holding "<prompt seconds> <grace seconds>", shortens the
+     * silence guard so its flow can be tried in a minute instead of
+     * seventeen (`android/README.md`). A release build never reads it.
+     */
+    private fun debugSilenceTiming(context: Context): SilenceTiming? {
+        if (!BuildConfig.DEBUG) return null
+        val dir = context.getExternalFilesDir(null) ?: return null
+        return runCatching { SilenceTiming.parse(File(dir, "silence-guard.txt").readText()) }.getOrNull()
+    }
 
     /**
      * Start importing [uri], replacing (and cancelling) any previous import.

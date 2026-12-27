@@ -78,6 +78,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -378,6 +379,7 @@ private fun serviceActions(context: Context, shown: LiveMeeting?, onStart: () ->
             MeetingService.requestPause(context)
         }
     },
+    onKeepRecording = { MeetingService.requestKeepRecording(context) },
 )
 
 /**
@@ -524,6 +526,8 @@ private class MeetingActions(
     val onStop: () -> Unit,
     val onDiscard: () -> Unit,
     val onTogglePause: () -> Unit,
+    /** The silence prompt's "Keep recording". */
+    val onKeepRecording: () -> Unit = {},
 )
 
 /** The flows a screen with no meeting reads: nothing said, nothing heard, the clock at rest. */
@@ -565,6 +569,7 @@ private fun MeetingContent(
     val micSilenced by (session?.micSilenced ?: NoMeeting.silenced).collectAsState()
     val micRecovery by (session?.micRecovery ?: NoMeeting.recovery).collectAsState()
     val storageLow by (session?.storageLow ?: NoMeeting.silenced).collectAsState()
+    val silencePrompt by (session?.silencePrompt ?: NoMeeting.silenced).collectAsState()
     val inMeeting = showsMeeting(state)
 
     RecordingStartedHaptic(state)
@@ -638,6 +643,15 @@ private fun MeetingContent(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
             }
+        }
+        // Above the dock for the same reason: it is a question about the
+        // meeting, answered with the meeting's own controls in reach.
+        if (silencePrompt && isLive(state)) {
+            SilencePrompt(
+                onKeepRecording = actions.onKeepRecording,
+                onEndMeeting = actions.onStop,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
         }
         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
         Dock(
@@ -1847,7 +1861,7 @@ private fun OutcomeLines(state: MeetingState) {
         MeetingState.Uploading -> listOf(statusLabel(state) to MaterialTheme.colorScheme.onSurfaceVariant)
         is MeetingState.Finished -> if (state.interruptedBy != null) {
             listOf(
-                stringResource(R.string.meeting_interrupted) to MaterialTheme.colorScheme.onSurface,
+                interruptedHeadline(state.interruptedBy) to MaterialTheme.colorScheme.onSurface,
                 finishedOutcomeText(state) to MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
@@ -1967,6 +1981,38 @@ internal fun MicRecoveryPrompt(
     )
 }
 
+/**
+ * Why a meeting the user did not end stopped. The silence guard's ending is
+ * not a fault, so it says what happened rather than "cut short".
+ */
+@Composable
+private fun interruptedHeadline(reason: MeetingFailure): String = stringResource(
+    if (reason == MeetingFailure.SILENCE) R.string.meeting_stopped_silence else R.string.meeting_interrupted,
+)
+
+/**
+ * "Is the meeting over?" — nothing has been said for a quarter of an hour, and
+ * the meeting ends itself in two minutes unless someone speaks or answers here
+ * (`meeting/SilenceGuard`). The desktop's banner, with the same two answers.
+ */
+@Composable
+private fun SilencePrompt(onKeepRecording: () -> Unit, onEndMeeting: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
+            Text(text = stringResource(R.string.meeting_silence_prompt), style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onEndMeeting) { Text(stringResource(R.string.action_end_meeting)) }
+                TextButton(onClick = onKeepRecording) { Text(stringResource(R.string.action_keep_recording)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun statusLabel(state: MeetingState): String = when (state) {
     MeetingState.Idle, MeetingState.Connecting -> stringResource(R.string.meeting_connecting)
@@ -2000,6 +2046,7 @@ private fun stoppedEarlyLabel(reason: MeetingFailure): String = stringResource(
         MeetingFailure.MIC_UNAVAILABLE -> R.string.meeting_stopped_mic
         MeetingFailure.MIC_PERMISSION -> R.string.meeting_stopped_mic_permission
         MeetingFailure.STORAGE_FULL -> R.string.meeting_stopped_storage
+        MeetingFailure.SILENCE -> R.string.meeting_stopped_silence
         MeetingFailure.NOT_SIGNED_IN,
         MeetingFailure.ENCODER_UNAVAILABLE,
         MeetingFailure.UPLOAD_FAILED,
@@ -2039,6 +2086,7 @@ private fun failureMessage(reason: MeetingFailure): String = when (reason) {
     MeetingFailure.MIC_UNAVAILABLE -> stringResource(R.string.failure_mic_unavailable)
     MeetingFailure.ENCODER_UNAVAILABLE -> stringResource(R.string.failure_encoder_unavailable)
     MeetingFailure.STORAGE_FULL -> stringResource(R.string.failure_storage_full)
+    MeetingFailure.SILENCE -> stringResource(R.string.meeting_stopped_silence)
     MeetingFailure.UPLOAD_FAILED -> stringResource(R.string.failure_upload)
     MeetingFailure.UNKNOWN -> stringResource(R.string.failure_unknown)
 }
