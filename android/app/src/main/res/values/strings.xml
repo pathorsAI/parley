@@ -361,6 +361,8 @@
     <!-- Foreground service notification -->
     <string name="notification_channel_name">Meeting recording</string>
     <string name="notification_channel_description">Shows while Parley is recording a meeting.</string>
+    <string name="notification_reminders_channel_name">Meeting reminders</string>
+    <string name="notification_reminders_channel_description">Asks whether a meeting that has gone quiet is over, and tells you when Parley ended one.</string>
     <string name="notification_title">Recording a meeting</string>
     <string name="notification_text">Tap to return to Parley.</string>
     <string name="notification_title_paused">Meeting recording paused</string>
