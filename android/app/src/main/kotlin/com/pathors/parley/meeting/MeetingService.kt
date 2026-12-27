@@ -253,28 +253,33 @@ class MeetingService : Service() {
     private fun observe(session: MeetingSession) {
         observerJob?.cancel()
         observerJob = serviceScope.launch {
-            // The silence guard asking, or no longer asking: the notification
-            // carries the question and its two answers, so a phone in a pocket
-            // can be answered without opening Parley.
-            launch {
-                session.silencePrompt.collect {
-                    if (inForeground && session.state.value.isInProgress) {
-                        repostNotification(session, session.state.value)
-                    }
-                }
-            }
+            launch { session.silencePrompt.collect { onSilencePrompt(session) } }
             var previous: MeetingState? = null
             session.state.collect { state ->
-                if (state is MeetingState.Failed || state is MeetingState.Finished) {
-                    if (endedBySilence(state)) postEndedBySilence()
-                    stopSelfAndForeground()
-                }
-                val pauseEdge = state == MeetingState.Paused ||
-                    (state == MeetingState.Recording && previous == MeetingState.Paused)
-                if (pauseEdge && inForeground) repostNotification(session, state)
+                onSessionState(session, previous, state)
                 previous = state
             }
         }
+    }
+
+    /**
+     * The silence guard asking, or no longer asking: the notification carries
+     * the question and its two answers, so a phone in a pocket can be answered
+     * without opening Parley.
+     */
+    private fun onSilencePrompt(session: MeetingSession) {
+        val state = session.state.value
+        if (inForeground && state.isInProgress) repostNotification(session, state)
+    }
+
+    private fun onSessionState(session: MeetingSession, previous: MeetingState?, state: MeetingState) {
+        if (state is MeetingState.Failed || state is MeetingState.Finished) {
+            if (endedBySilence(state)) postEndedBySilence()
+            stopSelfAndForeground()
+        }
+        val pauseEdge = state == MeetingState.Paused ||
+            (state == MeetingState.Recording && previous == MeetingState.Paused)
+        if (pauseEdge && inForeground) repostNotification(session, state)
     }
 
     private fun endedBySilence(state: MeetingState): Boolean = when (state) {

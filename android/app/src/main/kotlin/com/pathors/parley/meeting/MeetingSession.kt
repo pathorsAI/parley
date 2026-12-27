@@ -1420,11 +1420,7 @@ class MeetingSession(
             }
 
             _state.value = MeetingState.Uploading
-            val durationMs = if (trimAfterLastWords) {
-                withContext(Dispatchers.IO) { trimToLastWords(audio, encoder.durationMs) }
-            } else {
-                encoder.durationMs
-            }
+            val durationMs = savedDurationMs(audio, encoder.durationMs, trimAfterLastWords)
             val chosen = choices()
             val id = try {
                 uploader.enqueue(
@@ -1552,6 +1548,10 @@ class MeetingSession(
         Log.e(TAG, "could not finalise ${encoder.file.name}; keeping what is on disk", t)
         encoder.file.takeIf { it.isFile && it.length() > 0L }
     }
+
+    /** The recording's duration as saved: as recorded, or after [trimToLastWords] when [trim]. */
+    private suspend fun savedDurationMs(audio: File, recordedMs: Long, trim: Boolean): Long =
+        if (trim) withContext(Dispatchers.IO) { trimToLastWords(audio, recordedMs) } else recordedMs
 
     /**
      * Cut [audio] a little after the last transcribed words, for a meeting the
