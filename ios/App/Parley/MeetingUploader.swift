@@ -38,7 +38,25 @@ final class MeetingUploader {
     }
 
     var durationMs: Double {
-        Double(samplesFed) / Double(OggOpusEncoder.sampleRate) * 1000
+        trimmedDurationMs ?? Double(samplesFed) / Double(OggOpusEncoder.sampleRate) * 1000
+    }
+
+    /// The recording's length after the silence guard's cut, once made.
+    private var trimmedDurationMs: Double?
+
+    /// Cut the finished recording to `keepMs`: the silence guard ended the
+    /// meeting, and everything after its last words is an empty room. A cut
+    /// that cannot be made leaves the whole recording, which is the safe way
+    /// for it to fail.
+    private func trim(keepMs: UInt64) {
+        do {
+            if let kept = try OggOpusTrim.trim(fileAt: fileURL, keepMs: keepMs) {
+                trimmedDurationMs = kept
+            }
+        } catch {
+            AppLog.recording.error(
+                "trimming the recording failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// The user threw the meeting away: close the encoder and delete the audio
@@ -242,18 +260,22 @@ final class MeetingUploader {
     /// folder the user picked there rather than the app's default.
     /// `meetingContext`: what the meeting was prepared with (a draft's
     /// context), saved into the recording's meta; blank saves "".
+    /// `keepMs`: the silence guard ended the meeting, and the recording is
+    /// kept only this far (`SilenceGuard.keepMs`).
     func finishAndQueue(
         segments: [TranscriptSegment],
         defaultSave: SaveDestination,
         title: String? = nil,
         filedByUser: Bool = false,
         meetingContext: String = "",
-        agenda: [AgendaItem] = []
+        agenda: [AgendaItem] = [],
+        keepMs: UInt64? = nil
     ) async throws -> Queued? {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
                 encoder?.finalize()
                 try? fileHandle?.close()
+                if let keepMs { trim(keepMs: keepMs) }
                 continuation.resume()
             }
         }
