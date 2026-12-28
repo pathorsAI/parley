@@ -204,9 +204,11 @@ export async function listenForTranscriptionLink(): Promise<UnlistenFn> {
  * meeting via a module flag reset on each `meeting://status` change.
  */
 let warnedSystemAudio = false;
+let warnedCallDevice = false;
 export async function listenForMeetingWarning(): Promise<UnlistenFn> {
   const unStatus = await listenIfTauri(MEETING_STATUS_EVENT, () => {
     warnedSystemAudio = false;
+    warnedCallDevice = false;
   });
   const unWarn = await listenIfTauri(MEETING_WARNING_EVENT, (event) => {
     const { code } = event.payload;
@@ -216,6 +218,14 @@ export async function listenForMeetingWarning(): Promise<UnlistenFn> {
       const lost = code === "microphone-lost";
       log.warn(lost ? "meeting: microphone lost, reopening" : "meeting: microphone capturing again");
       useLiveStore.getState().setMicrophoneWarning(lost);
+      return;
+    }
+    // Windows: the call plays on its own output (the communications default)
+    // and that one could not be captured, while the default output may be.
+    if (code === "system-audio-call-device-unavailable") {
+      if (warnedCallDevice) return;
+      warnedCallDevice = true;
+      useLiveStore.getState().setSystemAudioCallDeviceWarning(true);
       return;
     }
     if (code !== "system-audio-silent" && code !== "system-audio-unavailable") return;
