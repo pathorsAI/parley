@@ -21,7 +21,7 @@
 // Permissions are better-auth's default roles (see ./orgRoles for the mirror the
 // UI uses to hide what the server would refuse); the server is the authority.
 
-import { cloudFetch } from "./client";
+import { CloudError, cloudFetch } from "./client";
 import { log } from "../log";
 import type { CloudInvitation, CloudOrg, CloudOrgMember } from "./types";
 import { isInvitationLive, type InvitableRole } from "./orgRoles";
@@ -87,9 +87,26 @@ export async function inviteToOrg(
   log.info("cloud: invited member", { organizationId, role, resend: !!opts.resend });
 }
 
-/** The signed-in user's own pending invitations (matched by their session email). */
+/** The server's refusal to list invitations for a session whose email is unverified. */
+const EMAIL_UNVERIFIED = "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION";
+
+/**
+ * The signed-in user's own pending invitations (matched by their session email).
+ *
+ * The server only shows invitations to an account that has proved it owns its
+ * email. An email-and-password account has not (the backend sends no
+ * verification mail), so it is refused with a 403. That is "no invitations you
+ * can see", not a failure to load: answering it as an error broke the whole
+ * organization step for those accounts.
+ */
 export async function listMyInvitations(): Promise<CloudInvitation[]> {
-  const res = await cloudFetch("/auth/organization/list-user-invitations");
+  let res: Response;
+  try {
+    res = await cloudFetch("/auth/organization/list-user-invitations");
+  } catch (e) {
+    if (e instanceof CloudError && e.status === 403 && e.code === EMAIL_UNVERIFIED) return [];
+    throw e;
+  }
   const data = (await res.json()) as CloudInvitation[] | { invitations?: CloudInvitation[] };
   const all = Array.isArray(data) ? data : (data.invitations ?? []);
   // An expired invitation can't be accepted (the server 400s), so it isn't one.

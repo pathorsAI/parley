@@ -413,10 +413,25 @@ public actor CloudClient: BatchTranscriptionService, DictionarySyncTransport {
         return try JSONDecoder().decode(CloudOrg.self, from: data)
     }
 
+    /// The server's refusal to list invitations for a session whose email is unverified.
+    static let emailUnverifiedForInvitations = "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION"
+
     /// The signed-in user's invitations that can still be accepted. The server
     /// answers either a bare array or `{ invitations }`; both are read.
+    ///
+    /// The server only shows invitations to an account that has proved it owns
+    /// its email. An email-and-password account has not (the backend sends no
+    /// verification mail), so it is refused with a 403. That is "no
+    /// invitations you can see", not a failure to load, so it reads as none.
     public func myInvitations(now: Date = Date()) async throws -> [CloudInvitation] {
-        let data = try await request("auth/organization/list-user-invitations")
+        let data: Data
+        do {
+            data = try await request("auth/organization/list-user-invitations")
+        } catch let error as CloudError
+            where error.status == 403 && error.message.contains(Self.emailUnverifiedForInvitations)
+        {
+            return []
+        }
         let all: [CloudInvitation]
         if let list = try? JSONDecoder().decode([CloudInvitation].self, from: data) {
             all = list

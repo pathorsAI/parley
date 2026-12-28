@@ -680,9 +680,20 @@ class CloudClient(
      * ([CloudInvitation.isLive]). The server answers either a bare array or
      * `{ invitations }`; both are read, and anything else reads as none, the
      * way [myOrgs] treats an unexpected shape. A malformed row is dropped.
+     *
+     * The server only shows invitations to an account that has proved it owns
+     * its email. An email-and-password account has not (the backend sends no
+     * verification mail), so it is refused with a 403 and
+     * [EMAIL_UNVERIFIED_FOR_INVITATIONS]. That is "no invitations you can
+     * see", not a failure to load, so it reads as none.
      */
     suspend fun myInvitations(now: Instant = Instant.now()): List<CloudInvitation> {
-        val text = getText(url("auth", "organization", "list-user-invitations"))
+        val text = try {
+            getText(url("auth", "organization", "list-user-invitations"))
+        } catch (e: CloudException) {
+            if (e.isForbidden && e.code == EMAIL_UNVERIFIED_FOR_INVITATIONS) return emptyList()
+            throw e
+        }
         val array = when (val element = runCatching { CloudJson.parseToJsonElement(text) }.getOrNull()) {
             is JsonArray -> element
             is JsonObject -> element["invitations"] as? JsonArray
@@ -1087,6 +1098,9 @@ class CloudClient(
     }
 
     companion object {
+        /** The server's refusal to list invitations for a session whose email is unverified. */
+        const val EMAIL_UNVERIFIED_FOR_INVITATIONS = "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION"
+
         /** The production cloud. Same default as iOS and the desktop. */
         const val DEFAULT_BASE_URL = "https://api.parley.tw"
 
